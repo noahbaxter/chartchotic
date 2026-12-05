@@ -120,6 +120,9 @@ examples/
 # Internal planning docs
 .planning/
 
+# Worktrees
+.worktrees/
+
 # -----------------------------------------------------------------------------
 # Python
 .venv/
