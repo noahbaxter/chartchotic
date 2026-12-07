@@ -426,7 +426,10 @@ private:
     {
         using L = ViewLayers::Layer;
         using S = ViewLayers::Surface;
-        view.set(L::Waveform, S::Highway, !view.has(L::Waveform, S::Highway));
+        // The group too, or a switched-off group keeps it hidden.
+        const bool on = !view.has(L::Waveform, S::Highway);
+        view.set(L::Waveform, S::Highway, on);
+        if (on) view.setGroup(ViewLayers::Group::Waveform, S::Highway, true);
         applyView();
     }
 
