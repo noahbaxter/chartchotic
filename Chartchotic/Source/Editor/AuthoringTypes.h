@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
+#include <string>
 #include <vector>
 #include <JuceHeader.h>
 #include "../Utils/ChartTypes.h"
@@ -172,6 +174,9 @@ struct OverlayState
     // Sections view: a click here would add a section at ghostQN, so the highway draws a gate
     // there. False over an existing section, whose own gate is already on screen.
     bool sectionHoverNew = false;
+    // A section being dragged: its old gate hides and the moving one keeps its name.
+    std::optional<double> sectionMovingFromQN;
+    std::string sectionMovingName;
 
     // Lane tool: notes a lane would capture, drawn at full strength through the phrase dim. A
     // lane snaps its edges to note starts rather than to the grid, so this is how the edges

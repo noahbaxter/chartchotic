@@ -317,6 +317,7 @@ private:
     PointerCallback onPointerDoubleClick;
     std::function<double(double)> secondsToProjectQN;
     std::function<double(double)> projectQNToSeconds;
+    static constexpr double SECTION_MATCH_SECONDS = 0.001;
     OverlayStateGetter            overlayStateGetter;
     const OptimisticPatchBuffer*  patchBuffer = nullptr;
     std::function<juce::String(double)> formatPositionQN;

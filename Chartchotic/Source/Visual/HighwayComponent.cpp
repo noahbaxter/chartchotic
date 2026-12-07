@@ -642,8 +642,22 @@ void HighwayComponent::paint(juce::Graphics& g)
     if (shownView() == EditorView::Sections && overlayStateGetter && projectQNToSeconds)
     {
         const auto& ov = overlayStateGetter();
+
+        // A dragged section leaves its old spot, so it reads as moving rather than as a new one.
+        if (ov.sectionMovingFromQN)
+        {
+            const double from = projectQNToSeconds(*ov.sectionMovingFromQN);
+            eventMarkers.erase(std::remove_if(eventMarkers.begin(), eventMarkers.end(),
+                                              [from](const TimeBasedEventMarker& m) {
+                                                  return m.kind == GateKind::Section
+                                                      && std::abs(m.time - from) < SECTION_MATCH_SECONDS;
+                                              }),
+                               eventMarkers.end());
+        }
+
         if (ov.ghostVisible && ov.sectionHoverNew)
-            eventMarkers.push_back({ projectQNToSeconds(ov.ghostQN), {}, GateKind::Section });
+            eventMarkers.push_back({ projectQNToSeconds(ov.ghostQN),
+                                     juce::String(ov.sectionMovingName), GateKind::Section });
     }
 
     // The chart's times are playhead-relative; the waveform's cache is in project time, so it

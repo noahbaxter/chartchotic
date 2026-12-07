@@ -169,6 +169,8 @@ void WriteController::recomputeGhost()
     overlayState.ghostGem        = GemWrapper();
     overlayState.ghostModeLabel  = {};
     overlayState.sectionHoverNew = false;
+    overlayState.sectionMovingFromQN.reset();
+    overlayState.sectionMovingName.clear();
     overlayState.stampGhosts.clear();
 
     // After the clear, since the hovers set the label fields they share with the ghost.
@@ -643,6 +645,8 @@ void WriteController::recomputeSectionHover()
         overlayState.ghostQN         = sectionDragToQN;
         overlayState.ghostModeLabel  = "MOVE SECTION";
         overlayState.sectionHoverNew = true;
+        overlayState.sectionMovingFromQN = sectionDragFromQN;
+        overlayState.sectionMovingName   = sectionDragName;
         return;
     }
 
