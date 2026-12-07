@@ -104,6 +104,21 @@ public:
         return false;
     }
 
+    /*
+        REAPER's edit cursor in quarter notes, asked of REAPER directly, while its transport is
+        stopped. The host playhead only refreshes when REAPER runs our audio processing, and
+        REAPER closes the audio device when stopped in the background ("Close audio device when
+        stopped and application is inactive", on by default). Read from the playhead, a scroll
+        moved the cursor and the board never followed. Empty while playing, or outside REAPER.
+    */
+    std::optional<double> stoppedReaperCursorPPQ()
+    {
+        auto& provider = audioProcessor.getReaperMidiProvider();
+        if (!audioProcessor.isReaperHost || !provider.isReaperApiAvailable()) return std::nullopt;
+        if (provider.isPlaying()) return std::nullopt;
+        return provider.timeToPpq(provider.getCurrentCursorPosition());
+    }
+
     void handleHighwayScroll(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel)
     {
         // Alt+wheel owns the write grid unconditionally. It never falls through
@@ -146,7 +161,10 @@ public:
             auto positionInfo = playHead->getPosition();
             if (positionInfo.hasValue())
             {
-                double currentPPQ = positionInfo->getPpqPosition().orFallback(0.0);
+                // From REAPER itself when stopped, so scrolls in a row each start where the last
+                // one put the cursor, in the background too.
+                double currentPPQ = stoppedReaperCursorPPQ().value_or(
+                                        positionInfo->getPpqPosition().orFallback(0.0));
                 double jumpBeats = event.mods.isShiftDown() ? SCROLL_SHIFT_BEATS : SCROLL_NORMAL_BEATS;
 
                 double wheelDelta = wheel.deltaY != 0.0 ? wheel.deltaY : wheel.deltaX;
@@ -459,6 +477,24 @@ private:
     void confirmDeleteTrack(int trackIndex, const juce::String& name);
     void deleteTrack(int trackIndex);
     void openPartsMenu();
+
+    // Scrolling on the plugin takes keyboard focus within REAPER, so shortcuts work straight
+    // after without a click. Never pulls REAPER forward from another app: scrolling has to work
+    // with REAPER left in the background. Focus inside is left alone, such as a text field's.
+    struct FocusOnWheel : juce::MouseListener
+    {
+        explicit FocusOnWheel(juce::Component& e) : editor(e) {}
+        void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override
+        {
+            if (!juce::Process::isForegroundProcess()) return;
+            if (editor.hasKeyboardFocus(true)) return;
+            if (auto* peer = editor.getPeer(); peer != nullptr && !peer->isFocused())
+                peer->grabFocus();
+            editor.grabKeyboardFocus();
+        }
+        juce::Component& editor;
+    };
+    FocusOnWheel focusOnWheel { *this };
     void layoutPartsMenu();
     void refreshPartsMenuTracks();
     // REAPER changes tracks out from under the open menu, an undo of a delete included, so

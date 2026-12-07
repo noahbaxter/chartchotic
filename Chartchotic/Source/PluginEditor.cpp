@@ -236,6 +236,7 @@ ChartchoticAudioProcessorEditor::ChartchoticAudioProcessorEditor(ChartchoticAudi
     };
     addAndMakeVisible(writeModeIcon);
     addAndMakeVisible(utilityStrip);
+    addMouseListener(&focusOnWheel, true);
     utilityStrip.setTempoMap(&audioProcessor.getTempoTimeSignatureMap());
     utilityStrip.setAssetManager(&assetManager);
     utilityStrip.onSeekTo = [this](double targetQN)
@@ -286,6 +287,7 @@ ChartchoticAudioProcessorEditor::~ChartchoticAudioProcessorEditor()
 {
     // Before anything else: it holds callbacks that capture this.
     exportWindow.reset();
+    removeMouseListener(&focusOnWheel);
 
     // Shut down async bake thread before destroying members it references
     trackImageCache.shutdown();
@@ -815,8 +817,12 @@ void ChartchoticAudioProcessorEditor::onFrame()
     if (auto* playHead = audioProcessor.getPlayHead()) {
         auto positionInfo = playHead->getPosition();
         if (positionInfo.hasValue()) {
-            PPQ currentPosition = PPQ(positionInfo->getPpqPosition().orFallback(0.0));
             bool isCurrentlyPlaying = positionInfo->getIsPlaying();
+            // Stopped, the playhead can be stale while REAPER is in the background; see
+            // stoppedReaperCursorPPQ. Only asked when the playhead says stopped, so playback
+            // keeps its per-block position.
+            const auto cursor = isCurrentlyPlaying ? std::nullopt : stoppedReaperCursorPPQ();
+            PPQ currentPosition = PPQ(cursor.value_or(positionInfo->getPpqPosition().orFallback(0.0)));
 
             lastKnownPosition = currentPosition;
             lastPlayingState = isCurrentlyPlaying;
