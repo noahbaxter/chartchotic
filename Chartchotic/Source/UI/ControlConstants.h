@@ -50,6 +50,9 @@ constexpr int GEM_SCALE_MIN_PCT     = 20;
 constexpr int GEM_SCALE_MAX_PCT     = 200;
 constexpr int GEM_SCALE_STEP_PCT    = 5;
 constexpr int GEM_SCALE_DEFAULT_PCT = 100;
+// Elite's nine lanes make its gems small next to every other part's, so it starts this much
+// bigger and the Gem Size setting scales from there.
+constexpr float ELITE_GEM_BASE_SCALE = 1.7f;
 
 // Bar Scale (continuous %) — kicks, opens, etc.
 constexpr int BAR_SCALE_MIN_PCT     = 20;

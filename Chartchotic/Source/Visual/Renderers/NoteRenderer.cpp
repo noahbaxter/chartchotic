@@ -139,6 +139,16 @@ bool NoteRenderer::isEliteHiHatGlyph(const GemWrapper& gemWrapper, uint gemColum
     return gemWrapper.hihat != HiHatState::Indifferent;          // Indifferent = ordinary cymbal
 }
 
+float NoteRenderer::userSpriteScale(bool barNote) const
+{
+    if (barNote)
+        return state.hasProperty("barScale") ? (float)state["barScale"] : 1.0f;
+
+    float scale = state.hasProperty("gemScale") ? (float)state["gemScale"] : 1.0f;
+    if (activePart == Part::ELITE_DRUMS) scale *= ELITE_GEM_BASE_SCALE;
+    return scale;
+}
+
 void NoteRenderer::applyCurvedImageSwap(Frame& frame, int gemIdx, int ovlIdx,
                                          const CurvedSwapArgs& args)
 {
@@ -585,9 +595,7 @@ void NoteRenderer::appendGemSprites(uint gemColumn, const GemWrapper& gemWrapper
     }
 
     // userScale (settings popup) — sprite-size multiplier; center stays at lane
-    float userScale = barNote
-        ? (state.hasProperty("barScale") ? (float)state["barScale"] : 1.0f)
-        : (state.hasProperty("gemScale") ? (float)state["gemScale"] : 1.0f);
+    float userScale = userSpriteScale(barNote);
 
     // Per-gem-type scale + star-power multiplier
     float typeScale = barNote ? 1.0f : gemTypeScale(gemWrapper.gem, isDrums, gemTypeScales);
@@ -811,9 +819,7 @@ void NoteRenderer::drawGemBemani(uint gemColumn, const GemWrapper& gemWrapper, f
     }
 
     // --- Settings-popup userScale, then bemani Y nudge ---
-    float userScale = barNote
-        ? (state.hasProperty("barScale") ? (float)state["barScale"] : 1.0f)
-        : (state.hasProperty("gemScale") ? (float)state["gemScale"] : 1.0f);
+    float userScale = userSpriteScale(barNote);
     if (std::abs(userScale - 1.0f) > 0.001f)
     {
         float cx = glyphRect.getCentreX();

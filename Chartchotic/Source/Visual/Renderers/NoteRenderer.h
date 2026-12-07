@@ -181,6 +181,9 @@ private:
     // -- mirrors getDrumGlyphImage's hi-hat branch so the overlay adjust matches the drawn glyph.
     bool isEliteHiHatGlyph(const GemWrapper& gemWrapper, uint gemColumn, bool starPowerActive) const;
 
+    // The settings popup's Gem Size or Bar Size, with elite's gems starting from their larger base.
+    float userSpriteScale(bool barNote) const;
+
     // Replace gem (and optional overlay) sprite images with cached curved variants
     // and adjust their height/offsetY accordingly. Shared between perspective and
     // bemani paths — anchorX/anchorY supply the path-specific overlay baseline
