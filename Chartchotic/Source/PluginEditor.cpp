@@ -222,6 +222,7 @@ ChartchoticAudioProcessorEditor::ChartchoticAudioProcessorEditor(ChartchoticAudi
     // Make active slots visible
     for (int i = 0; i < activeSlotCount; i++)
         slots[i].highway->setVisible(true);
+    addAndMakeVisible(sectionBannerOverlay);
     addAndMakeVisible(toolbar);
 
     // Floating write-mode chip — sits over the highway (top-left). Click
@@ -1017,7 +1018,7 @@ void ChartchoticAudioProcessorEditor::onFrame()
         {
             lastBannerSong = song;
             lastBannerSection = section;
-            repaint(sectionBannerBounds());
+            sectionBannerOverlay.repaint(sectionBannerBounds());
         }
     }
 }
@@ -1531,8 +1532,6 @@ void ChartchoticAudioProcessorEditor::paintOverChildren(juce::Graphics& g)
     // the one thing meant to sit over the scene, so the scene's own labels stand down for it.
     if (partsMenu.isVisible()) return;
 
-    drawSectionBanner(g);
-
     // "Nothing selected" or "no parts detected" placeholder
     if (activeSlotCount == 0)
     {
@@ -1601,6 +1600,7 @@ void ChartchoticAudioProcessorEditor::resized()
     state.setProperty("editorHeight", getHeight(), nullptr);
 
     utilityStripWidth = computeUtilityStripWidth();
+    sectionBannerOverlay.setBounds(getLocalBounds());
 
     // Virtual scene dimensions. The strip is not part of the scene, so it comes off the
     // width before the highway geometry is derived from it.

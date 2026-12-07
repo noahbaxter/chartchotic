@@ -429,6 +429,19 @@ private:
     void drawSectionBanner(juce::Graphics& g);
     int drawBannerLine(juce::Graphics& g, const juce::String& name, float size, int left, int y);
 
+    // A child sitting just above the highways rather than paintOverChildren, so the toolbar's
+    // panels, added to the editor when they open, cover the banner instead of under it.
+    struct SectionBannerOverlay : juce::Component
+    {
+        explicit SectionBannerOverlay(ChartchoticAudioProcessorEditor& e) : editor(e)
+        {
+            setInterceptsMouseClicks(false, false);
+        }
+        void paint(juce::Graphics& g) override { editor.drawSectionBanner(g); }
+        ChartchoticAudioProcessorEditor& editor;
+    };
+    SectionBannerOverlay sectionBannerOverlay { *this };
+
     static constexpr float sectionBannerHeightRatio = 0.034f;
     static constexpr float sectionBannerMinPt = 13.0f;
     static constexpr float sectionBannerTopGap = 0.5f;    // of its own text height
