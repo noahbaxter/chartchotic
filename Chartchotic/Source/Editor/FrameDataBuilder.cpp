@@ -6,6 +6,7 @@
 #include "../Midi/Utils/TempoTimeSignatureEventHelper.h"
 #include "../Visual/Geometry/PositionMath.h"
 #include "../Visual/PhraseMath.h"
+#include "../Midi/ChartCoda.h"
 
 // Apply latency offset to raw cursor position.
 // In REAPER mode, uses the tempo map for accurate time-to-PPQ conversion
@@ -97,10 +98,6 @@ static MidiInterpreter::PhraseOverride sessionPhrases(const FrameContext& ctx, P
     out.starPower = rangesOfKind(Kind::StarPower);
     out.solo      = rangesOfKind(Kind::Solo);
 
-    std::optional<double> coda;
-    if (session->getSongSections().hasCoda())
-        coda = session->getSongSections().getCodaPPQ().toDouble();
-
     // Only drums can have a fill, so only drums need the coda to tell a fill from a BRE.
     // Everywhere else 120-124 has no other meaning and is a BRE on sight. Making every part wait
     // for the coda meant one missing text event hid the phrase completely, even though the strip
@@ -109,7 +106,9 @@ static MidiInterpreter::PhraseOverride sessionPhrases(const FrameContext& ctx, P
 
     for (const auto& r : rangesOfKind(Kind::Bre))
     {
-        const bool bre = !couldBeFill || PhraseMath::isBre(r.start.toDouble(), coda);
+        const double start = r.start.toDouble();
+        const auto coda = ChartCoda::codaAt(session->getSongSections(), session->getSongs(), start);
+        const bool bre = !couldBeFill || PhraseMath::isBre(start, coda);
         (bre ? out.bre : out.fill).push_back(r);
     }
 

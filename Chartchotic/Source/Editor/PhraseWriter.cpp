@@ -1,4 +1,5 @@
 #include "PhraseWriter.h"
+#include "../Midi/ChartCoda.h"
 
 using namespace PhraseMath;
 
@@ -39,11 +40,9 @@ void PhraseWriter::invalidateEvents()
         }
 }
 
-std::optional<double> PhraseWriter::codaQN() const
+std::optional<double> PhraseWriter::codaQN(double qn) const
 {
-    const auto& sections = session.getSongSections();
-    if (!sections.hasCoda()) return std::nullopt;
-    return sections.getCodaPPQ().toDouble();
+    return ChartCoda::codaAt(session.getSongSections(), session.getSongs(), qn);
 }
 
 //==============================================================================
@@ -62,14 +61,12 @@ std::vector<PhraseWriter::BreTrack> PhraseWriter::breTracks() const
     return out;
 }
 
-// Every BRE currently in the chart: a 120 phrase the coda covers, on any part. Real charts carry
-// exactly one across all parts at the same tick, which is why writing another replaces it.
 // The song's BRE, if it has one: the 120 span that STARTS at the coda. Everything else past the
 // coda is a drum fill that reads as a BRE only because the coda sits in front of it, so treating
 // the whole tail as "the BRE" made writing or deleting one wipe every fill after it.
-std::optional<PhraseSpan> PhraseWriter::existingBre(const BreTrack& t) const
+std::optional<PhraseSpan> PhraseWriter::existingBre(const BreTrack& t, double qn) const
 {
-    const auto coda = codaQN();
+    const auto coda = codaQN(qn);
     if (!coda.has_value()) return std::nullopt;
 
     for (const auto& s : rangesOf(session.getNotes(t.sessionIdx), FILL_REFERENCE_PITCH))
@@ -92,8 +89,11 @@ juce::String PhraseWriter::writeBre(double startQN, double endQN)
     const auto targets = breTracks();
     if (targets.empty()) return "No part in this song can carry a BRE";
 
-    const bool replacing = std::any_of(targets.begin(), targets.end(),
-                                       [this](const BreTrack& t) { return existingBre(t).has_value(); });
+    const auto chart = ChartCoda::chartAt(session.getSongs(), startQN);
+    if (!chart) return "A BRE has to sit inside a chart";
+
+    const bool replacing = std::any_of(targets.begin(), targets.end(), [this, startQN](const BreTrack& t)
+                                       { return existingBre(t, startQN).has_value(); });
 
     writer.beginBatch("Chartchotic: Set BRE");
 
@@ -101,7 +101,7 @@ juce::String PhraseWriter::writeBre(double startQN, double endQN)
     for (const auto& t : targets)
     {
         // Only the BRE this one replaces. Fills charted past the old coda stay put.
-        if (auto old = existingBre(t)) eraseBreNotes(t, old->startQN);
+        if (auto old = existingBre(t, startQN)) eraseBreNotes(t, old->startQN);
         for (int pitch : t.pitches)
             wrote &= writer.batchInsertNote(t.writerIdx, startQN, endQN, PHRASE_CHANNEL, pitch,
                                             PHRASE_VELOCITY);
@@ -110,7 +110,7 @@ juce::String PhraseWriter::writeBre(double startQN, double endQN)
     // The coda is what makes these markers a BRE rather than a drum fill, so it moves with them
     // inside the same batch: undoing the BRE must undo the coda too. Without it the markers are
     // still written, but every one of them reads back as a fill, so this is worth saying out loud.
-    const bool codaOk = writer.setCoda(startQN);
+    const bool codaOk = writer.setCoda(startQN, chart->startQN, chart->endQN);
 
     writer.endBatch();
 
@@ -133,7 +133,8 @@ void PhraseWriter::eraseBre(double startQN)
 
     // Without a BRE the coda is a trap: the next drum fill charted past it would read as one.
     // Clearing it is also what hands the fills after it back their own look.
-    writer.setCoda(std::nullopt);
+    if (const auto chart = ChartCoda::chartAt(session.getSongs(), startQN))
+        writer.setCoda(std::nullopt, chart->startQN, chart->endQN);
     writer.endBatch();
 
     for (const auto& t : targets) session.invalidateTrack(t.sessionIdx);
@@ -153,9 +154,8 @@ std::vector<PhraseSpan> PhraseWriter::existingSpans(Kind kind) const
     // Fill and BRE are both written on 120, so a fill must not merge with the song's BRE.
     if (kind == Kind::Fill)
     {
-        const auto coda = codaQN();
         spans.erase(std::remove_if(spans.begin(), spans.end(),
-                                   [coda](const PhraseSpan& s) { return isBre(s.startQN, coda); }),
+                                   [this](const PhraseSpan& s) { return isBre(s.startQN, codaQN(s.startQN)); }),
                     spans.end());
     }
     return spans;

@@ -1,6 +1,7 @@
 #include "UtilityStripComponent.h"
 #include "../DebugTools/Perf.h"
 #include "../Midi/Utils/MidiTypes.h"
+#include "../Midi/ChartCoda.h"
 #include <algorithm>
 #include <iterator>
 
@@ -1352,16 +1353,9 @@ UtilityStripComponent::phraseSpans(PhraseMath::Kind kind, const NoteSource& sour
 
 std::optional<double> UtilityStripComponent::codaQN(double qn) const
 {
-    if (sections == nullptr || !sections->hasCoda()) return std::nullopt;
-
-    // Outside any chart, or with no charts known, the project is the one song.
-    const auto* song = songAt(qn);
-    if (song == nullptr) return sections->getCodaPPQ().toDouble();
-
-    const PPQ end(song->endQN);
-    const PPQ coda = sections->codaBetween(PPQ(song->startQN), end);
-    if (coda >= end) return std::nullopt;
-    return coda.toDouble();
+    if (sections == nullptr) return std::nullopt;
+    static const SongList noSongs;
+    return ChartCoda::codaAt(*sections, songs != nullptr ? *songs : noSongs, qn);
 }
 
 std::vector<double> UtilityStripComponent::codasInView(const View& v) const

@@ -56,10 +56,10 @@ private:
     void invalidatePart();
     void invalidateEvents();
 
-    std::optional<double> codaQN() const;
+    std::optional<double> codaQN(double qn) const;
 
     std::vector<BreTrack> breTracks() const;
-    std::optional<PhraseMath::PhraseSpan> existingBre(const BreTrack& t) const;
+    std::optional<PhraseMath::PhraseSpan> existingBre(const BreTrack& t, double qn) const;
     void eraseBreNotes(const BreTrack& t, double startQN);
     juce::String writeBre(double startQN, double endQN);
     void eraseBre(double startQN);

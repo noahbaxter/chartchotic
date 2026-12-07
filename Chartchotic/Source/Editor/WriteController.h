@@ -117,8 +117,8 @@ private:
     std::vector<PhraseMath::PhraseSpan> phrasesOnPart() const;
     // Same, for one named kind, so the overlay can carry all three at once.
     std::vector<PhraseMath::PhraseSpan> phrasesOfKind(PhraseMath::Kind kind) const;
-    // Where the song's coda is, which is what tells a fill from a BRE on the shared 120 markers.
-    std::optional<double> codaQN() const;
+    // The coda of `qn`'s chart, which tells a fill from a BRE on the shared 120 markers.
+    std::optional<double> codaQN(double qn) const;
     void recomputePhraseHover();
     void handlePhraseDown(const AuthoringPoint& p, const AuthoringContext& ctx);
     void handlePhraseDrag(const AuthoringPoint& p);

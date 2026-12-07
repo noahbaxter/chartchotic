@@ -1,5 +1,6 @@
 #include "test_helpers.h"
 #include "Midi/SongSections.h"
+#include "Midi/ChartCoda.h"
 #include "Editor/SectionRenumber.h"
 
 namespace
@@ -248,4 +249,42 @@ TEST_CASE("SectionRenumber: each song counts its families from 1", "[sections]")
     // A family of one per song is left alone, even when the project holds two of them.
     REQUIRE(list[2].name == "Verse 3");
     REQUIRE(list[5].name == "Verse 9");
+}
+
+// Several charts share one EVENTS timeline. A coda turns fills into BREs only to the end of its
+// own chart: the first chart's coda once made every fill in every later chart read as a BRE.
+TEST_CASE("ChartCoda - a coda ends at the end of its own chart", "[sections][coda]")
+{
+    SongList songs;
+    songs.buildFromSpans({ { 0.0, 400.0, "One" }, { 420.0, 800.0, "Two" }, { 820.0, 1200.0, "Three" } });
+    auto s = built({ { 300.0, "[coda]" }, { 1100.0, "[coda]" } });
+
+    // Chart one: the coda covers from itself to the chart's end.
+    REQUIRE(ChartCoda::codaAt(s, songs, 350.0) == std::optional<double>(300.0));
+    REQUIRE(ChartCoda::codaAt(s, songs, 100.0) == std::optional<double>(300.0));   // the chart's coda, before it too
+    // Chart two has none, so its fills stay fills.
+    REQUIRE_FALSE(ChartCoda::codaAt(s, songs, 500.0).has_value());
+    // Chart three has its own.
+    REQUIRE(ChartCoda::codaAt(s, songs, 1150.0) == std::optional<double>(1100.0));
+    // A gap between charts belongs to no chart.
+    REQUIRE_FALSE(ChartCoda::codaAt(s, songs, 410.0).has_value());
+}
+
+TEST_CASE("ChartCoda - with no charts known the project is one chart", "[sections][coda]")
+{
+    SongList noSongs;
+    auto s = built({ { 300.0, "[coda]" } });
+
+    REQUIRE(ChartCoda::codaAt(s, noSongs, 5000.0) == std::optional<double>(300.0));
+    REQUIRE(ChartCoda::chartAt(noSongs, 5000.0).has_value());
+    REQUIRE_FALSE(ChartCoda::codaAt(built({}), noSongs, 5000.0).has_value());
+}
+
+TEST_CASE("SongSections - codaBetween finds the first coda in a span", "[sections][coda]")
+{
+    auto s = built({ { 300.0, "[coda]" }, { 1100.0, "[coda]" } });
+
+    REQUIRE(s.codaBetween(PPQ(0.0), PPQ(400.0)) == PPQ(300.0));
+    REQUIRE(s.codaBetween(PPQ(820.0), PPQ(1200.0)) == PPQ(1100.0));
+    REQUIRE(s.codaBetween(PPQ(420.0), PPQ(800.0)) == PPQ(800.0));   // none: returns the span's end
 }
