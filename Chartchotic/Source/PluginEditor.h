@@ -112,13 +112,16 @@ public:
         REAPER closes the audio device when stopped in the background ("Close audio device when
         stopped and application is inactive", on by default). Read from the playhead, a scroll
         moved the cursor and the board never followed. Empty while playing, or outside REAPER.
+        Paused, it is where playback paused rather than the edit cursor.
     */
     std::optional<double> stoppedReaperCursorPPQ()
     {
         auto& provider = audioProcessor.getReaperMidiProvider();
         if (!audioProcessor.isReaperHost || !provider.isReaperApiAvailable()) return std::nullopt;
         if (provider.isPlaying()) return std::nullopt;
-        return provider.timeToPpq(provider.getCurrentCursorPosition());
+        const double seconds = provider.isPaused() ? provider.getCurrentPlayPosition()
+                                                   : provider.getCurrentCursorPosition();
+        return provider.timeToPpq(seconds);
     }
 
     void handleHighwayScroll(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel)
