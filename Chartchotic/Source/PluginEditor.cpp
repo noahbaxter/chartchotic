@@ -1379,10 +1379,12 @@ void ChartchoticAudioProcessorEditor::initBottomBar()
         partsMenu.onCreateTrackForPart = [this](Part p) { createTrackForPart(p); };
         partsMenu.onDeleteTrack = [this](int index, juce::String name)
                                   { confirmDeleteTrack(index, name); };
-        partsMenu.onPinWaveform   = [this](int track)
-                            { audioProcessor.getPartMap().pinWaveform(track); commitPartPins(); };
-        partsMenu.onUnpinWaveform = [this]()
-                            { audioProcessor.getPartMap().unpinWaveform();    commitPartPins(); };
+        partsMenu.onToggleGlobalAudio = [this](int track)
+                            { audioProcessor.getPartMap().toggleGlobalAudioSource(track);
+                              commitPartPins(); };
+        partsMenu.onToggleAudioSource = [this](Part p, int track)
+                            { audioProcessor.getPartMap().toggleAudioSource(p, track);
+                              commitPartPins(); };
         partsMenu.onDismiss  = [this]() { closePartsMenu(); };
         toolbar.getMenuGroup().add(&partsMenu, [this]() { closePartsMenu(); });
         partsMenu.onEditColours = [this](Part part)
