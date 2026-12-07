@@ -191,7 +191,7 @@ ChartchoticAudioProcessorEditor::ChartchoticAudioProcessorEditor(ChartchoticAudi
     debug.onChartLoaded = [this](const DebugMidiFilePlayer::LoadedChart& chart) {
         rebuildSlots(chart);
     };
-    debug.init(*this, audioProcessor, state, isStandalone);
+    debug.init(audioProcessor, state, isStandalone);
 #endif
 
     assets.init(toolbar, [this](auto fn) { forAllHighways(fn); });
@@ -207,10 +207,6 @@ ChartchoticAudioProcessorEditor::ChartchoticAudioProcessorEditor(ChartchoticAudi
                  });
     initToolbarCallbacks();
     toolbar.setLatencyOffsetRange(CALIBRATION_MIN_MS, CALIBRATION_MAX_MS);
-
-#ifdef DEBUG
-    toolbar.getTuningPanel().setAssetManager(assetManager);
-#endif
 
     // Wire and add all pooled highway slots to component tree (hidden by default).
     // In standalone debug mode, rebuildSlots may have already replaced
@@ -270,13 +266,6 @@ ChartchoticAudioProcessorEditor::ChartchoticAudioProcessorEditor(ChartchoticAudi
     writeModeIcon.toFront(false);
 
     initBottomBar();
-
-#ifdef DEBUG
-    // Ensure debug console renders on top of highways
-    debug.getConsole().toFront(false);
-    debug.getClearButton().toFront(false);
-    debug.getCopyButton().toFront(false);
-#endif
 
     // If REAPER session already exists (editor recreated after track move), rebuild from it
     if (audioProcessor.isReaperHost)
@@ -1125,9 +1114,6 @@ void ChartchoticAudioProcessorEditor::initToolbarCallbacks()
         updateDisplaySizeFromSpeedSlider();
 
         forEachHighway([](auto& hw) { hw.onInstrumentChanged(); });
-#ifdef DEBUG
-        toolbar.getTuningPanel().setDrums(isDrumLike(getPartFromState(state)));
-#endif
         propagateToSlots("part", id);
     };
 
@@ -1332,9 +1318,6 @@ void ChartchoticAudioProcessorEditor::initToolbarCallbacks()
         footer.clearHelpText();
     };
 
-#ifdef DEBUG
-    debug.wireCallbacks(toolbar, primaryHighway(), [this]() { repaint(); });
-#endif
 }
 
 void ChartchoticAudioProcessorEditor::initBottomBar()
@@ -1612,8 +1595,6 @@ void ChartchoticAudioProcessorEditor::resized()
         sceneHeight = juce::roundToInt(sceneWidth / sceneAspectRatio);
     }
 
-    const int margin = 10;
-
     // Toolbar at top — scales with editor width. Height includes sub-toolbar
     // row when write mode is active.
     toolbar.setBounds(0, 0, getWidth(), tbHeight);
@@ -1780,15 +1761,6 @@ void ChartchoticAudioProcessorEditor::resized()
         trackImageCache.invalidate();
         requestAsyncRebake();
     }
-
-    #ifdef DEBUG
-    // Debug console floats below the entire toolbar (including the
-    // sub-toolbar row when write mode is active).
-    int debugTop = tbHeight;
-    debug.getClearButton().setBounds(margin, debugTop + 4, 100, 20);
-    debug.getCopyButton().setBounds(margin + 104, debugTop + 4, 60, 20);
-    debug.getConsole().setBounds(margin, debugTop + 28, getWidth() - (2 * margin), getHeight() - debugTop - 38);
-    #endif
 
 }
 

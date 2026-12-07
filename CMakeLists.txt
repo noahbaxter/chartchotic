@@ -149,10 +149,6 @@ target_sources(Chartchotic
         Chartchotic/Source/DebugTools/FrameProfileLogger.h
         Chartchotic/Source/DebugTools/DebugMidiFilePlayer.h
         Chartchotic/Source/DebugTools/DebugPlaybackController.h
-        Chartchotic/Source/DebugTools/DebugToolbarPanel.cpp
-        Chartchotic/Source/DebugTools/DebugToolbarPanel.h
-        Chartchotic/Source/DebugTools/DebugTuningPanel.cpp
-        Chartchotic/Source/DebugTools/DebugTuningPanel.h
         Chartchotic/Source/DebugTools/Logger.h
         Chartchotic/Source/DebugTools/DataGenerators.h
         # Midi

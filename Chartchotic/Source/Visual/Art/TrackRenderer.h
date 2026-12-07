@@ -66,7 +66,7 @@ public:
     float textureScale = 1.0f;    // >1 = more tiles (squished), <1 = fewer (stretched)
     float textureOpacity = TEXTURE_OPACITY_DEFAULT;
     float tileStep = 0.80f;       // Vertical step between tiles (< 1.0 = overlap for baked fade)
-    float tileScaleStep = 0.50f;   // Scale multiplier per tile (each tile = previous * this)
+    static constexpr float tileScaleStep = 0.50f;   // Scale multiplier per tile (each tile = previous * this)
 
     // Per-layer positioning (debug-tunable)
     struct LayerTransform {

@@ -344,8 +344,8 @@ private:
 
 #ifdef DEBUG
 public:
-    bool showDebugColour = false;
-    bool showClickZones = false;
+    static constexpr bool showDebugColour = false;
+    static constexpr bool showClickZones = false;
     mutable float debugLastHitY = -1.0f;
     mutable double debugLastResolvedQN = 0.0;
     mutable int debugLastLane = -1;

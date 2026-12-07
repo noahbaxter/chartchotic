@@ -94,7 +94,7 @@ public:
             return true;
 
 #ifdef DEBUG
-        if (debug.keyPressed(key, toolbar))
+        if (debug.keyPressed(key))
             return true;
 #endif
 
@@ -634,12 +634,6 @@ private:
     void printCallback()
     {
         if (!audioProcessor.debugText.isEmpty())
-        {
-#ifdef DEBUG
-            debug.getConsole().moveCaretToEnd();
-            debug.getConsole().insertTextAtCaret(audioProcessor.debugText);
-#endif
             audioProcessor.debugText.clear();
-        }
     }
 };

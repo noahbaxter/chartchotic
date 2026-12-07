@@ -15,7 +15,6 @@
 
 class ChartchoticAudioProcessor;
 class MidiInterpreter;
-class ToolbarComponent;
 
 class DebugEditorController
 {
@@ -23,12 +22,7 @@ public:
     DebugEditorController();
     ~DebugEditorController();
 
-    void init(juce::Component& parent, ChartchoticAudioProcessor& processor,
-              juce::ValueTree& state, bool isStandalone);
-
-    void wireCallbacks(ToolbarComponent& toolbar,
-                       HighwayComponent& highway,
-                       std::function<void()> repaintEditor);
+    void init(ChartchoticAudioProcessor& processor, juce::ValueTree& state, bool isStandalone);
 
     // --- Frame lifecycle (called from PluginEditor) ---
 
@@ -45,17 +39,13 @@ public:
 
     // --- Paint lifecycle ---
 
-    // Call from paintOverChildren() — draws overlay + logs paint metrics to TSV
+    // Call from paintOverChildren(): logs paint metrics to TSV
     void paintOverChildren(juce::Graphics& g, HighwayComponent* primaryHighway,
                            HighwayComponent* const* allHighways, int highwayCount,
                            bool hasSlotsVisible);
 
     // RAII lock wait measurement — use around interpreter calls
     ScopedPhaseMeasure measureLockWait() { return ScopedPhaseMeasure(lockWait_us, true); }
-
-    // Called from paint() — draws profiler overlay
-    void drawProfilerOverlay(juce::Graphics& g, const SceneRenderer& sceneRenderer,
-                             const HighwayComponent* highway);
 
     // Build frame data for standalone debug mode
     void buildStandaloneFrameData(HighwayFrameData& out,
@@ -69,7 +59,7 @@ public:
     bool computeScrollOffset(float& outOffset, double displayWindowTimeSeconds) const;
 
     // Key/wheel handlers — return true if consumed
-    bool keyPressed(const juce::KeyPress& key, ToolbarComponent& toolbar);
+    bool keyPressed(const juce::KeyPress& key);
     bool mouseWheelMove(const juce::MouseWheelDetails& wheel, bool shiftDown,
                         double scrollNormalBeats, double scrollShiftBeats);
 
@@ -84,18 +74,16 @@ public:
     // Reload current chart (e.g. after instrument switch)
     void reloadCurrentChart() { loadDebugChart(playbackController.getChartIndex()); }
 
-    // Console
-    juce::TextEditor& getConsole() { return consoleOutput; }
-    juce::TextButton& getClearButton() { return clearLogsButton; }
-    juce::TextButton& getCopyButton() { return copyLogsButton; }
-
     // Profiler timing targets (public for ScopedPhaseMeasure in buildFrameData)
     double textureRender_us = 0.0;
     double lockWait_us = 0.0;
 
 private:
+    // Standalone opens on the first chart in the MIDI directory rather than on nothing.
+    static constexpr bool AUTOLOAD_FIRST_CHART = true;
+    static constexpr int FIRST_REAL_CHART_INDEX = 1;   // index 0 is "None"
+
     bool standalone = false;
-    bool showProfilerOverlay = false;
     double frameDelta_us = 0.0;
     double pendingDataBuild_us = 0.0;
     juce::ValueTree* statePtr = nullptr;
@@ -103,20 +91,6 @@ private:
 
     DebugPlaybackController playbackController;
     FrameProfileLogger frameProfileLogger;
-
-    // Profiler
-    static constexpr int PROFILER_RING_SIZE = 60;
-    double profilerRing[PROFILER_RING_SIZE] = {};
-    int profilerRingIndex = 0;
-    double frameDeltaRing[PROFILER_RING_SIZE] = {};
-    int frameDeltaRingIndex = 0;
-    double lockWaitRing[PROFILER_RING_SIZE] = {};
-    int lockWaitRingIndex = 0;
-
-    // Console
-    juce::TextEditor consoleOutput;
-    juce::TextButton clearLogsButton;
-    juce::TextButton copyLogsButton;
 
     // Debug chart loading (scans assets/midi/ directory)
     TempoTimeSignatureMap debugMidiTempoMap;

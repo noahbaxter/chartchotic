@@ -22,10 +22,6 @@
 #include "../Host/PlayRateMath.h"
 
 class InteractionController;
-#ifdef DEBUG
-#include "../DebugTools/DebugToolbarPanel.h"
-#include "../DebugTools/DebugTuningPanel.h"
-#endif
 
 class ToolbarComponent : public juce::Component
 {
@@ -317,16 +313,6 @@ private:
     PopupMenuButton settingsButton{juce::CharPointer_UTF8("\xe2\x9a\x99")}; // ⚙
 
     //==============================================================================
-
-#ifdef DEBUG
-    DebugToolbarPanel debugPanel{state};
-    DebugTuningPanel tuningPanel{state};
-public:
-    DebugToolbarPanel& getDebugPanel() { return debugPanel; }
-    DebugTuningPanel& getTuningPanel() { return tuningPanel; }
-    void setDebugPlay(bool playing);
-private:
-#endif
 
     void initTopBar();
     void initManualInstrumentSelector();

@@ -556,11 +556,6 @@ void ToolbarComponent::initSettingsPanel()
     settingsButton.setMenuGroup(&squareMenuGroup);
     squareMenuGroup.add(&settingsButton, [this]() { settingsButton.dismissPanel(); });
     addAndMakeVisible(settingsButton);
-
-#ifdef DEBUG
-    addAndMakeVisible(debugPanel.getButton());
-    addAndMakeVisible(tuningPanel.getButton());
-#endif
 }
 
 //==============================================================================
@@ -660,18 +655,6 @@ void ToolbarComponent::resized()
         rx -= (gap + speedW);
         speedButton.setBounds(rx, y, speedW, h);
     }
-
-#ifdef DEBUG
-    // Debug (D) and Tuning (T) as small stacked squares
-    debugPanel.getButton().setScale(scale);
-    // Tuning panel intentionally doesn't scale — content is fixed-size, scaling just wastes chart width.
-    int sqSize = (h - juce::roundToInt(2.0f * scale)) / 2;
-    rx -= (gap + sqSize);
-    debugPanel.getButton().setBounds(rx, y, sqSize, sqSize);
-    debugPanel.getButton().setPanelTopMargin(getHeight());
-    tuningPanel.getButton().setPanelTopMargin(getHeight());
-    tuningPanel.getButton().setBounds(rx, y + h - sqSize, sqSize, sqSize);
-#endif
 
     // Note Speed + Highway Length steppers — centered between logo and right-side buttons
     int stepW = juce::roundToInt(66.0f * scale);
@@ -1275,10 +1258,3 @@ void ToolbarComponent::setLatencyOffsetRange(int minMs, int maxMs)
     syncOffsetMs = juce::jlimit(minMs, maxMs, syncOffsetMs);
     syncOffsetStepper.setDisplayValue(syncOffsetMs);
 }
-
-#ifdef DEBUG
-void ToolbarComponent::setDebugPlay(bool playing)
-{
-    debugPanel.setDebugPlay(playing);
-}
-#endif
