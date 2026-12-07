@@ -118,6 +118,38 @@ public:
     void applyCymbalModeToSelection(bool c)         { editController.applyCymbalModeToSelection(c); }
     void applyFlamModeToSelection(bool f)           { editController.applyFlamModeToSelection(f); }
 
+    // What the selected notes are, when edit mode has a selection to read. Otherwise nullopt,
+    // and the bar shows the armed tool instead.
+    std::optional<SelectionKinds> selectionKinds() const
+    {
+        if (!isEditActive() || !hasEditSelection()) return std::nullopt;
+        return editController.selectionKinds();
+    }
+
+    // Tom/cymbal is one toggle. Over a selection it flips what the notes are, and a mix goes to
+    // cymbal, so one press always leaves the selection one kind.
+    bool nextCymbalMode() const
+    {
+        if (auto k = selectionKinds(); k && (k->tom || k->cymbal))
+            return !(k->cymbal && !k->tom);
+        return !writeController.cymbalMode();
+    }
+
+    // A dynamic key over a selection already all that dynamic takes it back to normal, the way
+    // pressing an armed dynamic disarms it. Anything mixed goes to the dynamic pressed.
+    DrumDynamic nextDrumDynamic(DrumDynamic pressed) const
+    {
+        auto k = selectionKinds();
+        if (!k || k->dynamicCount() == 0)
+            return writeController.drumDynamic() == pressed ? DrumDynamic::Normal : pressed;
+
+        const bool allPressed = k->dynamicCount() == 1
+                             && ((pressed == DrumDynamic::Ghost  && k->ghost)
+                              || (pressed == DrumDynamic::Accent && k->accent)
+                              || (pressed == DrumDynamic::Normal && k->normal));
+        return allPressed ? DrumDynamic::Normal : pressed;
+    }
+
     const OverlayState& getOverlayState() const;
     const OptimisticPatchBuffer& getPatchBuffer() const { return patchBuffer; }
 

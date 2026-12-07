@@ -665,6 +665,62 @@ void EditController::applyCymbalModeToSelection(bool cymbal)
     endBatch();
 }
 
+SelectionKinds EditController::selectionKinds() const
+{
+    SelectionKinds kinds;
+    const auto* cfg = authoring();
+    if (selection.empty() || instrumentSession == nullptr || cfg == nullptr || !isDrums())
+        return kinds;
+
+    const auto& notes = instrumentSession->getNotes(resolveSessionTrackIdx());
+
+    // Tom markers are spans, so a note is a tom when its colour's marker covers it, whether or
+    // not the marker starts on the note's own tick.
+    struct Span { double start, end; };
+    std::vector<Span> toms[DRUM_TOM_MARKER_COUNT];
+    const int firstTom = (int)MidiPitchDefinitions::Drums::TOM_YELLOW;
+    for (const auto& n : notes)
+    {
+        int colour = (int)n.pitch - firstTom;
+        if (!n.muted && colour >= 0 && colour < DRUM_TOM_MARKER_COUNT)
+            toms[colour].push_back({ n.startPPQ.toDouble(), n.endPPQ.toDouble() });
+    }
+
+    for (const auto& sel : selection)
+    {
+        if (sel.sustainOnly) continue;
+
+        // Notes are sorted by start, so the match is at or just after the first one in tolerance.
+        auto it = std::lower_bound(notes.begin(), notes.end(), sel.startQN,
+            [](const MidiCache::CachedNote& n, double qn) { return GridMath::before(n.startPPQ.toDouble(), qn); });
+        for (; it != notes.end() && GridMath::same(it->startPPQ.toDouble(), sel.startQN); ++it)
+        {
+            if ((int)it->pitch != sel.pitch) continue;
+
+            // Kicks only take dynamics on elite, matching the resolver.
+            if (isElite() || !cfg->isKickPitch(it->pitch, currentActiveSkill))
+            {
+                if (it->velocity == GHOST_VELOCITY)       kinds.ghost = true;
+                else if (it->velocity == ACCENT_VELOCITY) kinds.accent = true;
+                else                          kinds.normal = true;
+            }
+            break;
+        }
+
+        const int tomPitch = resolveTomMarkerPitch(sel.lane);
+        if (tomPitch < 0) continue;
+        bool covered = false;
+        for (const auto& s : toms[tomPitch - firstTom])
+            if (!GridMath::before(sel.startQN, s.start) && GridMath::before(sel.startQN, s.end))
+            {
+                covered = true;
+                break;
+            }
+        (covered ? kinds.tom : kinds.cymbal) = true;
+    }
+    return kinds;
+}
+
 // Kicks are skipped: their flam adds and removes notes rather than qualifying one.
 void EditController::applyFlamModeToSelection(bool flam)
 {

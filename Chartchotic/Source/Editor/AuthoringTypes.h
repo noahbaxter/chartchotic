@@ -61,6 +61,23 @@ struct SelectedNote
     bool   sustainOnly = false;
 };
 
+// Which note types are on the selected notes, so the write bar can show what a selection is.
+// A type is set when any selected note has it, so a mixed selection sets more than one.
+struct SelectionKinds
+{
+    bool ghost = false, normal = false, accent = false;
+    bool tom = false, cymbal = false;
+
+    int dynamicCount() const { return (int)ghost + (int)normal + (int)accent; }
+
+    bool operator==(const SelectionKinds& o) const
+    {
+        return ghost == o.ghost && normal == o.normal && accent == o.accent
+            && tom == o.tom && cymbal == o.cymbal;
+    }
+    bool operator!=(const SelectionKinds& o) const { return !(*this == o); }
+};
+
 // What a range drag writes. Plural because a fill needs all five markers at once.
 struct RangeTarget
 {

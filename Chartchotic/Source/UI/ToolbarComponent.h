@@ -181,6 +181,7 @@ public:
     // visibility flipped) so the caller can trigger a parent re-layout to
     // reclaim/yield highway space.
     bool refreshFromWriteController();
+    void refreshSelectionKinds() { writeSubToolbar.refreshSelectionKinds(); }
 
     // Back-compat alias — equivalent to refreshFromWriteController() but
     // discards the height-changed return.

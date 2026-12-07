@@ -853,6 +853,7 @@ void ChartchoticAudioProcessorEditor::onFrame()
 
     updateMonitor();
     updatePlaybackSpeed();
+    toolbar.refreshSelectionKinds();
 
     // Build frame data and push to each active highway slot
 #ifdef DEBUG
