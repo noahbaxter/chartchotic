@@ -239,6 +239,7 @@ ChartchoticAudioProcessorEditor::ChartchoticAudioProcessorEditor(ChartchoticAudi
     };
     addAndMakeVisible(writeModeIcon);
     addAndMakeVisible(utilityStrip);
+    addMouseListener(&partsMenuOutsideClick, true);
     addMouseListener(&focusOnWheel, true);
     utilityStrip.setTempoMap(&audioProcessor.getTempoTimeSignatureMap());
     utilityStrip.setAssetManager(&assetManager);
@@ -290,6 +291,7 @@ ChartchoticAudioProcessorEditor::~ChartchoticAudioProcessorEditor()
 {
     // Before anything else: it holds callbacks that capture this.
     exportWindow.reset();
+    removeMouseListener(&partsMenuOutsideClick);
     removeMouseListener(&focusOnWheel);
 
     // Shut down async bake thread before destroying members it references
@@ -406,8 +408,15 @@ void ChartchoticAudioProcessorEditor::pollPartsMenuTracks()
 // toggle does, so the panel never needs a button of its own to close.
 void ChartchoticAudioProcessorEditor::togglePartsMenu()
 {
-    if (partsMenu.isVisible()) { partsMenu.setVisible(false); return; }
+    if (partsMenu.isVisible()) { closePartsMenu(); return; }
     openPartsMenu();
+}
+
+void ChartchoticAudioProcessorEditor::closePartsMenu()
+{
+    partsMenu.setVisible(false);
+    toolbar.getMenuGroup().deactivate(&partsMenu);
+    footer.getStatusBar().setActive(false);
 }
 
 // Make the track REAPER does not have yet and point the part straight at it, so the plus is
@@ -592,9 +601,12 @@ void ChartchoticAudioProcessorEditor::deleteTrack(int trackIndex)
 
 void ChartchoticAudioProcessorEditor::openPartsMenu()
 {
+    // One menu open at a time: this closes View, the metronome or Settings if one is up.
+    toolbar.getMenuGroup().activate(&partsMenu);
     refreshPartsMenuTracks();
     layoutPartsMenu();
     partsMenu.setVisible(true);
+    footer.getStatusBar().setActive(true);
     partsMenu.toFront(true);
     partsMenu.grabKeyboardFocus();   // so Escape closes it
 }
@@ -1370,12 +1382,13 @@ void ChartchoticAudioProcessorEditor::initBottomBar()
                             { audioProcessor.getPartMap().pinWaveform(track); commitPartPins(); };
         partsMenu.onUnpinWaveform = [this]()
                             { audioProcessor.getPartMap().unpinWaveform();    commitPartPins(); };
-        partsMenu.onDismiss  = [this]() { partsMenu.setVisible(false); };
+        partsMenu.onDismiss  = [this]() { closePartsMenu(); };
+        toolbar.getMenuGroup().add(&partsMenu, [this]() { closePartsMenu(); });
         partsMenu.onEditColours = [this](Part part)
         {
             // The menu covers the highway, and the highway is what you are picking colours
             // against, so opening the picker puts the menu away.
-            partsMenu.setVisible(false);
+            closePartsMenu();
             palettePicker.open(part, this);
         };
         // Every drag of the wheel repaints the board, so the colours are chosen against the

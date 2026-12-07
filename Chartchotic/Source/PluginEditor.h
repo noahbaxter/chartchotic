@@ -477,6 +477,28 @@ private:
     void confirmDeleteTrack(int trackIndex, const juce::String& name);
     void deleteTrack(int trackIndex);
     void openPartsMenu();
+    void closePartsMenu();
+
+    // A press anywhere in the editor outside the menu puts it away, like the toolbar's menus.
+    // Its own prompts count as inside, and the readout handles its own click as a toggle.
+    struct PartsMenuOutsideClick : juce::MouseListener
+    {
+        explicit PartsMenuOutsideClick(ChartchoticAudioProcessorEditor& e) : editor(e) {}
+        void mouseDown(const juce::MouseEvent& e) override
+        {
+            if (!editor.partsMenu.isVisible()) return;
+            auto* hit = e.eventComponent;
+            for (juce::Component* inside : { (juce::Component*)&editor.partsMenu,
+                                             (juce::Component*)&editor.confirmPrompt,
+                                             (juce::Component*)&editor.textPrompt,
+                                             (juce::Component*)&editor.palettePicker,
+                                             (juce::Component*)&editor.footer.getStatusBar() })
+                if (hit == inside || inside->isParentOf(hit)) return;
+            editor.closePartsMenu();
+        }
+        ChartchoticAudioProcessorEditor& editor;
+    };
+    PartsMenuOutsideClick partsMenuOutsideClick { *this };
 
     // Scrolling on the plugin takes keyboard focus within REAPER, so shortcuts work straight
     // after without a click. Never pulls REAPER forward from another app: scrolling has to work

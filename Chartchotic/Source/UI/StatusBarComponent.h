@@ -53,21 +53,37 @@ public:
                                    : juce::MouseCursor::NormalCursor;
     }
 
+    // Full white while the menu it opens is up, the way an open toolbar button stays lit.
+    void setActive(bool nowActive)
+    {
+        if (active == nowActive) return;
+        active = nowActive;
+        refreshColour();
+    }
+
 private:
     // Half-lit at rest so it reads as status, full white on hover so it reads as a control.
-    static juce::Colour restingColour() { return juce::Colours::white.withAlpha(0.5f); }
+    static constexpr juce::uint32 LIT_TEXT = 0xFFFFFFFF;
+    static constexpr float RESTING_ALPHA = 0.5f;
+    static juce::Colour restingColour() { return juce::Colour(LIT_TEXT).withAlpha(RESTING_ALPHA); }
 
     void setHovered(bool nowHovered)
     {
         if (!onTrackLabelClicked || hovered == nowHovered) return;
         hovered = nowHovered;
+        refreshColour();
+    }
+
+    void refreshColour()
+    {
         trackLabel.setColour(juce::Label::textColourId,
-                             hovered ? juce::Colours::white : restingColour());
+                             hovered || active ? juce::Colour(LIT_TEXT) : restingColour());
         repaint();
     }
 
     juce::Label trackLabel;
     bool hovered = false;
+    bool active = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(StatusBarComponent)
 };

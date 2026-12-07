@@ -185,6 +185,10 @@ public:
     }
     int getNoteSpeed() const { return noteSpeed; }
     ChartchoticLogo& getLogo() { return logo; }
+
+    // View, metronome and Settings share it, and the editor adds its own menus so only one of
+    // them is ever open.
+    MenuGroup& getMenuGroup() { return squareMenuGroup; }
     WriteSubToolbar& getWriteSubToolbar() { return writeSubToolbar; }
 
     // Re-read write-mode state from WriteController and refresh the
