@@ -175,6 +175,10 @@ constexpr float WRITE_STEP_OPACITY      = 0.25f;  // baked-in 0.50 -> ~0.13 effe
 // when fewer exist.
 constexpr int MAX_HIGHWAY_GRIDLINES = 150;
 
+// View mode: about how many lines each 100% of highway length may hold before half-beats, then
+// beats, are dropped. Lower thins sooner.
+constexpr double GRID_VIEW_MAX_LINES = 48.0;
+
 
 // Side-of-highway protrusions: flat white tabs at write-mode MEASURE/BEAT
 // gridlines, sticking horizontally outward from each highway edge. STEP

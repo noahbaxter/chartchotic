@@ -28,6 +28,9 @@ struct WriteGridConfig
     bool active = false;       // writeModeActive AND snapEnabled
     int  stepDivision = 8;     // 1..64, e.g. 8 -> 1/8 notes
     int  tuplet = 0;           // 0 = off, else one of kTuplets
+    // View mode only: half-beats, then beats, drop once they would sit closer than this.
+    // Measures always stay. 0 keeps every line (write mode, the click).
+    double minSpacingSeconds = 0.0;
 };
 
 class GridlineGenerator
@@ -150,6 +153,12 @@ private:
         double nextHalfBeat = std::ceil(relativeToAnchor / halfBeatSpacing) * halfBeatSpacing;
         currentPPQ = measureAnchor + nextHalfBeat;
 
+        // Spacings are in quarter notes and bpm counts quarter notes, so this is seconds.
+        const double secondsPerQN = bpm > 0.0 ? 60.0 / bpm : 0.0;
+        const double minSpacing = writeGridConfig.minSpacingSeconds;
+        const bool dropHalfBeats = minSpacing > 0.0 && halfBeatSpacing * secondsPerQN < minSpacing;
+        const bool dropBeats     = minSpacing > 0.0 && beatSpacing * secondsPerQN < minSpacing;
+
         double stepSpacingForFilter = 0.0;
         if (writeGridConfig.active && writeGridConfig.stepDivision > 0)
             stepSpacingForFilter = stepSpacingQN(writeGridConfig.stepDivision, writeGridConfig.tuplet);
@@ -186,7 +195,8 @@ private:
             // A beat or half-beat that falls between step positions is
             // misleading (looks snappable but isn't). MEASURE always renders
             // (it's the structural anchor regardless of the user's grid).
-            bool emit = true;
+            bool emit = !(lineType == Gridline::HALF_BEAT && dropHalfBeats)
+                     && !(lineType == Gridline::BEAT && dropBeats);
             if (writeGridConfig.active
                 && (lineType == Gridline::BEAT || lineType == Gridline::HALF_BEAT)
                 && stepSpacingForFilter > 0.0)

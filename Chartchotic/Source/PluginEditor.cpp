@@ -2118,6 +2118,10 @@ FrameContext ChartchoticAudioProcessorEditor::buildFrameContext()
     wgc.active        = interactionController.writeModeActive() && interactionController.snapEnabled();
     wgc.stepDivision  = interactionController.stepDivision();
     wgc.tuplet        = interactionController.tuplet();
+    // Off the speed alone: the line budget is per 100% of highway, so lengthening the highway
+    // shows more of the same lines rather than thinning them.
+    if (!interactionController.writeModeActive())
+        wgc.minSpacingSeconds = displayWindowTimeSeconds / GRID_VIEW_MAX_LINES;
 
     return FrameContext {
         audioProcessor,
