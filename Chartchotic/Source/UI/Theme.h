@@ -65,7 +65,7 @@ public:
     //==========================================================================
     // Fixed constants (not scale-dependent)
 
-    static constexpr float panelBgAlpha    = 0.88f;
+    static constexpr float panelBgAlpha    = 0.96f;
     static constexpr float overlayDimAlpha = 0.65f;
     static constexpr float borderAlpha     = 0.12f;
     static constexpr int   hoverDismissMs  = 120;

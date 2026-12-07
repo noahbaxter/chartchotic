@@ -24,6 +24,18 @@ public:
                           juce::Slider::SliderStyle, juce::Slider&) override;
     juce::Label* createSliderTextBox(juce::Slider&) override;
 
+    // A slider's value while it is dragged (dB, speed, levels), and the hover tooltips. Both
+    // drawn as the toolbar steppers draw theirs: a dark rounded card with dim text and no
+    // arrow or shadow, so every transient readout in the app looks like the same thing.
+    juce::Font getSliderPopupFont(juce::Slider&) override;
+    int getSliderPopupPlacement(juce::Slider&) override;
+    void drawBubble(juce::Graphics&, juce::BubbleComponent&, const juce::Point<float>& tip,
+                    const juce::Rectangle<float>& body) override;
+    void setComponentEffectForBubbleComponent(juce::BubbleComponent&) override;
+    juce::Rectangle<int> getTooltipBounds(const juce::String& tipText, juce::Point<int> screenPos,
+                                          juce::Rectangle<int> parentArea) override;
+    void drawTooltip(juce::Graphics&, const juce::String& text, int width, int height) override;
+
     // TextEditor
     void fillTextEditorBackground(juce::Graphics&, int width, int height,
                                   juce::TextEditor&) override;
@@ -39,4 +51,19 @@ public:
 
 private:
     static constexpr float popupMenuPt = 13.0f;
+
+    // Horizontal slider, as shares of its row with px floors (the old fixed sizes).
+    static constexpr float sliderTrackShare = 0.2f;
+    static constexpr float sliderThumbShare = 0.27f;
+    static constexpr float sliderTrackMinH  = 3.0f;
+    static constexpr float sliderThumbMinR  = 6.0f;
+
+    // The readout card, matching ValueStepper's TooltipLabel.
+    static constexpr float readoutAlpha  = 0.92f;
+    static constexpr float readoutCorner = 3.0f;
+    static constexpr float readoutPt     = 10.0f;   // before Theme's UI font scale
+    static constexpr int   readoutPadX   = 8;
+    static constexpr int   readoutPadY   = 3;
+    static constexpr int   tooltipOffset = 12;      // from the pointer
+    juce::Font readoutFont() const;
 };

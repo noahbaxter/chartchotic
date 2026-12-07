@@ -1,6 +1,7 @@
 #include "ToolbarComponent.h"
 #include "../DebugTools/Perf.h"
 #include "TooltipStrings.h"
+#include "../Audio/MonitorPlayer.h"
 #include "../Editor/InteractionController.h"
 
 static const juce::StringArray framerateLabels = { "15 FPS", "30 FPS", "60 FPS", "Native" };
@@ -21,7 +22,7 @@ ToolbarComponent::~ToolbarComponent()
     difficultySelector.dismissPanel();
     chartButton.dismissPanel();
     settingsButton.dismissPanel();
-    speedButton.dismissPanel();
+    metronomeButton.dismissPanel();
 }
 
 //==============================================================================
@@ -41,42 +42,75 @@ void ToolbarComponent::initTopBar()
     // Audio monitor. The editor reads these each frame, so the toolbar only records them.
     monitorClickToggle.setTooltip("Metronome");
     monitorNotesToggle.setTooltip("Play a sample for every note in the focused chart");
-    monitorClickToggle.onClick = [this]() { state.setProperty("monitorClick", monitorClickToggle.getToggleState(), nullptr); };
-    monitorNotesToggle.onClick = [this]() { state.setProperty("monitorNotes", monitorNotesToggle.getToggleState(), nullptr); };
-    addAndMakeVisible(monitorClickToggle);
-    addAndMakeVisible(monitorNotesToggle);
+    monitorClickToggle.onClick = [this]()
+    {
+        state.setProperty("monitorClick", monitorClickToggle.getToggleState(), nullptr);
+        refreshMetronomeButton();
+    };
+    monitorNotesToggle.onClick = [this]()
+    {
+        state.setProperty("monitorNotes", monitorNotesToggle.getToggleState(), nullptr);
+        refreshMetronomeButton();
+    };
+
+    // A level under each toggle, in dB. The editor hands the saved values to the monitor.
+    for (auto [slider, key, tip] : { std::tuple{ &monitorClickLevel, "monitorClickDb", "Metronome level" },
+                                     std::tuple{ &monitorNotesLevel, "monitorNotesDb", "Note audio level" } })
+    {
+        slider->setTooltip(juce::String(tip) + " (double-click for 0 dB)");
+        slider->setRange(MonitorPlayer::LEVEL_MIN_DB, MonitorPlayer::LEVEL_MAX_DB,
+                         MonitorPlayer::LEVEL_INTERVAL_DB);
+        slider->setDoubleClickReturnValue(true, MonitorPlayer::LEVEL_DEFAULT_DB);
+        slider->setWheelStep(MonitorPlayer::LEVEL_DB_PER_NOTCH);
+        slider->setTextValueSuffix(" dB");
+        slider->setNumDecimalPlacesToDisplay(MonitorPlayer::LEVEL_DISPLAY_DECIMALS);
+        slider->setValue(MonitorPlayer::LEVEL_DEFAULT_DB, juce::dontSendNotification);
+        // Init-captures: C++17 cannot capture a structured binding by name.
+        slider->onValueChange = [this, s = slider, id = juce::Identifier(key)]()
+        {
+            state.setProperty(id, s->getValue(), nullptr);
+        };
+    }
 
     // Playback speed. Skewed so 1x sits mid-track: the slow half is where detail work happens
     // and would otherwise be squeezed into a quarter of the throw. Double-click returns to 1x.
-    speedButton.setTooltip("Playback speed (REAPER playrate). Tempo and markers are untouched");
+    speedSlider.setTooltip("Playback speed (REAPER playrate). Tempo and markers are untouched");
     speedSlider.setRange(PlayRateMath::kMin, PlayRateMath::kMax, PlayRateMath::kStep);
     speedSlider.setSkewFactorFromMidPoint(1.0);
     speedSlider.setDoubleClickReturnValue(true, 1.0);
-    speedSlider.setNumDecimalPlacesToDisplay(2);
+    speedSlider.setWheelStep(PlayRateMath::kStep);
+    speedSlider.setNumDecimalPlacesToDisplay(PlayRateMath::kDisplayDecimals);
     speedSlider.setTextValueSuffix("x");
     speedSlider.setValue(1.0, juce::dontSendNotification);
     speedSlider.onValueChange = [this]()
     {
         if (onPlaybackSpeedChanged) onPlaybackSpeedChanged(speedSlider.getValue());
     };
-    keepPitchToggle.setTooltip("Keep the audio's pitch when the speed changes (REAPER's preserve pitch option)");
+    keepPitchToggle.setTooltip("Keep pitch: the audio stays in tune when the speed changes (REAPER's preserve pitch)");
+    keepPitchToggle.setIcon(juce::Drawable::createFromImageData(
+        BinaryData::icon_tuning_fork_svg, BinaryData::icon_tuning_fork_svgSize));
     // The pill flips itself on click, but what it shows after that is what REAPER reports:
     // setPlaybackSpeed corrects it the next frame, so a toggle that did not take never sticks.
     keepPitchToggle.onClick = [this]() { if (onKeepPitchToggled) onKeepPitchToggled(); };
-    speedResetButton.onClick = [this]()
+    metronomeButton.setTooltip("Metronome, note audio and playback speed (scroll to change speed)");
+    metronomeButton.onSpeedWheel = [this](int steps)
     {
-        // A button, not a toggle: it flips on click like any pill, so it is put back at once.
-        speedResetButton.setToggleState(false);
-        speedSlider.setValue(1.0, juce::sendNotificationSync);
+        if (!speedAvailable) return;
+        const double next = PlayRateMath::snap(speedSlider.getValue() + steps * PlayRateMath::kStep);
+        speedSlider.setValue(next, juce::sendNotificationSync);
     };
-    speedButton.addPanelChild(&speedSlider);
-    speedButton.addPanelChild(&keepPitchToggle);
-    speedButton.addPanelChild(&speedResetButton);
-    speedButton.setPanelSize(240, 80);
-    speedButton.onLayoutPanel = [this](juce::Component* panel) { layoutSpeedPanel(panel); };
-    speedButton.setMenuGroup(&squareMenuGroup);
-    squareMenuGroup.add(&speedButton, [this]() { speedButton.dismissPanel(); });
-    addChildComponent(speedButton);
+    metronomeButton.addPanelChild(&monitorClickToggle);
+    metronomeButton.addPanelChild(&monitorNotesToggle);
+    metronomeButton.addPanelChild(&monitorClickLevel);
+    metronomeButton.addPanelChild(&monitorNotesLevel);
+    metronomeButton.addPanelChild(&speedHeader);
+    metronomeButton.addPanelChild(&speedSlider);
+    metronomeButton.addPanelChild(&keepPitchToggle);
+    metronomeButton.setPanelSize(metronomePanelW, metronomePanelInitialH);
+    metronomeButton.onLayoutPanel = [this](juce::Component* panel) { layoutMetronomePanel(panel); };
+    metronomeButton.setMenuGroup(&squareMenuGroup);
+    squareMenuGroup.add(&metronomeButton, [this]() { metronomeButton.dismissPanel(); });
+    addAndMakeVisible(metronomeButton);
 
     initManualInstrumentSelector();
     addAndMakeVisible(instrumentSelector);
@@ -314,6 +348,7 @@ void ToolbarComponent::initChartPanel()
     chartButton.addPanelChild(&kick2xToggle);
     chartButton.addPanelChild(&cymbalsToggle);
     chartButton.addPanelChild(&discoFlipToggle);
+    chartButton.setTooltip("View");
     chartButton.setPanelSize(200, 372);
     chartButton.onLayoutPanel = [this](juce::Component* panel) { layoutChartPanel(panel); };
     chartButton.setMenuGroup(&squareMenuGroup);
@@ -603,7 +638,8 @@ void ToolbarComponent::resized()
         if (showMultiInstrument)
             instW = h + juce::roundToInt(h * CircleIconSelector::multiStackOffset * 4.0f); // room for 5 stacked
         instrumentSelector.setBounds(x, y, instW, h);
-        x += instW + gap;
+        // Tighter than the toolbar's gap: the two circles read as one control.
+        x += instW + juce::roundToInt((float)gap * selectorPairGapShare);
     }
 
     // Difficulty circle — fixed width in multi-select (fits up to 4 stacked)
@@ -619,16 +655,7 @@ void ToolbarComponent::resized()
     instrumentSelector.setPanelTopMargin(stripH);
     difficultySelector.setPanelTopMargin(stripH);
 
-    // Logo
-    int logoH = stripH;
-    logo.setFontSize((float)logoH * logoFontRatio);
-    int logoW = (int)std::ceil(logo.getIdealWidth()) + juce::roundToInt(8.0f * scale);
-    logo.setBounds(x, 0, logoW, logoH);
-    int leftEdge = logo.getRight();
-
     // Right side: popup buttons (compute positions first for centering)
-    int btnW = juce::roundToInt(46.0f * scale);
-    int gearW = juce::roundToInt(32.0f * scale);
     int rx = getWidth() - margin;
 
     chartButton.setPanelTopMargin(getHeight());
@@ -636,45 +663,49 @@ void ToolbarComponent::resized()
     chartButton.setScale(scale);
     settingsButton.setScale(scale);
 
-    rx -= gearW;
-    settingsButton.setBounds(rx, y, gearW, h);
-    rx -= (gap + btnW);
-    chartButton.setBounds(rx, y, btnW, h);
+    // Metronome, View and Settings are all h-square, so the three read as one set.
+    rx -= h;
+    settingsButton.setBounds(rx, y, h, h);
+    rx -= (gap + h);
+    chartButton.setBounds(rx, y, h, h);
 
-    int pillW = juce::roundToInt(44.0f * scale);
-    rx -= (gap + pillW);
-    monitorNotesToggle.setBounds(rx, y, pillW, h);
-    rx -= (gap + pillW);
-    monitorClickToggle.setBounds(rx, y, pillW, h);
+    metronomeButton.setScale(scale);
+    metronomeButton.setPanelTopMargin(getHeight());
+    rx -= (gap + h);
+    metronomeButton.setBounds(rx, y, h, h);
 
-    if (speedButton.isVisible())
-    {
-        speedButton.setScale(scale);
-        speedButton.setPanelTopMargin(getHeight());
-        int speedW = juce::roundToInt(48.0f * scale);
-        rx -= (gap + speedW);
-        speedButton.setBounds(rx, y, speedW, h);
-    }
-
-    // Note Speed + Highway Length steppers — centered between logo and right-side buttons
+    // Note Speed + Highway Length steppers (Bemani hides length)
     int stepW = juce::roundToInt(66.0f * scale);
     int stepGap = juce::roundToInt(4.0f * scale);
     bool bemani = bemaniModeToggle.getToggleState();
-    if (bemani)
+    highwayLengthStepper.setVisible(!bemani);
+    int stepsW = bemani ? stepW : stepW * 2 + stepGap;
+
+    // The logo takes what the controls leave: full size when it fits, shrunk when it nearly
+    // does, gone when it would be too small to read. Never under the steppers.
+    const float fullFont = (float)stripH * logoFontRatio;
+    logo.setFontSize(fullFont);
+    const int logoPad = juce::roundToInt(logoPadPx * scale);
+    const int logoRoom = rx - gap - stepsW - gap - x;
+    const float idealW = logo.getIdealWidth() + (float)logoPad;
+    const float fit = idealW > 0.0f ? juce::jmin(1.0f, (float)logoRoom / idealW) : 0.0f;
+    const bool showLogo = fit >= logoMinShrink;
+    logo.setVisible(showLogo);
+    int leftEdge = x;
+    if (showLogo)
     {
-        // Bemani: hide highway length, center note speed
-        highwayLengthStepper.setVisible(false);
-        int cx = leftEdge + (rx - leftEdge - stepW) / 2;
-        noteSpeedStepper.setBounds(cx, y, stepW, h);
+        logo.setFontSize(fullFont * fit);
+        int logoW = (int)std::ceil(logo.getIdealWidth()) + logoPad;
+        logo.setBounds(x, 0, logoW, stripH);
+        leftEdge = logo.getRight();
     }
-    else
-    {
-        highwayLengthStepper.setVisible(true);
-        int totalW = stepW * 2 + stepGap;
-        int cx = leftEdge + (rx - leftEdge - totalW) / 2;
-        noteSpeedStepper.setBounds(cx, y, stepW, h);
+
+    // Centered in the space between, pushed off either side rather than overlapping it.
+    int cx = leftEdge + (rx - leftEdge - stepsW) / 2;
+    cx = juce::jmax(leftEdge + (showLogo ? 0 : gap), juce::jmin(cx, rx - gap - stepsW));
+    noteSpeedStepper.setBounds(cx, y, stepW, h);
+    if (!bemani)
         highwayLengthStepper.setBounds(cx + stepW + stepGap, y, stepW, h);
-    }
 }
 
 //==============================================================================
@@ -682,20 +713,23 @@ void ToolbarComponent::resized()
 
 void ToolbarComponent::setPlaybackSpeed(double rate, bool keepPitch, bool pitchToggleKnown, bool available)
 {
-    if (speedButton.isVisible() != available)
+    if (speedAvailable != available)
     {
-        if (!available) speedButton.dismissPanel();
-        speedButton.setVisible(available);
-        resized();
+        speedAvailable = available;
+        metronomeButton.relayoutPanel();
     }
-    if (!available) return;
 
-    // "1x", "0.5x", "1.25x": as many places as the rate needs, never trailing zeros.
-    auto label = juce::String(PlayRateMath::snap(rate), 2);
-    while (label.containsChar('.') && (label.endsWithChar('0') || label.endsWithChar('.')))
-        label = label.dropLastCharacters(1);
-    label += "x";
-    if (speedButton.getButtonText() != label) speedButton.setButtonText(label);
+    // "0.5x", "1.25x": as many places as the rate needs, never trailing zeros. Nothing at 1x.
+    juce::String label;
+    if (available && !PlayRateMath::same(rate, 1.0))
+    {
+        label = juce::String(PlayRateMath::snap(rate), PlayRateMath::kDisplayDecimals);
+        while (label.containsChar('.') && (label.endsWithChar('0') || label.endsWithChar('.')))
+            label = label.dropLastCharacters(1);
+        label += "x";
+    }
+    metronomeButton.setRateBadge(label);
+    if (!available) return;
 
     // Not while dragging, or the read-back would fight the thumb.
     if (!speedSlider.isMouseButtonDown() && !PlayRateMath::same(speedSlider.getValue(), rate))
@@ -705,30 +739,69 @@ void ToolbarComponent::setPlaybackSpeed(double rate, bool keepPitch, bool pitchT
     keepPitchToggle.setToggleState(keepPitch);
 }
 
-void ToolbarComponent::layoutSpeedPanel(juce::Component* panel)
+void ToolbarComponent::layoutMetronomePanel(juce::Component* panel)
 {
-    const float s = speedButton.getScale();
-    const int margin = juce::roundToInt(12.0f * s);
-    const int rowH = juce::roundToInt(24.0f * s);
-    const int gap = juce::roundToInt(8.0f * s);
+    const float s = metronomeButton.getScale();
+    const int margin = juce::roundToInt(metronomeMarginPx * s);
+    const int rowH = juce::roundToInt(metronomeRowHPx * s);
+    const int gap = juce::roundToInt(metronomeGapPx * s);
     const int w = panel->getWidth() - margin * 2;
 
-    speedSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, juce::roundToInt(52.0f * s), rowH);
-    speedSlider.setColour(juce::Slider::trackColourId, juce::Colour(Theme::textDim).withAlpha(0.6f));
-    speedSlider.setBounds(margin, margin, w, rowH);
+    int y = margin;
+    const int pillW = (w - gap) / 2;
+    monitorClickToggle.setBounds(margin, y, pillW, rowH);
+    monitorNotesToggle.setBounds(margin + pillW + gap, y, w - pillW - gap, rowH);
+    y += rowH;
 
-    const int y = margin + rowH + gap;
-    const int resetW = juce::roundToInt(40.0f * s);
-    speedResetButton.setBounds(margin + w - resetW, y, resetW, rowH);
-    keepPitchToggle.setBounds(margin, y, w - resetW - gap, rowH);
+    // Each level right under its own toggle, so which is which needs no label.
+    const int levelH = juce::roundToInt(rowH * metronomeLevelRowShare);
+    for (auto* level : { &monitorClickLevel, &monitorNotesLevel })
+        level->setPopupDisplayEnabled(true, true, panel);
+    monitorClickLevel.setBounds(margin, y, pillW, levelH);
+    monitorNotesLevel.setBounds(margin + pillW + gap, y, w - pillW - gap, levelH);
+    y += levelH;
 
-    panel->setSize(panel->getWidth(), y + rowH + margin);
+    // Speed is the host's playrate, so outside REAPER there is nothing to set.
+    for (auto* c : std::initializer_list<juce::Component*>{ &speedHeader, &speedSlider })
+        c->setVisible(speedAvailable);
+    if (!speedAvailable)
+        keepPitchToggle.setVisible(false);
+
+    if (speedAvailable)
+    {
+        y += gap;
+        speedHeader.setBounds(margin, y, w, rowH);
+        y += rowH;
+
+        // Keep pitch shares the slider's row: a square at the right end.
+        const int pitchW = rowH;
+        // No value box: the rate shows in a bubble while dragging, and on the metronome button
+        // whenever it is off 1x. Hung off the panel, which sits above everything else.
+        speedSlider.setPopupDisplayEnabled(true, true, panel);
+        speedSlider.setBounds(margin, y, w - pitchW - gap, rowH);
+        keepPitchToggle.setBounds(margin + w - pitchW, y, pitchW, rowH);
+        // A rounded square like the toolbar's buttons, not a pill.
+        keepPitchToggle.setCornerRadius(Theme::cornerRadius);
+        y += rowH;
+    }
+
+    panel->setSize(panel->getWidth(), y + margin);
+}
+
+void ToolbarComponent::refreshMetronomeButton()
+{
+    metronomeButton.setMonitoring(monitorClickToggle.getToggleState() || monitorNotesToggle.getToggleState());
 }
 
 void ToolbarComponent::syncMonitorToggles()
 {
     monitorClickToggle.setToggleState((bool)state.getProperty("monitorClick", false));
     monitorNotesToggle.setToggleState((bool)state.getProperty("monitorNotes", false));
+    monitorClickLevel.setValue((double)state.getProperty("monitorClickDb", MonitorPlayer::LEVEL_DEFAULT_DB),
+                               juce::dontSendNotification);
+    monitorNotesLevel.setValue((double)state.getProperty("monitorNotesDb", MonitorPlayer::LEVEL_DEFAULT_DB),
+                               juce::dontSendNotification);
+    refreshMetronomeButton();
 }
 
 void ToolbarComponent::loadState()

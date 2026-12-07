@@ -169,6 +169,9 @@ ChartchoticAudioProcessorEditor::ChartchoticAudioProcessorEditor(ChartchoticAudi
         toolbar.refreshFromWriteController();
     }
     setLookAndFeel(&chartPreviewLnF);
+    // Tooltips draw a rounded card with nothing behind its corners, which an opaque window
+    // would fill with whatever was last there.
+    tooltipWindow.setOpaque(false);
 
     // Set up resize constraints
     constrainer.setMinimumSize(minWidth, minHeight);

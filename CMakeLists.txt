@@ -280,6 +280,11 @@ target_sources(Chartchotic
         Chartchotic/Source/UI/Controls/ValueStepper.h
         Chartchotic/Source/UI/Controls/WriteModeIcon.h
         Chartchotic/Source/UI/Controls/WriteSubToolbar.h
+        Chartchotic/Source/UI/Controls/TintedIcon.h
+        Chartchotic/Source/UI/Controls/IconMenuButton.h
+        Chartchotic/Source/UI/Controls/MetronomeButton.h
+        Chartchotic/Source/UI/Controls/WheelNotches.h
+        Chartchotic/Source/UI/Controls/NotchSlider.h
         # UI - LookAndFeel
         Chartchotic/Source/UI/LookAndFeel/ChartchoticLookAndFeel.cpp
         Chartchotic/Source/UI/LookAndFeel/ChartchoticLookAndFeel.h
@@ -321,6 +326,12 @@ set(CHARTCHOTIC_ASSETS
         assets/static/icons/icon_drums.png
         assets/static/icons/icon_snap_magnet.svg
         assets/static/icons/icon_cursor.svg
+        assets/static/icons/icon_metronome.svg
+        assets/static/icons/icon_tuning_fork.svg
+        assets/static/icons/icon_waveform.svg
+        assets/static/icons/icon_palette.svg
+        assets/static/icons/icon_chevron_right.svg
+        assets/static/icons/icon_eye.svg
         assets/static/icons/discoball.jpg
         assets/static/logo-reaper.svg
         # Default highway textures
