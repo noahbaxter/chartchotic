@@ -80,3 +80,37 @@ TEST_CASE("ViewOptions - the view child wins over stale legacy keys", "[view]")
 
     REQUIRE_FALSE(ViewOptions::fromState(state).has(L::Gems, S::Highway));
 }
+
+TEST_CASE("ViewOptions - a group off hides its layers and keeps their settings", "[view]")
+{
+    using G = ViewLayers::Group;
+    auto v = ViewOptions::defaults();
+    v.set(L::Fills, S::Highway, true);
+    v.set(L::Bre, S::Highway, false);
+
+    v.setGroup(G::Phrases, S::Highway, false);
+    REQUIRE_FALSE(v.has(L::Fills, S::Highway));
+    REQUIRE(v.layerOn(L::Fills, S::Highway));
+    REQUIRE_FALSE(v.layerOn(L::Bre, S::Highway));
+    // Per surface: the strip's phrases still draw.
+    REQUIRE(v.has(L::StarPower, S::Strip));
+
+    v.setGroup(G::Phrases, S::Highway, true);
+    REQUIRE(v.has(L::Fills, S::Highway));
+    REQUIRE_FALSE(v.has(L::Bre, S::Highway));
+}
+
+TEST_CASE("ViewOptions - group switches round trip, and legacy keys follow what draws", "[view]")
+{
+    using G = ViewLayers::Group;
+    auto v = ViewOptions::defaults();
+    v.setGroup(G::Board, S::Highway, false);
+
+    juce::ValueTree state("state");
+    v.writeTo(state);
+
+    const auto back = ViewOptions::fromState(state);
+    REQUIRE(back == v);
+    REQUIRE(back.layerOn(L::Strikeline, S::Highway));
+    REQUIRE_FALSE((bool)state["showStrikeline"]);
+}

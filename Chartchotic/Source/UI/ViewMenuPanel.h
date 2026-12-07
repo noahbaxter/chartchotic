@@ -90,7 +90,7 @@ public:
             {
                 auto s = surfaceAt(e.x, row).value_or(Surface::Highway);
                 if (!ViewLayers::applies(row.layer, s)) return;
-                view.set(row.layer, s, !view.has(row.layer, s));
+                view.set(row.layer, s, !view.layerOn(row.layer, s));
                 changed();
                 break;
             }
@@ -148,6 +148,7 @@ private:
     static constexpr float dividerAlpha = 0.2f;
     static constexpr float offOutlineAlpha = 0.35f;
     static constexpr float layerTextAlpha = 0.85f;
+    static constexpr float groupOffDim = 0.4f;   // a layer row while its group is switched off
 
     int rowH() const { return juce::roundToInt(rowHeightRef * scale); }
     int dividerH() const { return juce::roundToInt(dividerHeightRef * scale); }
@@ -234,12 +235,30 @@ private:
         return { Surface::Highway };
     }
 
+    // A group with layers of its own to open is a switch over them: its checkbox is that switch,
+    // and leaves each layer's setting alone. A one-layer group has nothing to open, so its
+    // checkbox is the layer.
+    bool surfaceHasLayers(Group g, Surface s) const
+    {
+        for (auto l : layersIn(g))
+            if (ViewLayers::applies(l, s)) return true;
+        return false;
+    }
+
     Tri groupState(Group g, const std::vector<Surface>& surfaces) const
     {
         int on = 0, total = 0;
-        for (auto l : layersIn(g))
-            for (auto s : surfaces)
-                if (ViewLayers::applies(l, s)) { ++total; on += view.has(l, s) ? 1 : 0; }
+        for (auto s : surfaces)
+        {
+            if (expandable(g))
+            {
+                if (!surfaceHasLayers(g, s)) continue;
+                ++total; on += view.groupOn(g, s) ? 1 : 0;
+                continue;
+            }
+            for (auto l : layersIn(g))
+                if (ViewLayers::applies(l, s)) { ++total; on += view.layerOn(l, s) ? 1 : 0; }
+        }
         if (on == 0) return Tri::None;
         return on == total ? Tri::All : Tri::Some;
     }
@@ -247,9 +266,14 @@ private:
     void toggleGroup(Group g, const std::vector<Surface>& surfaces)
     {
         const bool turnOn = groupState(g, surfaces) != Tri::All;
-        for (auto l : layersIn(g))
-            for (auto s : surfaces)
-                view.set(l, s, turnOn);
+        for (auto s : surfaces)
+        {
+            if (expandable(g))
+                view.setGroup(g, s, turnOn);
+            else
+                for (auto l : layersIn(g))
+                    view.set(l, s, turnOn);
+        }
         changed();
     }
 
@@ -307,23 +331,32 @@ private:
             }
             case RowKind::Layer:
             {
+                // Dimmed while its group is off: the setting is kept, it just is not drawing.
+                const auto group = ViewLayers::info(row.layer).group;
+                const bool groupLive = view.groupOn(group, Surface::Highway)
+                                       || (rowSplits(row) && view.groupOn(group, Surface::Strip));
                 text.removeFromLeft(juce::roundToInt(px(indentRef) * 2.0f));
-                g.setColour(juce::Colour(Theme::textWhite).withAlpha(layerTextAlpha));
+                g.setColour(juce::Colour(Theme::textWhite).withAlpha(layerTextAlpha * (groupLive ? 1.0f : groupOffDim)));
                 g.setFont(Theme::getUIFont(px(layerFontRef)));
                 g.drawText(ViewLayers::info(row.layer).label, text,
                            juce::Justification::centredLeft, false);
 
-                auto state = [this, &row](Surface s)
-                { return view.has(row.layer, s) ? Tri::All : Tri::None; };
+                auto toggle = [this, &g, &row, group](juce::Rectangle<int> cell, Surface s)
+                {
+                    const bool live = view.groupOn(group, s);
+                    if (!live) g.beginTransparencyLayer(groupOffDim);
+                    paintToggle(g, cell, view.layerOn(row.layer, s) ? Tri::All : Tri::None);
+                    if (!live) g.endTransparencyLayer();
+                };
 
                 if (rowSplits(row))
                 {
-                    paintToggle(g, cellFor(area, 1), state(Surface::Highway));
+                    toggle(cellFor(area, 1), Surface::Highway);
                     if (ViewLayers::applies(row.layer, Surface::Strip))
-                        paintToggle(g, cellFor(area, 0), state(Surface::Strip));
+                        toggle(cellFor(area, 0), Surface::Strip);
                 }
                 else
-                    paintToggle(g, cellFor(area, 0), state(Surface::Highway));
+                    toggle(cellFor(area, 0), Surface::Highway);
                 break;
             }
             case RowKind::StripToggle:
