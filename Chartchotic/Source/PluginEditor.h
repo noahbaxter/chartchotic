@@ -401,6 +401,10 @@ private:
     // No track to read: either the project has no audio yet, or REAPER is not answering.
     static constexpr int WAVEFORM_TRACK_NONE = -1;
 
+    bool trackListChanged();
+    std::vector<void*> lastTrackList;
+    bool trackListSeen = false;
+
     // The name-guess fallback, cached because the scan walks every track's items. Separate from
     // the resolution below so a part that named its own audio never pays for the scan.
     int guessWaveformTrack();

@@ -161,6 +161,7 @@ private:
     bool  windowCoversView() const;
     // Moves the window to the focus, keeping every chunk the old and new windows share.
     void  moveWindow();
+    void  publishIfRefreshed();
 
     const ReaperAPIs* apis = nullptr;
 

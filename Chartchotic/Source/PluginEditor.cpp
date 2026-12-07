@@ -417,6 +417,25 @@ int ChartchoticAudioProcessorEditor::guessWaveformTrack()
     return cachedWaveformTrack;
 }
 
+// Track handles in order: any add, delete or reorder changes the list, wherever it was done.
+bool ChartchoticAudioProcessorEditor::trackListChanged()
+{
+    const auto& apis = audioProcessor.getReaperMidiProvider().getAPIs();
+    if (apis.CountTracks == nullptr || apis.GetTrack == nullptr) return false;
+
+    const int count = apis.CountTracks(nullptr);
+    std::vector<void*> tracks((size_t)juce::jmax(0, count));
+    for (int i = 0; i < count; ++i)
+        tracks[(size_t)i] = apis.GetTrack(nullptr, i);
+
+    if (tracks == lastTrackList) return false;
+
+    const bool firstLook = !trackListSeen;
+    lastTrackList = std::move(tracks);
+    trackListSeen = true;
+    return !firstLook;
+}
+
 // What one part's waveform reads: the tracks chosen for it, or chosen for everything, or the
 // name guess if nobody has chosen anything. Several tracks are summed into one shape by the
 // provider; the guess is always a single track, since guessing a mix would be guessing twice.
@@ -879,6 +898,14 @@ void ChartchoticAudioProcessorEditor::onFrame()
         auto& pool = audioProcessor.getWaveformPool();
         const bool waveformOn = isReaperMode && waveformVisible;
 
+        // Also with the layer off, since the pool keeps its caches across a toggle.
+        if (isReaperMode && trackListChanged())
+        {
+            pool.tracksChanged();
+            cachedWaveformTrack = WAVEFORM_TRACK_NONE;
+            lastWaveformScanMs = 0.0;
+        }
+
         // Each slot's own audio, which is usually the same set for all of them and sometimes a
         // stem each. Resolved per slot rather than once, because a part can name its own.
         std::array<std::vector<int>, MAX_HIGHWAY_SLOTS> slotSources;
@@ -915,10 +942,12 @@ void ChartchoticAudioProcessorEditor::onFrame()
         }
 
         // Re-pointed every frame rather than on the toggle: the highways are rebuilt on layout
-        // changes, and a pointer handed over once goes stale with them.
-        for (int i = 0; i < activeSlotCount; ++i)
-            slots[i].highway->setWaveformPeaks(
-                waveformOn ? pool.peaksFor(slotSources[(size_t)i]) : nullptr);
+        // changes, and a pointer handed over once goes stale with them. Hidden slots too, since
+        // the pool can free theirs.
+        for (int i = 0; i < MAX_HIGHWAY_SLOTS; ++i)
+            if (slots[(size_t)i].highway != nullptr)
+                slots[(size_t)i].highway->setWaveformPeaks(
+                    waveformOn && i < activeSlotCount ? pool.peaksFor(slotSources[(size_t)i]) : nullptr);
     }
 
     // Per-frame sync — wires MidiWriter, InstrumentSession, playingState,

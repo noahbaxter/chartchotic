@@ -50,6 +50,13 @@ public:
 
     void initialize(const ReaperAPIs* reaperApis) { apis = reaperApis; }
 
+    // Keys are track numbers, which shift when tracks change, so every source is reopened.
+    void tracksChanged()
+    {
+        entries.clear();
+        refused.clear();
+    }
+
     /*
         The sets wanted this frame, in the order they should be built.
 
