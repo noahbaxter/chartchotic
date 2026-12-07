@@ -38,6 +38,11 @@
 #include "Visual/Art/GemIconArt.h"
 #include "UI/Theme.h"
 #include "Visual/Geometry/PositionMath.h"
+#include "Visual/UtilityStripComponent.h"
+#include "Editor/AuthoringTypes.h"
+#include "DebugTools/Perf.h"
+#include "Midi/SongList.h"
+#include "Midi/SongSections.h"
 #include "Visual/Geometry/PositionConstants.h"
 #include "Visual/Utils/DrawingConstants.h"
 
@@ -237,6 +242,205 @@ static FakeScene makeEliteScene(float farEnd)
     return s;
 }
 
+/*
+    The utility strip, drawn by the real UtilityStripComponent from a project's data as
+    rpp_to_strip.py writes it. Sections go through SongSections and songs through SongList,
+    so what is parsed here is parsed the way the plugin parses it.
+
+    One PNG per zoom, all from the same playhead: the whole project, a few songs, the song
+    the playhead is in, and a closer look inside it.
+*/
+static int renderStrip(const juce::String& dataPath, const juce::String& outPath,
+                       AssetManager& assets, int width, int height, double playheadQN,
+                       int scanStep, EditorView editorView, bool hideFills)
+{
+    auto data = juce::JSON::parse(juce::File(dataPath));
+    if (!data.isObject())
+    {
+        std::printf("could not read strip data from %s\n", dataPath.toRawUTF8());
+        return 1;
+    }
+
+    TempoTimeSignatureMap tempo;
+    for (const auto& e : *data["tempo"].getArray())
+    {
+        const PPQ at((double)e["qn"]);
+        tempo[at] = TempoTimeSignatureEvent(at, (double)e["bpm"], (int)e["num"], (int)e["den"],
+                                            (bool)e["reset"], (int)e["measure"], (double)e["beat"]);
+    }
+
+    std::vector<ClipSpan> songSpans;
+    for (const auto& s : *data["songs"].getArray())
+        songSpans.push_back({ (double)s["start"], (double)s["end"], s["name"].toString() });
+    SongList songs;
+    songs.buildFromSpans(songSpans);
+
+    TrackTextEvents events;
+    for (const auto& e : *data["events"].getArray())
+        events.push_back({ PPQ((double)e["qn"]), e["text"].toString() });
+    SongSections sections;
+    sections.buildFromTextEvents(events);
+
+    std::vector<ClipSpan> clips;
+    for (const auto& c : *data["clips"].getArray())
+        clips.push_back({ (double)(*c.getArray())[0], (double)(*c.getArray())[1], {} });
+
+    std::vector<MidiCache::CachedNote> notes;
+    for (const auto& n : *data["notes"].getArray())
+    {
+        const auto& f = *n.getArray();
+        MidiCache::CachedNote note {};
+        note.startPPQ = PPQ((double)f[0]);
+        note.endPPQ = PPQ((double)f[1]);
+        note.pitch = (uint)(int)f[2];
+        note.velocity = (uint)(int)f[3];
+        notes.push_back(note);
+    }
+
+    // The strip's paint is wrapped in PERF_SCOPEs, which arm themselves off a marker file on the
+    // machine. Left to it, a render would write into the plugin's own perf log, and its static
+    // logger outlives JUCE and crashes on the way out.
+    Perf::state().armed = true;
+    Perf::state().on = false;
+
+    if (playheadQN < 0.0)
+        playheadQN = songs.size() > 0 ? songs.at(0)->startQN + 100.0 : 0.0;
+
+    UtilityStripComponent strip;
+    strip.setAssetManager(&assets);
+    strip.setTempoMap(&tempo);
+    strip.setSongs(&songs);
+    strip.setSections(&sections);
+    strip.setClipSpans(&clips);
+    strip.setNoteSources({ { &notes, Part::DRUMS, SkillLevel::EXPERT } });
+    strip.setPlaying(false);
+    strip.setPlayhead(PPQ(playheadQN));
+    strip.setSize(width, height);
+    strip.setEditorView(editorView);
+    auto view = ViewOptions::defaults();
+    if (hideFills) view.set(ViewLayers::Layer::Fills, ViewLayers::Surface::Strip, false);
+    strip.applyView(view);
+
+    // outPath is the run's folder: one PNG per zoom, named for it, and a sheet of all of them
+    // side by side for comparing at a glance.
+    const juce::File runDir(outPath);
+    runDir.createDirectory();
+
+    auto write = [&](const juce::Image& image, const juce::String& name)
+    {
+        auto file = runDir.getChildFile(name + ".png");
+        file.deleteFile();
+        juce::FileOutputStream os(file);
+        juce::PNGImageFormat().writeImageToStream(image, os);
+        std::printf("wrote %s\n", file.getFullPathName().toRawUTF8());
+    };
+
+    // --strip-scan N: hold the zoom at N notches in from the whole project and scroll through
+    // it, one shot per position, labelled with the level each lands on. Shows whether the level
+    // holds while scrolling or changes with what happens to be in view. Scrolls the way the
+    // plugin does during playback, by following the playhead.
+    if (scanStep > 0)
+    {
+        constexpr int positions = 10;
+        constexpr float scale = 2.0f;
+        const int cellW = (int)(width * scale), cellH = (int)(height * scale);
+        constexpr int gap = 16, headH = 70;
+        const double endQN = songs.size() > 0 ? songs.at(songs.size() - 1)->endQN : 0.0;
+
+        strip.fitProject();
+        for (int k = 0; k < scanStep; ++k) strip.zoomIn();
+        strip.setPlaying(true);
+
+        juce::Image sheet(juce::Image::RGB, (cellW + gap) * positions - gap, headH + cellH, true);
+        juce::Graphics gg(sheet);
+        gg.fillAll(juce::Colour(0xFF2A2A30));
+        for (int p = 0; p < positions; ++p)
+        {
+            strip.setPlayhead(PPQ(endQN * (p + 0.5) / positions));
+            juce::Image cell(juce::Image::ARGB, cellW, cellH, true);
+            for (int pass = 0; pass < 2; ++pass)   // the level settles on the paint before
+            {
+                cell.clear(cell.getBounds());
+                juce::Graphics g(cell);
+                g.addTransform(juce::AffineTransform::scale(scale));
+                strip.paintEntireComponent(g, true);
+            }
+            const auto level = strip.zoomLevel() == UtilityStripComponent::ZoomLevel::Fine ? "FINE"
+                             : strip.zoomLevel() == UtilityStripComponent::ZoomLevel::Coarse ? "COARSE"
+                                                                                             : "PROJECT";
+            const int x = p * (cellW + gap);
+            gg.setColour(juce::String(level) == "FINE" ? juce::Colour(0xFFFFC870) : juce::Colours::white);
+            gg.setFont(Theme::getUIFont(22.0f).boldened());
+            gg.drawFittedText(juce::String(level) + "\n" + juce::String((int)std::round(strip.visibleBars()))
+                                  + " bars, same zoom", x, 0, cellW, headH, juce::Justification::centred, 2);
+            gg.drawImageAt(cell, x, headH);
+        }
+        write(sheet, "scan");
+        Theme::clearTypefaces();
+        return 0;
+    }
+
+    // Every zoom rung from the whole project in, each labelled with the level it lands on and
+    // how many bars it shows, so the sheet reads as the zoom a user scrolls through.
+    struct Shot { juce::Image image; juce::String label; };
+    std::vector<Shot> shots;
+    auto levelName = [](UtilityStripComponent::ZoomLevel l)
+    {
+        using Z = UtilityStripComponent::ZoomLevel;
+        return l == Z::Project ? "PROJECT" : l == Z::Coarse ? "COARSE" : "FINE";
+    };
+    auto shoot = [&]()
+    {
+        constexpr float scale = 2.0f;   // retina, as the screenshots are
+        juce::Image image(juce::Image::ARGB, (int)(width * scale), (int)(height * scale), true);
+        {
+            juce::Graphics g(image);
+            g.addTransform(juce::AffineTransform::scale(scale));
+            strip.paintEntireComponent(g, true);
+        }
+        const auto bars = juce::String((int)std::round(strip.visibleBars())) + " bars";
+        const auto label = juce::String(levelName(strip.zoomLevel())) + "\n" + bars;
+        write(image, juce::String(shots.size() + 1).paddedLeft('0', 2) + "_"
+                     + juce::String(levelName(strip.zoomLevel())).toLowerCase() + "_"
+                     + juce::String((int)std::round(strip.visibleBars())) + "bars");
+        shots.push_back({ image, label });
+    };
+
+    // Down the ladder until a notch no longer narrows the view.
+    constexpr int maxSteps = 30;
+    strip.fitProject();
+    shoot();
+    for (int step = 0; step < maxSteps; ++step)
+    {
+        const double before = strip.visibleBars();
+        strip.zoomIn();
+        if (std::abs(strip.visibleBars() - before) < 1e-6) break;
+        shoot();
+    }
+
+    constexpr int sheetGap = 20, headerH = 70;
+    const int shotW = shots.front().image.getWidth(), shotH = shots.front().image.getHeight();
+    juce::Image sheet(juce::Image::RGB, (shotW + sheetGap) * (int)shots.size() - sheetGap,
+                      shotH + headerH, true);
+    {
+        juce::Graphics g(sheet);
+        g.fillAll(juce::Colour(0xFF2A2A30));
+        g.setFont(Theme::getUIFont(24.0f).boldened());
+        for (size_t i = 0; i < shots.size(); ++i)
+        {
+            const int x = (int)i * (shotW + sheetGap);
+            g.setColour(juce::Colours::white);
+            g.drawFittedText(shots[i].label, x, 0, shotW, headerH, juce::Justification::centred, 2);
+            g.drawImageAt(shots[i].image, x, headerH);
+        }
+    }
+    write(sheet, "sheet");
+
+    // The strip's fonts are cached in a static that would otherwise outlive JUCE.
+    Theme::clearTypefaces();
+    return 0;
+}
+
 int main(int argc, char** argv)
 {
     juce::String outPath;
@@ -264,6 +468,16 @@ int main(int argc, char** argv)
     juce::String dumpStomp;   // if set: save the baked Stomp bar asset alone and exit
     juce::String dumpKick;    // if set: save the baked kick bars (fat + elite thin) and exit
     juce::String dumpIcons;   // if set: save the write bar's gem icons as one sheet and exit
+    // --strip <data.json>: render the utility strip from rpp_to_strip.py output at several zooms
+    // into the output path as a folder (out/strip/YYMMDD_HHMMSS_<label>), and exit. --strip-size
+    // is in points (drawn at 2x); --strip-playhead in quarter notes, negative for 100 QN into
+    // the first song.
+    juce::String stripData;
+    int    stripWidth = 110, stripHeight = 620;
+    double stripPlayhead = -1.0;
+    int    stripScan = 0;   // --strip-scan N: scroll through the project at the zoom N notches in
+    EditorView stripView = EditorView::Notes;   // --strip-view notes|sp|phrase|sections|tempo
+    bool stripHideFills = false;                // --strip-hide-fills
     juce::String dumpGlyphs;  // if set: save every highway glyph per instrument as one sheet
     int iconCell = 48;        // --icon-cell: pixels per icon in that sheet
     bool bemani = false;      // --bemani: flat (Bemani) mode instead of perspective
@@ -278,6 +492,24 @@ int main(int argc, char** argv)
         if      (a == "--dump-stomp" && i + 1 < argc) dumpStomp = argv[++i];
         else if (a == "--dump-kick"  && i + 1 < argc) dumpKick = argv[++i];
         else if (a == "--dump-icons" && i + 1 < argc) dumpIcons = argv[++i];
+        else if (a == "--strip" && i + 1 < argc) stripData = argv[++i];
+        else if (a == "--strip-size" && i + 2 < argc)
+        {
+            stripWidth = juce::String(argv[++i]).getIntValue();
+            stripHeight = juce::String(argv[++i]).getIntValue();
+        }
+        else if (a == "--strip-playhead" && i + 1 < argc) stripPlayhead = juce::String(argv[++i]).getDoubleValue();
+        else if (a == "--strip-scan" && i + 1 < argc) stripScan = juce::String(argv[++i]).getIntValue();
+        else if (a == "--strip-hide-fills") stripHideFills = true;
+        else if (a == "--strip-view" && i + 1 < argc)
+        {
+            const juce::String v(argv[++i]);
+            stripView = v == "sp"       ? EditorView::StarPower
+                      : v == "phrase"   ? EditorView::Phrase
+                      : v == "sections" ? EditorView::Sections
+                      : v == "tempo"    ? EditorView::Tempo
+                                        : EditorView::Notes;
+        }
         else if (a == "--dump-glyphs" && i + 1 < argc) dumpGlyphs = argv[++i];
         else if (a == "--icon-cell" && i + 1 < argc) iconCell = juce::String(argv[++i]).getIntValue();
         else if (a == "--part"   && i + 1 < argc) partName = argv[++i];
@@ -348,6 +580,10 @@ int main(int argc, char** argv)
     state.setProperty("showStrikeline",    true,                    nullptr);
 
     AssetManager assets;
+
+    if (stripData.isNotEmpty())
+        return renderStrip(stripData, outPath, assets, stripWidth, stripHeight, stripPlayhead,
+                           stripScan, stripView, stripHideFills);
 
     // Isolation dump: save just the baked Stomp bar asset (for pixel-accurate iteration
     // against the source art), then exit — no scene, no highway.

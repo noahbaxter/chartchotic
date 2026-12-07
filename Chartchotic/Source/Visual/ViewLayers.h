@@ -117,6 +117,7 @@ public:
             v.set(row.id, Surface::Highway, row.defaultOn);
             v.set(row.id, Surface::Strip, row.defaultOn);
         }
+        v.set(Layer::Fills, Surface::Strip, DEFAULT_SHOW_FILLS_STRIP);
         v.groups.set();
         return v;
     }

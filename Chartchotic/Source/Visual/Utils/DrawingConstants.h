@@ -167,6 +167,8 @@ constexpr float PHRASE_FILL_DEPTH_PROBE = 0.002f;
 // A fill paints every hand lane solid for its whole length, which buries the notes under it. Off
 // by default: the activation lane and its recoloured gem say where the fill is without that.
 constexpr bool DEFAULT_SHOW_FILLS = false;
+// The strip's phrase view has no notes for a fill to bury, and without fills it loses a column.
+constexpr bool DEFAULT_SHOW_FILLS_STRIP = true;
 constexpr bool DEFAULT_SHOW_BRE = true;
 constexpr bool DEFAULT_SHOW_ACTIVATION = true;
 

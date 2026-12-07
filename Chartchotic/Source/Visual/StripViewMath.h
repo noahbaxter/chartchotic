@@ -38,30 +38,21 @@ inline View clamp(double startQN, double spanQN, double projectEndQN, double min
     return { start, span };
 }
 
-// The zoom rungs, in quarter notes, narrowest first.
-//
-// 2 and 4 bars, then every power of two from 8 with its halfway point: 8 12 16 24 32 48 64.
-// Doubling is a fine step while the window is small enough to be editing in, and too coarse
-// once it is wide enough to be navigating with. Round bar counts because the footer reads
-// them out and because landing back where you were should take the same notches every time.
+// The zoom rungs, in quarter notes, narrowest first: `minBars`, then doubling, 12 24 48 96 ...
+// About ten notches across a long session. The halfway rungs that used to sit between the
+// doublings made zooming out a session a couple of dozen notches, and each one changed little.
 //
 // One ladder for the whole project, not one per chart: a ladder whose ends moved with
-// whichever chart you were in is what made zoom a mode with somewhere to get stuck.
+// whichever chart you were in is what made zoom a mode with somewhere to get stuck. `barQN`
+// is one fixed bar for the same reason; measured wherever the view happened to start, a
+// change of metre there made the next rung wider than the one before it.
 inline std::vector<double> zoomSpansQN(double projectEndQN, double barQN, double minBars)
 {
     std::vector<double> spans;
     if (barQN <= 0.0 || projectEndQN <= 0.0) return { std::max(projectEndQN, 0.0) };
 
-    auto push = [&](double bars)
-    {
-        if (bars < minBars) return;
-        double span = bars * barQN;
-        if (span < projectEndQN) spans.push_back(span);
-    };
-
-    push(2.0);
-    push(4.0);
-    for (double p = 8.0; p * barQN < projectEndQN; p *= 2.0) { push(p); push(p * 1.5); }
+    for (double bars = minBars; bars * barQN < projectEndQN; bars *= 2.0)
+        spans.push_back(bars * barQN);
 
     // Zooming all the way out lands exactly on the whole project rather than on some rung
     // of mostly empty timeline past the end of it.

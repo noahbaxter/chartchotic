@@ -60,29 +60,29 @@ namespace
     }
 }
 
-// 2 and 4, then every power of two from 8 with its halfway point.
-TEST_CASE("StripViewMath - the ladder is 2 4 8 12 16 24 32 48 64", "[stripview]")
+// The closest zoom, then doubling.
+TEST_CASE("StripViewMath - the ladder doubles from the closest zoom", "[stripview]")
 {
-    auto bars = barsOf(zoomSpansQN(1000.0 * 4.0, 4.0, 2.0));
+    auto bars = barsOf(zoomSpansQN(1000.0 * 4.0, 4.0, 12.0));
 
-    REQUIRE(std::vector<double>(bars.begin(), bars.begin() + 9)
-            == std::vector<double>{ 2, 4, 8, 12, 16, 24, 32, 48, 64 });
+    REQUIRE(std::vector<double>(bars.begin(), bars.begin() + 6)
+            == std::vector<double>{ 12, 24, 48, 96, 192, 384 });
 }
 
 // Zooming all the way out lands on the project itself, not on a rung past the end of it.
 TEST_CASE("StripViewMath - the whole project is always the top rung", "[stripview]")
 {
-    double project = 40.0 * 4.0;
-    auto spans = zoomSpansQN(project, 4.0, 2.0);
+    double project = 100.0 * 4.0;
+    auto spans = zoomSpansQN(project, 4.0, 12.0);
 
     REQUIRE(spans.back() == Catch::Approx(project));
-    REQUIRE(barsOf(spans) == std::vector<double>{ 2, 4, 8, 12, 16, 24, 32, 40 });
+    REQUIRE(barsOf(spans) == std::vector<double>{ 12, 24, 48, 96, 100 });
 }
 
 TEST_CASE("StripViewMath - a project shorter than the floor is its own only rung",
           "[stripview]")
 {
-    auto spans = zoomSpansQN(4.0, 4.0, 2.0);
+    auto spans = zoomSpansQN(4.0, 4.0, 12.0);
 
     REQUIRE(spans == std::vector<double>{ 4.0 });
 }
@@ -90,10 +90,10 @@ TEST_CASE("StripViewMath - a project shorter than the floor is its own only rung
 // Bars are twice as long in 8/4, so the same rung is twice the quarter notes.
 TEST_CASE("StripViewMath - rungs follow bar length, not quarter notes", "[stripview]")
 {
-    auto spans = zoomSpansQN(1000.0, 8.0, 2.0);
+    auto spans = zoomSpansQN(1000.0, 8.0, 12.0);
 
-    REQUIRE(spans[0] == Catch::Approx(16.0));
-    REQUIRE(spans[1] == Catch::Approx(32.0));
+    REQUIRE(spans[0] == Catch::Approx(96.0));
+    REQUIRE(spans[1] == Catch::Approx(192.0));
 }
 
 //==============================================================================
@@ -101,26 +101,26 @@ TEST_CASE("StripViewMath - rungs follow bar length, not quarter notes", "[stripv
 
 TEST_CASE("StripViewMath - stepping walks the ladder both ways", "[stripview]")
 {
-    auto spans = zoomSpansQN(1000.0 * 4.0, 4.0, 2.0);
+    auto spans = zoomSpansQN(1000.0 * 4.0, 4.0, 12.0);
 
-    REQUIRE(nextSpanQN(spans, 16.0 * 4.0, 1) == Catch::Approx(24.0 * 4.0));
-    REQUIRE(nextSpanQN(spans, 16.0 * 4.0, -1) == Catch::Approx(12.0 * 4.0));
+    REQUIRE(nextSpanQN(spans, 48.0 * 4.0, 1) == Catch::Approx(96.0 * 4.0));
+    REQUIRE(nextSpanQN(spans, 48.0 * 4.0, -1) == Catch::Approx(24.0 * 4.0));
 }
 
 // Straight after fitting a chart the span is the chart's length, which is not a rung. The
 // notch has to move you, not spend itself snapping sideways.
 TEST_CASE("StripViewMath - a span off the ladder steps to the next rung", "[stripview]")
 {
-    auto spans = zoomSpansQN(1000.0 * 4.0, 4.0, 2.0);
-    double odd = 37.0 * 4.0;   // between the 32 and 48 rungs
+    auto spans = zoomSpansQN(1000.0 * 4.0, 4.0, 12.0);
+    double odd = 37.0 * 4.0;   // between the 24 and 48 rungs
 
     REQUIRE(nextSpanQN(spans, odd, 1) == Catch::Approx(48.0 * 4.0));
-    REQUIRE(nextSpanQN(spans, odd, -1) == Catch::Approx(32.0 * 4.0));
+    REQUIRE(nextSpanQN(spans, odd, -1) == Catch::Approx(24.0 * 4.0));
 }
 
 TEST_CASE("StripViewMath - stepping past either end stays put", "[stripview]")
 {
-    auto spans = zoomSpansQN(1000.0 * 4.0, 4.0, 2.0);
+    auto spans = zoomSpansQN(1000.0 * 4.0, 4.0, 12.0);
 
     REQUIRE(nextSpanQN(spans, spans.front(), -1) == Catch::Approx(spans.front()));
     REQUIRE(nextSpanQN(spans, spans.back(), 1) == Catch::Approx(spans.back()));

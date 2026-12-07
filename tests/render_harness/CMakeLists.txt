@@ -32,6 +32,7 @@ target_sources(render_harness PRIVATE
     ${SOURCE_ROOT}/Visual/Geometry/RenderTypeConfig.cpp
     ${SOURCE_ROOT}/Visual/Geometry/HitTestMapper.cpp
     ${SOURCE_ROOT}/Visual/Utils/FrameRenderer.cpp
+    ${SOURCE_ROOT}/Visual/UtilityStripComponent.cpp
 )
 
 target_include_directories(render_harness PRIVATE

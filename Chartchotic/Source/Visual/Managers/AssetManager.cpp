@@ -872,9 +872,19 @@ juce::Colour AssetManager::getLaneColour(uint gemColumn, Part part, bool starPow
 // What something READS as where its gradient cannot be seen. A gem is mostly its bright
 // colour, but a bar is a lit tube running from a deep rim to a gloss line, and taking the
 // gloss alone made a strip mark that stood for an orange kick come out pale and yellow next
-// to the bar itself. The midpoint is what the eye averages the tube to.
+// to the bar itself.
 juce::Colour AssetManager::getGlanceColour(uint gemColumn, Part part, LaneKind kind)
 {
     const auto& lane = laneEntry(gemColumn, part, kind);
-    return LaneColours::bright(lane).interpolatedWith(LaneColours::dark(lane), 0.5f);
+
+    // The kick's gloss is yellow, so its midpoint landed beside the yellow pad's column and
+    // read as a second yellow lane. Both kicks glance as their orange rims instead, the 2x the
+    // deeper of the two.
+    const auto& palette = paletteFor(part);
+    if (&lane == &palette.kick || &lane == &palette.kick2x) return LaneColours::dark(lane);
+    if (&lane == &palette.open) return LaneColours::bright(lane).interpolatedWith(LaneColours::dark(lane), 0.5f);
+
+    // A gem reads as its bright colour. The tube midpoint pulled yellow, whose dark end is an
+    // olive brown, to mustard, and the map's alpha over the grey ground finished it as olive.
+    return LaneColours::bright(lane);
 }

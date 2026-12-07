@@ -1816,9 +1816,10 @@ void ChartchoticAudioProcessorEditor::resized()
     {
         // Hung off the top row alone rather than the whole toolbar: the sub-toolbar sits
         // beside the strip now, so counting its height here would give back the squish.
-        utilityStrip.setBounds(utilityStripMargin, tbStripHeight + utilityStripMargin,
+        // Flush with the header above and the footer below; margin only at the sides.
+        utilityStrip.setBounds(utilityStripMargin, tbStripHeight,
                                stripW - utilityStripMargin * 2,
-                               getHeight() - tbStripHeight - footerH - utilityStripMargin * 2);
+                               getHeight() - tbStripHeight - footerH);
         utilityStrip.toFront(false);
     }
 

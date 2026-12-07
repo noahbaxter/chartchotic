@@ -26,6 +26,7 @@ public:
     {
         sections.clear();
         endMarkers.clear();
+        codas.clear();
         codaPPQ = PPQ(NEVER);
         endPPQ = PPQ(0.0);
 
@@ -37,6 +38,7 @@ public:
             {
                 case EventsTrackText::Kind::Coda:
                     if (evt.position < codaPPQ) codaPPQ = evt.position;
+                    codas.push_back(evt.position);
                     break;
 
                 case EventsTrackText::Kind::End:
@@ -57,6 +59,7 @@ public:
         std::sort(sections.begin(), sections.end(),
                   [](const Section& a, const Section& b) { return a.position < b.position; });
         std::sort(endMarkers.begin(), endMarkers.end());
+        std::sort(codas.begin(), codas.end());
 
         collapseCoincident();
     }
@@ -96,6 +99,15 @@ public:
     bool hasCoda() const { return codaPPQ < PPQ(NEVER); }
     PPQ getCodaPPQ() const { return codaPPQ; }
     bool isAfterCoda(PPQ position) const { return hasCoda() && position >= codaPPQ; }
+
+    // First [coda] in [from, to), or `to` when there is none. Per chart, for the same reason
+    // as endMarkerBetween: one chart's coda says nothing about the next chart's fills.
+    PPQ codaBetween(PPQ from, PPQ to) const
+    {
+        for (auto c : codas)
+            if (c >= from && c < to) return c;
+        return to;
+    }
 
     // The section covering `position`, or nullptr before the first one.
     const Section* sectionAt(PPQ position) const
@@ -150,6 +162,7 @@ private:
     static constexpr double NEVER = 1e12;
     std::vector<Section> sections;
     std::vector<PPQ> endMarkers;
+    std::vector<PPQ> codas;
     PPQ codaPPQ { NEVER };
     PPQ endPPQ { 0.0 };
 };
