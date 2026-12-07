@@ -241,8 +241,10 @@ ChartchoticAudioProcessorEditor::ChartchoticAudioProcessorEditor(ChartchoticAudi
     };
     addAndMakeVisible(writeModeIcon);
     addAndMakeVisible(utilityStrip);
+    stripTab.onOpenChanged = [this](bool open) { setUtilityStripVisible(open); };
     addMouseListener(&partsMenuOutsideClick, true);
     addMouseListener(&focusOnWheel, true);
+    addAndMakeVisible(stripTab);
     utilityStrip.setTempoMap(&audioProcessor.getTempoTimeSignatureMap());
     utilityStrip.setAssetManager(&assetManager);
     utilityStrip.onSeekTo = [this](double targetQN)
@@ -1793,6 +1795,8 @@ void ChartchoticAudioProcessorEditor::resized()
         int chipInset = juce::jmax(6, juce::roundToInt(tbStripHeight * 0.22f));
         writeModeIcon.setBounds(chipInset, tbHeight + chipInset, chipSize, chipSize);
         writeModeIcon.toFront(false);
+        // Goes with the strip; W still switches modes while it is closed.
+        writeModeIcon.setVisible(utilityStripVisible);
     }
 
     // Footer bar height
@@ -1821,6 +1825,18 @@ void ChartchoticAudioProcessorEditor::resized()
                                stripW - utilityStripMargin * 2,
                                getHeight() - tbStripHeight - footerH);
         utilityStrip.toFront(false);
+    }
+
+    // The pull tab hangs off the strip's right edge, or the window's left edge when closed,
+    // near the top with a gap under the whole header. The whole header, write row included:
+    // beside the strip that row sits right where the tab would otherwise go.
+    {
+        const int tabW = juce::roundToInt(tbStripHeight * stripTabWidthRatio);
+        const int tabH = juce::roundToInt(tbStripHeight * stripTabHeightRatio);
+        const int tabX = utilityStripVisible ? stripW - utilityStripMargin : 0;
+        const int tabGap = juce::roundToInt(tbStripHeight * stripTabGapRatio);
+        stripTab.setBounds(tabX, tbHeight + tabGap, tabW, tabH);
+        stripTab.toFront(false);
     }
 
     // Layout highway slots below toolbar, above footer
@@ -2009,6 +2025,7 @@ void ChartchoticAudioProcessorEditor::loadState()
     view = ViewOptions::fromState(state);
     utilityStripVisible = !state.hasProperty("showUtilityStrip") || (bool)state["showUtilityStrip"];
     toolbar.setUtilityStripVisible(utilityStripVisible);
+    stripTab.setOpen(utilityStripVisible);
     applyView();
 
     if (state.hasProperty("stripFollow"))

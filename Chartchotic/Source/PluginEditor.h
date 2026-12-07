@@ -26,6 +26,7 @@
 #include "UI/LookAndFeel/ChartchoticLookAndFeel.h"
 #include "UI/ToolbarComponent.h"
 #include "UI/Controls/WriteModeIcon.h"
+#include "UI/Controls/StripTab.h"
 #include "UI/UpdateBannerComponent.h"
 #include "UI/FooterComponent.h"
 #include "UI/PartsMenuComponent.h"
@@ -318,6 +319,10 @@ private:
     // rather than reserving space.
     UtilityStripComponent utilityStrip;
     bool utilityStripVisible = true;
+    StripTab stripTab;
+    static constexpr float stripTabWidthRatio = 0.28f;    // of the toolbar strip's height
+    static constexpr float stripTabHeightRatio = 1.1f;
+    static constexpr float stripTabGapRatio = 0.25f;      // space between the header and the tab
     static constexpr int utilityStripMargin = 6;
 
     // The strip is a unit with a shape of its own, not a fixed slab. Width takes a share of
@@ -354,6 +359,7 @@ private:
         utilityStripVisible = on;
         state.setProperty("showUtilityStrip", utilityStripVisible, nullptr);
         toolbar.setUtilityStripVisible(on);
+        stripTab.setOpen(on);
         resized();
     }
 

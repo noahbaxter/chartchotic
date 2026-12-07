@@ -296,6 +296,7 @@ target_sources(Chartchotic
         Chartchotic/Source/UI/Controls/WheelNotches.h
         Chartchotic/Source/UI/Controls/NotchSlider.h
         Chartchotic/Source/UI/Controls/WaveformButton.h
+        Chartchotic/Source/UI/Controls/StripTab.h
         # UI - LookAndFeel
         Chartchotic/Source/UI/LookAndFeel/ChartchoticLookAndFeel.cpp
         Chartchotic/Source/UI/LookAndFeel/ChartchoticLookAndFeel.h
