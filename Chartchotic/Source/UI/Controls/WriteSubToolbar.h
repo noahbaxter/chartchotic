@@ -119,12 +119,6 @@ public:
                 return gemIcons->drawGuitarGem(g, r, gem);
             };
         };
-        auto drum = [this](G gem) {
-            return [this, gem](juce::Graphics& g, juce::Rectangle<float> r) {
-                return gemIcons->drawDrumGem(g, r, gem);
-            };
-        };
-
         // Auto has no gem of its own, and half of one reads as neither, so it is a letter in
         // the segment's own text colour.
         auto autoForce = [](juce::Graphics& g, juce::Rectangle<float> r) {
@@ -135,7 +129,16 @@ public:
 
         guitarForceButtons.setItemIcons({ autoForce, guitar(G::HOPO_GHOST), guitar(G::NOTE),
                                           guitar(G::TAP_ACCENT) });
-        drumDynamicButtons.setItemIcons({ drum(G::HOPO_GHOST), drum(G::NOTE), drum(G::TAP_ACCENT) });
+        // Cymbal art whenever the bar shows cymbals, armed or selected.
+        auto dynamic = [this](G tomGem, G cymGem) {
+            return [this, tomGem, cymGem](juce::Graphics& g, juce::Rectangle<float> r) {
+                return tomCymShown == TomCym::Cymbal ? gemIcons->drawDrumCymbal(g, r, cymGem)
+                                                     : gemIcons->drawDrumGem(g, r, tomGem);
+            };
+        };
+        drumDynamicButtons.setItemIcons({ dynamic(G::HOPO_GHOST, G::CYM_GHOST),
+                                          dynamic(G::NOTE,       G::CYM),
+                                          dynamic(G::TAP_ACCENT, G::CYM_ACCENT) });
 
         // Shows what a note is or will be rather than lighting up, since neither tom nor cymbal is
         // the "on" one. A mixed selection draws each down half of the square.
@@ -462,6 +465,7 @@ public:
                 tomCymShown = interactionController.cymbalMode() ? TomCym::Cymbal : TomCym::Tom;
             cymbalToggle.setToggleState(false);
             cymbalToggle.repaint();
+            drumDynamicButtons.repaint();
             if (modifiersEnabled) flamToggle.setToggleState(interactionController.flamMode());
         }
         else

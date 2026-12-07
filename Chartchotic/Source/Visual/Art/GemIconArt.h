@@ -27,6 +27,7 @@ public:
     // Gem art columns the icons borrow: green on guitar, red on drums, the first hand lane.
     static constexpr uint GUITAR_COLUMN = 1;
     static constexpr uint DRUM_COLUMN = 1;
+    static constexpr uint DRUM_CYMBAL_COLUMN = (uint)DRUM_FIRST_CYMBAL_COLUMN;
 
     // One colour for every icon in the bar, so the row reads as a set of controls rather than a
     // scattering of gem colours borrowed from wherever each one sits on the board. Set by the
@@ -82,6 +83,14 @@ public:
                        assets.getOverlayImage(gem, Part::DRUMS),
                        gem == Gem::TAP_ACCENT ? PositionConstants::OVERLAY_DRUM_NOTE_ACCENT
                                               : PositionConstants::OVERLAY_DRUM_NOTE_GHOST);
+    }
+
+    bool drawDrumCymbal(juce::Graphics& g, juce::Rectangle<float> r, Gem gem) const
+    {
+        return drawGem(g, r, assets.getDrumGlyphImage(GemWrapper(gem), DRUM_CYMBAL_COLUMN, false),
+                       assets.getOverlayImage(gem, Part::DRUMS),
+                       gem == Gem::CYM_ACCENT ? PositionConstants::OVERLAY_DRUM_CYM_ACCENT
+                                              : PositionConstants::OVERLAY_DRUM_CYM_GHOST);
     }
 
     // A flam is a grace note just ahead of the hit, so the icon is two gems, the grace one

@@ -100,7 +100,7 @@ public:
                 const bool isPartial = i < (int)partial.size() && partial[(size_t)i];
                 if (hovering || isPartial)
                 {
-                    g.setColour(isPartial ? accent.withAlpha(PARTIAL_ALPHA)
+                    g.setColour(isPartial ? accent.withAlpha(hovering ? PARTIAL_HOVER_ALPHA : PARTIAL_ALPHA)
                                           : juce::Colour(Theme::darkBgHover));
 
                     juce::Path clip;
@@ -121,7 +121,7 @@ public:
                     g.restoreState();
                 }
 
-                g.setColour(juce::Colour(Theme::textDim));
+                g.setColour(juce::Colour(hovering ? Theme::textWhite : Theme::textDim));
             }
 
             bool drewIcon = false;
@@ -198,6 +198,7 @@ public:
 private:
     static constexpr float ICON_INSET = 0.03f;   // of the height, each side
     static constexpr float PARTIAL_ALPHA = 0.35f;
+    static constexpr float PARTIAL_HOVER_ALPHA = 0.65f;
     // Segments that are partly true, like a dynamic some of a selection has: half-lit, so a mix
     // shows every value in it without claiming any one of them.
     std::vector<bool> partial;
