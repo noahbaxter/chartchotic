@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <vector>
 #include <JuceHeader.h>
 #include "../Utils/ChartTypes.h"
@@ -126,6 +128,41 @@ struct OverlayState
     bool                     drawPreviewVisible = false;
     std::vector<PreviewNote> drawPreviewNotes;
 
+    // Phrase drag preview, in the SP and Phrase views: a range with no lane, drawn as the
+    // phrase it would write.
+    // A lane is written through the phrase path but is not a phrase kind, so it rides here as a
+    // value no Kind takes. Without it a lane preview drew in whichever phrase colour was last
+    // selected, which is how a lane ended up previewing as a solo.
+    static constexpr int PREVIEW_KIND_LANE = -1;
+
+    struct PhrasePreview
+    {
+        bool   visible = false;
+        double startQN = 0.0;
+        double endQN = 0.0;
+        int    kind = 0;      // PhraseMath::Kind, or PREVIEW_KIND_LANE
+        // Lanes only. A lane is drawn per column, and which columns it lands on is derived
+        // rather than picked, so the preview has to be told. Every other kind spans the
+        // whole board or fans out over the hand columns on its own.
+        std::vector<int> columns;
+    };
+    PhrasePreview phrasePreview;
+
+    // Hover preview: one grid step at the snapped cursor, so a phrase view shows what a click
+    // would start the way the note views show a ghost gem.
+    PhrasePreview phraseHover;
+
+    // Sections view: a click here would add a section at ghostQN, so the highway draws a gate
+    // there. False over an existing section, whose own gate is already on screen.
+    bool sectionHoverNew = false;
+
+    // Lane tool: notes a lane would capture, drawn at full strength through the phrase dim. A
+    // lane snaps its edges to note starts rather than to the grid, so this is how the edges
+    // are shown: on hover the one note an edge would land on, during a drag every note the
+    // lane is going to cover.
+    struct LaneHighlight { int lane; double qn; };
+    std::vector<LaneHighlight> laneHighlights;
+
     // Erase sweep preview
     bool                     eraseSweepVisible = false;
     std::vector<PreviewNote> eraseSweepTargets;
@@ -147,6 +184,8 @@ struct OverlayState
     // Marquee (select or erase) — highway-space coordinates
     bool        marqueeVisible = false;
     bool        marqueeErase   = false;
+    // Off for a shift (toggle) box, which shows its result through the selection instead.
+    bool        marqueeTintsContents = true;
     MarqueeRect marqueeRect;
     double      eraseClickedNoteQN    = -1.0;
     int         eraseClickedLane     = -1;
@@ -242,6 +281,7 @@ enum class WriteCommand {
     // Key commands
     ToggleWriteMode,
     ToggleSubMode,
+    ToggleLaneTool,
     ToggleSnap,
     ToggleTuplet,
     CycleTuplet,
@@ -256,15 +296,47 @@ enum class WriteCommand {
     DeleteSelection,
     DeselectAll,
     ToggleBarMode,
+    CaptureStamp,
+    RecallStamp,
+    // Editor-wide, handled by the editor rather than the authoring controllers
+    ToggleUtilityStrip,
+    ToggleStripZoom,
+    PreviousChart,
+    NextChart,
+    ToggleMonitorClick,
+    ToggleMonitorNotes,
 };
 
 enum class SubMode { Draw, Edit };
+
+// One for the whole editor, orthogonal to SubMode: Draw/Edit is how you interact, the view is
+// what every highway and the strip show and what a click writes.
+enum class EditorView { Notes, StarPower, Phrase, Sections, Tempo };
 enum class DrumDynamic { Normal, Ghost, Accent };
 enum class GuitarForce { None, Hopo, Strum, Tap };
 
 //==============================================================================
 // Step grid math — shared between WriteController (click snap) and
 // GridlineGenerator (visual grid). One definition, no drift.
+
+// The tuplets on offer. Odd only: an even tuplet is an odd one at a finer division (6 is 3 at
+// twice the division, 10 is 5), so it would only duplicate a grid already reachable.
+constexpr int kTuplets[] = { 3, 5, 7, 9, 11, 13, 15, 17, 19 };
+
+inline bool isTuplet(int t)
+{
+    for (int k : kTuplets) if (k == t) return true;
+    return false;
+}
+
+// The tuplet after `t`, wrapping, and the first one when `t` is off or unknown.
+inline int nextTuplet(int t)
+{
+    constexpr int count = (int)(sizeof(kTuplets) / sizeof(kTuplets[0]));
+    for (int i = 0; i < count; ++i)
+        if (kTuplets[i] == t) return kTuplets[(i + 1) % count];
+    return kTuplets[0];
+}
 
 inline double stepSpacingQN(int stepDivision, int tuplet)
 {
@@ -273,13 +345,38 @@ inline double stepSpacingQN(int stepDivision, int tuplet)
     return 4.0 / double(stepDivision);
 }
 
-inline double snapToStep(double rawQN, int stepDivision, int tuplet)
+// The stretch of the map one time signature governs. Steps count from its anchor, the way
+// the gridlines do, so a bar that is short by a 16th moves the grid after it with it. The
+// next anchor is a grid point too, even when the last step before it falls short.
+struct GridSection
+{
+    double anchorQN = 0.0;
+    double endQN    = std::numeric_limits<double>::infinity();
+    // One bar of the section's time signature, 0 when unknown. Every bar line is a snap point
+    // whatever the step: a 1/1 step is four beats, which in 3/4 or 7/8 walks off the bar lines,
+    // and the 1 of a bar is the one place a coarse grid most needs to reach.
+    double barQN    = 0.0;
+};
+
+inline double snapToStep(double rawQN, int stepDivision, int tuplet, GridSection section = {})
 {
     const double spacing = stepSpacingQN(stepDivision, tuplet);
     if (spacing <= 0.0)
         return rawQN;
 
-    double snapped = std::round(rawQN / spacing) * spacing;
+    auto nearestOn = [&](double step)
+    {
+        const double lo = section.anchorQN + std::floor((rawQN - section.anchorQN) / step) * step;
+        const double hi = std::min(lo + step, section.endQN);
+        return (rawQN - lo < hi - rawQN) ? lo : hi;
+    };
+
+    double snapped = nearestOn(spacing);
+    if (section.barQN > 0.0)
+    {
+        const double bar = nearestOn(section.barQN);
+        if (std::abs(rawQN - bar) < std::abs(rawQN - snapped)) snapped = bar;
+    }
 
     const double oneOver128 = 1.0 / 128.0;
     const double quantized  = std::round(snapped / oneOver128) * oneOver128;

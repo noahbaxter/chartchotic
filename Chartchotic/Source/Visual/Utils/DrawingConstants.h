@@ -31,7 +31,121 @@
 
 // Gem and note opacity
 constexpr float SUSTAIN_OPACITY = 0.7f;      // Sustain note opacity
-constexpr float LANE_OPACITY = 0.4f;         // Lane sustain opacity
+// A lane has to stay readable under a wall of gems and kick bars, which is exactly the passage
+// most likely to carry one. Sustains can afford to be quieter: they sit under a single note.
+constexpr float LANE_OPACITY = 0.6f;         // Lane sustain opacity
+
+// SP view: each star power phrase as one white lane across the highway, faint enough that the
+// gems it covers still read through it.
+// A literal, not juce::Colours::white: that is a static in another translation unit, so a
+// namespace-scope copy of it can initialise first and come out black.
+// What sits beside the board when the highway is letterboxed. Matches the editor's own backdrop,
+// so an opaque highway is indistinguishable from a transparent one wherever no background image
+// is showing through.
+inline const juce::Colour HIGHWAY_LETTERBOX_COLOUR { 0xFF000000 };
+
+inline const juce::Colour PHRASE_STAR_POWER_COLOUR { 0xFFFFFFFF };
+constexpr float PHRASE_STAR_POWER_OPACITY = 0.3f;
+// Star power is the one phrase drawn in pure white, so the shared phrase-view boost blows it out
+// where it merely strengthens the coloured ones. It takes its own value there instead.
+constexpr float PHRASE_STAR_POWER_VIEW_OPACITY = 0.4f;
+
+// Phrase view: a solo covers the whole board too, in the blue the games light it. Bright enough
+// to survive a dense section: at the old dark 0x1E3F78 over 0.22 the wash all but vanished under
+// a double kick run, where the bars and gems leave little board showing.
+inline const juce::Colour PHRASE_SOLO_COLOUR { 0xFF2F6BC8 };
+constexpr float PHRASE_SOLO_OPACITY = 0.34f;
+
+// Gates across the board, one colour per kind. A disco flip is white; a section takes the
+// strip's label blue, so the same section reads as the same thing on both surfaces.
+inline const juce::Colour GATE_DISCO_COLOUR { 0xFFFFFFFF };
+inline const juce::Colour SECTION_ACCENT_COLOUR { 0xFF9CC4F5 };
+inline const juce::Colour GATE_TIME_SIG_COLOUR { 0xFF8FE0C0 };
+inline const juce::Colour GATE_TEMPO_COLOUR { 0xFFF2B866 };
+// How far a gate's label may be squeezed sideways to fit its lane before it wraps or truncates.
+constexpr float GATE_LABEL_MIN_SCALE = 0.7f;
+
+// Bar mode: how far the lanes that are not bar notes fade back.
+constexpr float BAR_MODE_DIM = 0.3f;
+
+
+// Phrase view: a phrase is what the view is for, so it draws well up from the faint wash it is
+// in the note views. Multiplied rather than replaced, so each kind keeps its relative weight, and
+// capped short of opaque so the gems under it stay findable.
+constexpr float PHRASE_VIEW_OPACITY_BOOST = 2.5f;
+
+// A BRE covers the same columns as a fill, so the two are told apart by shape rather than colour:
+// the BRE is its lanes filled flat, the fill is that same colour as a border around a darkened
+// interior. Border thickness is a fraction of the lane's own width so it narrows with the lane
+// instead of swallowing the far end.
+constexpr float PHRASE_FILL_BORDER_FRACTION = 0.13f;
+// The gap a fill leaves on every side, as a fraction of lane width: the same between two fills as
+// between an outer fill and the highway edge.
+constexpr float PHRASE_FILL_GUTTER_FRACTION = 0.11f;
+constexpr float PHRASE_FILL_INNER_DARKEN = 0.85f;
+// The interior draws harder than the border it sits in: left at the border's alpha the board
+// reads straight through it and the lane looks tinted rather than hollow.
+constexpr float PHRASE_FILL_INNER_OPACITY = 0.92f;
+// Depth step the border's pixel thickness is measured against, to inset the two ends by as much
+// as the sides.
+constexpr float PHRASE_FILL_DEPTH_PROBE = 0.002f;
+
+// Whether each phrase kind is drawn at all. Here rather than with the other control defaults so
+// the renderers can default their own members from the same constant the saved state is seeded
+// with, instead of each carrying its own copy that has to be kept in step by hand.
+// A fill paints every hand lane solid for its whole length, which buries the notes under it. Off
+// by default: the activation lane and its recoloured gem say where the fill is without that.
+constexpr bool DEFAULT_SHOW_FILLS = false;
+constexpr bool DEFAULT_SHOW_BRE = true;
+constexpr bool DEFAULT_SHOW_ACTIVATION = true;
+
+// Phrase view: the activation note at the end of a drum fill is recut in a more vivid version of
+// its own lane colour, so it reads as the note that takes star power without changing size -- a
+// note drawn at the wrong size reads as a different note.
+constexpr float PHRASE_ACTIVATION_VIVID_SATURATION = 1.5f;
+constexpr float PHRASE_ACTIVATION_VIVID_BRIGHTEN = 0.25f;
+// How far the gem's neutral pixels -- its white highlights and framing -- get pulled to the lane
+// hue. This is the part that actually reads: the rest of the gem is already that colour.
+constexpr float PHRASE_ACTIVATION_VIVID_NEUTRAL_PULL = 0.7f;
+
+// The activation band is the lane's own colour at full strength where it meets the gem, fading
+// to nothing along its length, so it reads as pointing at the note rather than covering it.
+constexpr float PHRASE_ACTIVATION_OPACITY = 0.8f;
+
+// Clone Hero draws the activation lane as the lane's two rails rather than a filled lane, which
+// keeps the gems underneath readable. This is how much of the middle is missing.
+constexpr float PHRASE_ACTIVATION_HOLE_FRACTION = 0.1f;
+
+// A kick's lane is the whole board, so the same fraction leaves a gap several times wider in
+// pixels than it does on a hand lane. Its rails reach further in to close that back up.
+constexpr float PHRASE_ACTIVATION_HOLE_FRACTION_BAR = 0.07f;
+
+// Each rail also fades across its width, solid at the lane's outer edge to nothing at the inner.
+// It is banded because a fill takes one gradient and the length fade already has it: enough strips
+// to read as smooth, each overlapping the next by a fraction of a strip to hide the seams. The
+// curve bends the falloff -- above 1 holds the colour out at the edge and drops off later.
+// Hand lanes cut lengthwise into vertical strips, sized in pixels so a wider lane gets more of
+// them rather than wider ones. A kick's board-wide lane cuts across depth instead.
+constexpr float PHRASE_ACTIVATION_EDGE_STRIP_PX = 5.0f;
+constexpr int PHRASE_ACTIVATION_EDGE_STRIPS_MIN = 8;
+constexpr int PHRASE_ACTIVATION_EDGE_STRIPS_MAX = 80;
+constexpr int PHRASE_ACTIVATION_DEPTH_BANDS = 28;
+constexpr int PHRASE_ACTIVATION_EDGE_CURVE_STOPS = 6;
+// Bands abut rather than overlap. Overlapping translucent fills stack to roughly double alpha in
+// the shared strip, and that jump reads far louder than the thin antialiased seam it was hiding.
+constexpr float PHRASE_ACTIVATION_EDGE_OVERLAP = 0.0f;
+constexpr float PHRASE_ACTIVATION_EDGE_FADE_CURVE = 1.0f;
+
+// The bar closing the band's top end at the note, as a fraction of the lane's width there, so it
+// keeps its thickness relative to the lane at any depth.
+constexpr float PHRASE_ACTIVATION_CAP_THICKNESS = 0.07f;
+// A kick's lane is the whole board, roughly five times a hand lane, so its cap takes a fraction
+// scaled down to match -- landing near the thickness of the kick bar it caps.
+constexpr float PHRASE_ACTIVATION_CAP_THICKNESS_BAR = 0.014f;
+
+// How far gems fade back under a phrase drawn over them. Faded, not hidden: which notes a
+// phrase covers is the point of these views.
+constexpr float PHRASE_VIEW_GEM_DIM = 0.55f;
 
 // Elite hi-hat ringing zone: solid until fadeStart, then a fainter tail. The span matches the
 // pedal bar's so a ring lines up with the bar that generated it.
@@ -140,12 +254,16 @@ enum class DrawOrder
     BACKGROUND,
     TRACK,
     GRID,
-    LANE,
     TRACK_SIDEBARS,
     TRACK_LANE_LINES,
     TRACK_STRIKELINE,
     SUSTAIN,
     BAR,
+    // Above the bars, below the gems. Down with the track art it was buried by every kick bar
+    // that crossed it, which during a blast beat is most of them, so the lane read as a few
+    // scraps of colour between notes. Gems still draw on top, so what you are playing is never
+    // obscured by the marker telling you how to play it.
+    LANE,
     NOTE,
     TRACK_CONNECTORS,
     OVERLAY,
@@ -166,9 +284,29 @@ struct TimeBasedFlipRegion {
 };
 using TimeBasedFlipRegions = std::vector<TimeBasedFlipRegion>;
 
+// What a gate across the board marks. Each kind that is showing gets its own lane, side by
+// side in this order, so two kinds landing on the same beat sit beside each other instead of
+// stacking into one unreadable wall.
+enum class GateKind { Section, TimeSig, Tempo, DiscoFlip, Count };
+constexpr int GATE_KIND_COUNT = (int)GateKind::Count;
+
+inline juce::Colour gateColour(GateKind kind)
+{
+    switch (kind)
+    {
+        case GateKind::Section:   return SECTION_ACCENT_COLOUR;
+        case GateKind::TimeSig:   return GATE_TIME_SIG_COLOUR;
+        case GateKind::Tempo:     return GATE_TEMPO_COLOUR;
+        case GateKind::DiscoFlip:
+        case GateKind::Count:     break;
+    }
+    return GATE_DISCO_COLOUR;
+}
+
 struct TimeBasedEventMarker {
     double time;
     juce::String label;
+    GateKind kind = GateKind::Section;
 };
 using TimeBasedEventMarkers = std::vector<TimeBasedEventMarker>;
 static constexpr int MAX_DRAW_COLUMNS = 8;

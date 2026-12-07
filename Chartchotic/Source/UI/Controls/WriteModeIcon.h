@@ -60,9 +60,7 @@ public:
         const float side = juce::jmin(inner.getWidth(), inner.getHeight());
         auto box = juce::Rectangle<float>(side, side).withCentre(inner.getCentre());
 
-        const juce::Colour onColour = (mode == SubMode::Draw)
-            ? juce::Colour(Theme::purple)
-            : juce::Colour(Theme::blue);
+        const juce::Colour onColour = juce::Colour(Theme::controlSelected);
         const juce::Colour glyphColour = active
             ? (hovering ? onColour.brighter(0.12f) : onColour)
             : juce::Colour(Theme::textDim).withAlpha(hovering ? 0.75f : 0.55f);
@@ -104,10 +102,9 @@ public:
             onClick();
     }
 
-private:
     // Pencil glyph: a tilted body with a pointed tip on the bottom-right and a
     // small flat eraser stub on the top-left. Drawn as a filled Path so it
-    // stays crisp at any scale.
+    // stays crisp at any scale. Public so the write bar's Draw button uses the same one.
     static void drawPencil(juce::Graphics& g, juce::Rectangle<float> box)
     {
         const float s = box.getWidth();
@@ -154,6 +151,7 @@ private:
         g.fillPath(p);
     }
 
+private:
     bool    active = false;
     SubMode mode   = SubMode::Draw;
     std::unique_ptr<juce::Drawable> cursorIcon;

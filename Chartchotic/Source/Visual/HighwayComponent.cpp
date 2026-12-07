@@ -13,6 +13,7 @@
 #include "../UI/Theme.h"
 #include "../Midi/Utils/MidiConstants.h"
 #include "../Midi/Utils/InstrumentMapper.h"
+#include "../DebugTools/Perf.h"
 #include "../Midi/Utils/GridMath.h"
 
 HighwayComponent::HighwayComponent(juce::ValueTree& state, AssetManager& assetManager)
@@ -23,6 +24,9 @@ HighwayComponent::HighwayComponent(juce::ValueTree& state, AssetManager& assetMa
 {
     // Sync activePart from state
     setActivePart(getPartFromState(state));
+    // The view flags default on here but off in the renderer, and nothing reconciled them until
+    // something happened to toggle a view. Push them down once at birth so they start in step.
+    applyEditorView();
 #ifdef DEBUG
     debugColour = juce::Colour::fromHSV(
         juce::Random::getSystemRandom().nextFloat(), 0.4f, 0.4f, 1.0f);
@@ -63,6 +67,20 @@ void HighwayComponent::commitPendingPart()
 
 void HighwayComponent::paint(juce::Graphics& g)
 {
+    PERF_SCOPE("paint/highway");
+
+    // Device pixels per point, straight from the context the way JUCE's own cached-component
+    // image reads it (juce_StandardCachedComponentImage.h:47). Only knowable while painting,
+    // so it is recorded here for the async track bake, which runs nowhere near a Graphics.
+    // It starts at 1 and the first paint corrects it, which costs one extra bake on open.
+    physicalScale = g.getInternalContext().getPhysicalPixelScaleFactor();
+
+    // Opaque only when nothing is meant to show through the letterbox. Claiming opacity is what
+    // stops JUCE repainting the editor underneath on every frame, but it obliges us to cover
+    // every pixel of our own bounds, which the uniform-scale path does not otherwise do.
+    if (isOpaque())
+        g.fillAll(HIGHWAY_LETTERBOX_COLOUR);
+
 #ifdef DEBUG
     if (showDebugColour && debugColour != juce::Colour()) g.fillAll(debugColour);
     ScopedPhaseMeasure _hwPaintMeasure(debugHighwayPaint_us, sceneRenderer.collectPhaseTiming);
@@ -102,31 +120,33 @@ void HighwayComponent::paint(juce::Graphics& g)
     // Draw them in component coordinates (no translation needed).
     if (showHighway)
     {
-        bool useCache = trackImageCache && !PositionMath::bemaniMode
-                        && getRenderType(activePart) != RenderType::ELITE_DRUMS;
+        // getFor, not get: the shared bake belongs to whichever palette it was made in, and a
+        // part that has been recoloured draws its own board rather than wearing another's.
+        auto* cachedTrack = (trackImageCache && !PositionMath::bemaniMode
+                             && getRenderType(activePart) != RenderType::ELITE_DRUMS)
+                          ? trackImageCache->getFor(activePart, w, h) : nullptr;
+        bool useCache = cachedTrack != nullptr;
+        // Split so a cache MISS reads as its own cost. A part whose palette nobody baked, or
+        // elite, renders the whole board live here every frame, and that looked identical to a
+        // cheap blit in every earlier measurement.
+        { PERF_SCOPE(useCache ? "paint/highway/track-blit" : "paint/highway/track-LIVE");
 #ifdef DEBUG
         {
             ScopedPhaseMeasure _trackMeasure(debugTrackRender_us, sceneRenderer.collectPhaseTiming);
             if (useCache)
-            {
-                auto& cached = trackImageCache->get(isDrumLike(activePart));
-                if (cached.valid)
-                    trackRenderer.paintFromCache(g, cached.fadedTrack, w, totalH);
-            }
+                trackRenderer.paintFromCache(g, cachedTrack->fadedTrack, w, totalH);
             else
                 trackRenderer.paint(g, w, totalH);
         }
 #else
         if (useCache)
-        {
-            auto& cached = trackImageCache->get(isDrumLike(activePart));
-            if (cached.valid)
-                trackRenderer.paintFromCache(g, cached.fadedTrack, w, totalH);
-        }
+            trackRenderer.paintFromCache(g, cachedTrack->fadedTrack, w, totalH);
         else
             trackRenderer.paint(g, w, totalH);
 #endif
-        trackRenderer.paintTexture(g, frameData.scrollOffset, w, totalH);
+        }
+        { PERF_SCOPE("paint/highway/texture");
+          trackRenderer.paintTexture(g, frameData.scrollOffset, w, totalH); }
     }
     // Bemani overlay (lane dividers, strikeline) always draws — independent of highway texture toggle
     if (showHighway || PositionMath::bemaniMode)
@@ -137,14 +157,20 @@ void HighwayComponent::paint(juce::Graphics& g)
     if (overflow > 0)
         g.addTransform(juce::AffineTransform::translation(0.0f, (float)overflow));
 
+    paintOverviewSections(g, w, h);
+
     // Ghost cursor: set before paint so it renders through the note pipeline.
+    // The stamp list is cleared with the rest: the scene draws it whenever it is non-empty, so a
+    // stamp left over from the last frame the ghost was up kept drawing after it went away.
     sceneRenderer.ghostCursor.visible = false;
     sceneRenderer.ghostCursor.positionLabel = {};
     sceneRenderer.ghostCursor.modeLabel = {};
+    sceneRenderer.ghostCursor.stampGhosts.clear();
     if (overlayStateGetter)
     {
         const auto& ov = overlayStateGetter();
-        if (ov.ghostVisible && projectQNToSeconds)
+        // Nothing can be placed while playing, so the ghost would only cover the chart.
+        if (ov.ghostVisible && projectQNToSeconds && !frameData.isPlaying)
         {
             double windowSpan = frameData.windowEndTime - frameData.windowStartTime;
             if (std::abs(windowSpan) > 1e-9)
@@ -156,7 +182,6 @@ void HighwayComponent::paint(juce::Graphics& g)
                     ? formatPositionQN(ov.ghostQN) : juce::String();
                 sceneRenderer.ghostCursor.modeLabel = ov.ghostModeLabel;
 
-                sceneRenderer.ghostCursor.stampGhosts.clear();
                 if (!ov.stampGhosts.empty())
                 {
                     for (const auto& sg : ov.stampGhosts)
@@ -184,11 +209,19 @@ void HighwayComponent::paint(juce::Graphics& g)
     // Move preview ghosts are rendered separately at destination positions.
     sceneRenderer.getSelectedGems().clear();
     sceneRenderer.getEraseTargets().clear();
+    sceneRenderer.getHighlightedGems().clear();
     sceneRenderer.getTintedSustains().clear();
     sceneRenderer.movePreviewGhosts.clear();
     if (overlayStateGetter && projectQNToSeconds)
     {
         const auto& ov = overlayStateGetter();
+
+        // Lane tool: the notes the lane being drawn will capture keep full strength through
+        // the phrase dim, which is what shows where its edges are going to snap to.
+        for (const auto& lh : ov.laneHighlights)
+            sceneRenderer.getHighlightedGems().push_back(
+                { lh.lane, projectQNToSeconds(lh.qn) });
+
         double windowSpan = frameData.windowEndTime - frameData.windowStartTime;
         if (std::abs(windowSpan) > 1e-9)
         {
@@ -263,7 +296,7 @@ void HighwayComponent::paint(juce::Graphics& g)
             }
 
             // Marquee preview tint: select = blue, erase = red
-            if (ov.marqueeVisible)
+            if (ov.marqueeVisible && ov.marqueeTintsContents)
             {
                 const auto& mr = ov.marqueeRect;
                 auto& targets = ov.marqueeErase
@@ -320,6 +353,93 @@ void HighwayComponent::paint(juce::Graphics& g)
 
     // Inject sustain drag preview into a local copy of the sustain window.
     auto sustainWindow = frameData.sustainWindow;
+
+    // The phrase views draw their own phrases on the highway: star power in SP, solo and
+    // fill/BRE in Phrase.
+    {
+        const auto view = shownView();
+        auto shownHere = [view](SustainType t) {
+            const bool phrase = t == SustainType::SOLO || t == SustainType::BRE
+                             || t == SustainType::FILL;
+            // The activation lane says where star power can be taken, which a player wants to
+            // see while watching, not only while authoring. Its own toggle hides it; no view
+            // does. Everything else below is about what this view is for.
+            if (t == SustainType::ACTIVATION)  return true;
+            // Notes shows solo, fill and BRE as read-only context. Star power is left to the
+            // gems, which already draw themselves as SP inside a phrase.
+            if (view == EditorView::Notes)     return phrase;
+            if (view == EditorView::StarPower) return t == SustainType::STAR_POWER;
+            // Phrase authors them all, so it shows them all.
+            if (view == EditorView::Phrase)    return phrase || t == SustainType::STAR_POWER;
+            return false;
+        };
+        auto typeForKind = [](int kind) {
+            if (kind == OverlayState::PREVIEW_KIND_LANE) return SustainType::LANE;
+            switch ((PhraseMath::Kind)kind)
+            {
+                case PhraseMath::Kind::StarPower: return SustainType::STAR_POWER;
+                case PhraseMath::Kind::Solo:      return SustainType::SOLO;
+                case PhraseMath::Kind::Bre:       return SustainType::BRE;
+                default:                          return SustainType::FILL;
+            }
+        };
+
+        // Fills and BREs are per column in every view: in the phrase view those columns are
+        // packed into their own lane rather than spread across the board.
+        auto emitPhrase = [this, &sustainWindow](SustainType type, double startQN, double endQN,
+                                                 const std::vector<int>& columns) {
+            const double startSec = projectQNToSeconds(startQN);
+            const double endSec   = projectQNToSeconds(endQN);
+
+            // A lane is drawn on the columns it lands on, which the write controller derives.
+            if (type == SustainType::LANE)
+            {
+                for (int c : columns)
+                    if (c >= 0 && (uint)c < LANE_COUNT)
+                        sustainWindow.push_back({ startSec, endSec, (uint)c, type, GemWrapper() });
+                return;
+            }
+
+            if (type != SustainType::BRE && type != SustainType::FILL)
+            {
+                sustainWindow.push_back({ startSec, endSec, 0u, type, GemWrapper() });
+                return;
+            }
+
+            auto [firstColumn, lastColumn] = PhraseMath::handColumns(activePart);
+            for (uint c = firstColumn; c <= lastColumn; ++c)
+                sustainWindow.push_back({ startSec, endSec, c, type, GemWrapper() });
+        };
+
+        // Committed phrases always come from the frame data, which the session fills in per
+        // part. Never from the overlay: that is gated to the focused highway, so sourcing them
+        // there made phrases jump as the cursor moved between highways.
+        for (const auto& p : frameData.phraseWindow)
+            if (shownHere(p.sustainType)) sustainWindow.push_back(p);
+
+        const OverlayState* ov = (overlayStateGetter && projectQNToSeconds)
+                               ? &overlayStateGetter() : nullptr;
+
+        // A global BRE preview is pushed to every highway, so it wins over the focus-gated
+        // overlay: on the focused highway the two are the same thing, and elsewhere the overlay
+        // is blank.
+        if (projectQNToSeconds)
+        {
+            const GlobalPhrase global = globalPhraseGetter ? globalPhraseGetter() : GlobalPhrase{};
+
+            const auto drag  = global.drag.visible  ? global.drag
+                             : ov != nullptr        ? ov->phrasePreview
+                                                    : OverlayState::PhrasePreview{};
+            const auto hover = global.hover.visible ? global.hover
+                             : ov != nullptr        ? ov->phraseHover
+                                                    : OverlayState::PhrasePreview{};
+
+            // The phrase being dragged, then the hover block, drawn as what they would write.
+            if (drag.visible)  emitPhrase(typeForKind(drag.kind), drag.startQN, drag.endQN, drag.columns);
+            if (hover.visible) emitPhrase(typeForKind(hover.kind), hover.startQN, hover.endQN, hover.columns);
+        }
+    }
+
     if (overlayStateGetter && projectQNToSeconds)
     {
         const auto& ov = overlayStateGetter();
@@ -336,11 +456,11 @@ void HighwayComponent::paint(juce::Graphics& g)
                 });
             }
         }
-        if (ov.ghostVisible && !ov.stampGhosts.empty())
+        if (ov.ghostVisible && !ov.stampGhosts.empty() && !frameData.isPlaying)
         {
             for (const auto& sg : ov.stampGhosts)
             {
-                if (sg.duration < double(MIDI_MIN_SUSTAIN_LENGTH)) continue;
+                if (!GridMath::atLeast(sg.duration, double(MIDI_MIN_SUSTAIN_LENGTH))) continue;
                 double startSec = projectQNToSeconds(ov.ghostQN + sg.qnOffset);
                 double endSec = projectQNToSeconds(ov.ghostQN + sg.qnOffset + sg.duration);
                 sustainWindow.push_back({
@@ -368,7 +488,8 @@ void HighwayComponent::paint(juce::Graphics& g)
             }
             for (const auto& pn : ov.movePreviewNotes)
             {
-                if (pn.endQN - pn.startQN < double(MIDI_MIN_SUSTAIN_LENGTH)) continue;
+                if (!GridMath::atLeast(pn.endQN - pn.startQN, double(MIDI_MIN_SUSTAIN_LENGTH)))
+                    continue;
                 double pnStartSec = projectQNToSeconds(pn.startQN);
                 double pnEndSec = projectQNToSeconds(pn.endQN);
                 for (const auto& s : sustainWindow)
@@ -502,12 +623,33 @@ void HighwayComponent::paint(juce::Graphics& g)
         }
     }
 
-    bool barModeActive = overlayStateGetter && overlayStateGetter().barMode;
-    sceneRenderer.setBarModeDim(barModeActive ? 0.3f : 1.0f);
+    // Not from the overlay: that is gated to the focused highway, so the dim followed the cursor
+    // around instead of showing bar mode on every highway at once.
+    sceneRenderer.setBarModeDim(barModeShown() ? BAR_MODE_DIM : 1.0f);
 
+    // Which gate kinds draw: whatever the View menu has on, plus the ones an editor view is
+    // about. The Sections view always shows its sections, the Tempo view its tempo and time
+    // signature changes.
+    auto gates = gateLayerOn;
+    if (shownView() == EditorView::Sections)
+        gates[(size_t)GateKind::Section] = true;
+    if (shownView() == EditorView::Tempo)
+        gates[(size_t)GateKind::Tempo] = gates[(size_t)GateKind::TimeSig] = true;
+    sceneRenderer.showGate = gates;
+
+    // The gate a click in the Sections view would place, so it is never placed blind.
+    auto eventMarkers = frameData.eventMarkers;
+    if (shownView() == EditorView::Sections && overlayStateGetter && projectQNToSeconds)
+    {
+        const auto& ov = overlayStateGetter();
+        if (ov.ghostVisible && ov.sectionHoverNew)
+            eventMarkers.push_back({ projectQNToSeconds(ov.ghostQN), {}, GateKind::Section });
+    }
+
+    PERF_SCOPE("paint/highway/scene");
     sceneRenderer.paint(g, w, h,
                         trackWindow, sustainWindow, frameData.gridlines,
-                        frameData.flipRegions, frameData.eventMarkers,
+                        frameData.flipRegions, eventMarkers,
                         frameData.windowStartTime, frameData.windowEndTime, frameData.isPlaying);
 
 #ifdef DEBUG
@@ -635,6 +777,69 @@ void HighwayComponent::paint(juce::Graphics& g)
             g.drawImage(*discoBall, dest);
             g.setOpacity(1.0f);
         }
+    }
+}
+
+void HighwayComponent::paintOverviewSections(juce::Graphics& g, int w, int h)
+{
+    if (!isOverviewSpeed(state.hasProperty("noteSpeed") ? (int)state["noteSpeed"] : NOTE_SPEED_DEFAULT))
+        return;
+
+    std::vector<const TimeBasedEventMarker*> sections;
+    for (const auto& m : frameData.eventMarkers)
+        if (m.kind == GateKind::Section) sections.push_back(&m);
+    if (sections.empty()) return;
+    std::sort(sections.begin(), sections.end(),
+              [](const auto* a, const auto* b) { return a->time < b->time; });
+
+    const double span = frameData.windowEndTime - frameData.windowStartTime;
+    if (span <= 1e-9) return;
+    const float posStart = PositionConstants::HIGHWAY_POS_START;
+    const float posEnd   = sceneRenderer.farFadeEnd;
+    const auto renderType = getRenderType(activePart);
+    auto toPos = [&](double t) { return (float)((t - frameData.windowStartTime) / span); };
+    auto edgeAt = [&](float pos)
+    {
+        return PositionMath::getFretboardEdge(renderType, pos, (uint)w, (uint)h, posStart, posEnd);
+    };
+
+    g.setFont(Theme::getUIFont(13.0f));
+    for (size_t i = 0; i < sections.size(); ++i)
+    {
+        const float p0 = std::max(posStart, toPos(sections[i]->time));
+        const float p1 = std::min(posEnd, i + 1 < sections.size() ? toPos(sections[i + 1]->time) : posEnd);
+        if (p1 <= p0) continue;
+
+        // Every other section takes a wash, so where one ends and the next starts reads at a
+        // glance even with the gems down to ticks. Traced through a few rows so the band follows
+        // the board's perspective rather than cutting a straight trapezoid across it.
+        if (i % 2 == 0)
+        {
+            juce::Path band;
+            constexpr int steps = 8;
+            for (int s = 0; s <= steps; ++s)
+            {
+                const auto e = edgeAt(p0 + (p1 - p0) * (float)s / steps);
+                if (s == 0) band.startNewSubPath(e.leftX, e.centerY);
+                else        band.lineTo(e.leftX, e.centerY);
+            }
+            for (int s = steps; s >= 0; --s)
+            {
+                const auto e = edgeAt(p0 + (p1 - p0) * (float)s / steps);
+                band.lineTo(e.rightX, e.centerY);
+            }
+            band.closeSubPath();
+            g.setColour(juce::Colours::white.withAlpha(0.09f));
+            g.fillPath(band);
+        }
+
+        // The name sits where the section starts, or at the bottom of the board for the one
+        // already under way.
+        const auto e = edgeAt(p0);
+        g.setColour(juce::Colours::white.withAlpha(0.85f));
+        g.drawText(sections[i]->label, juce::Rectangle<float>(e.leftX + 4.0f, e.centerY - 16.0f,
+                                                              std::max(10.0f, e.rightX - e.leftX - 8.0f), 15.0f),
+                   juce::Justification::bottomLeft, true);
     }
 }
 
@@ -769,9 +974,9 @@ void HighwayComponent::timerCallback()
     rebuildTrack();
 }
 
-void HighwayComponent::setFrameData(const HighwayFrameData& data)
+void HighwayComponent::setFrameData(HighwayFrameData data)
 {
-    frameData = data;
+    frameData = std::move(data);
     if (frameData.builtForPart == pendingPart)
         commitPendingPart();
 }
@@ -804,7 +1009,12 @@ void HighwayComponent::rebuildTrack()
     // board with drum assets. Until the cache learns a third elite variant, render
     // elite live through the non-cache path (same one bemani/standalone use), which
     // honours the 9-lane elite geometry/assets.
-    bool useCache = trackImageCache && trackImageCache->isValid() && !PositionMath::bemaniMode && !isElite;
+    // A recoloured part is in the same position as elite: the shared bake is not in its
+    // colours, so it renders live rather than wearing someone else's strikeline.
+    auto* cachedTrack = (trackImageCache && trackImageCache->isValid()
+                         && !PositionMath::bemaniMode && !isElite)
+                      ? trackImageCache->getFor(activePart, w, h) : nullptr;
+    bool useCache = cachedTrack != nullptr;
 
     sceneRenderer.rescaleAssets(w);
     sceneRenderer.overlayYOffset = topOverflow;
@@ -826,9 +1036,8 @@ void HighwayComponent::rebuildTrack()
 
         // Point overlays at the correct cache entry for this instrument
         sceneRenderer.clearOverlays();
-        auto& cached = trackImageCache->get(isDrums);
-        if (cached.valid)
         {
+            auto& cached = *cachedTrack;
             sceneRenderer.setOverlay(DrawOrder::TRACK_STRIKELINE, &cached.layers[TrackRenderer::STRIKELINE]);
             sceneRenderer.setOverlay(DrawOrder::TRACK_LANE_LINES, &cached.layers[TrackRenderer::LANE_LINES]);
             sceneRenderer.setOverlay(DrawOrder::TRACK_SIDEBARS,   &cached.layers[TrackRenderer::SIDEBARS]);
@@ -1118,14 +1327,15 @@ void HighwayComponent::onInstrumentChanged()
 {
     setActivePart(getPartFromState(state));
 
-    if (trackImageCache && trackImageCache->isValid() && !PositionMath::bemaniMode)
+    auto* switchedTo = (trackImageCache && trackImageCache->isValid() && !PositionMath::bemaniMode)
+                     ? trackImageCache->getFor(activePart, renderWidth, renderHeight) : nullptr;
+
+    if (switchedTo != nullptr)
     {
-        // Cache active — just swap overlay pointers, no rebuild needed
-        bool isDrums = isDrumLike(activePart);
+        // Cache active and in this part's colours — just swap overlay pointers, no rebuild
         sceneRenderer.clearOverlays();
-        auto& cached = trackImageCache->get(isDrums);
-        if (cached.valid)
         {
+            auto& cached = *switchedTo;
             sceneRenderer.setOverlay(DrawOrder::TRACK_STRIKELINE, &cached.layers[TrackRenderer::STRIKELINE]);
             sceneRenderer.setOverlay(DrawOrder::TRACK_LANE_LINES, &cached.layers[TrackRenderer::LANE_LINES]);
             sceneRenderer.setOverlay(DrawOrder::TRACK_SIDEBARS,   &cached.layers[TrackRenderer::SIDEBARS]);

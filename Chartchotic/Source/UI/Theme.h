@@ -22,6 +22,20 @@ public:
     static constexpr juce::uint32 textDim       = 0xFFAAAAAA;
     static constexpr juce::uint32 toolbarBg     = 0xCC111111;
     static constexpr juce::uint32 sceneBg      = 0xFF000000;
+    // The utility strip's neutral ground and hairline, shared by the write bar so the two
+    // read as one set of chrome.
+    static constexpr juce::uint32 panelNeutralBg   = 0xFF121214;
+    static constexpr juce::uint32 panelNeutralLine = 0xFF303036;
+    // What a selected control in the write bar is filled with: the app's own orange, so selection
+    // means the same thing here as everywhere else. One colour for both sub-modes, since Draw and
+    // Edit are told apart by which segment is lit, not by the bar changing hue under you.
+    static constexpr juce::uint32 controlSelected  = coral;
+
+    // The parts menu's utility block (EVENTS, BEAT, VENUE). A wash a shade off the panel
+    // ground plus a brighter rule where it starts, so the block reads as a different kind of
+    // thing from the instrument columns without introducing another hue to the chrome.
+    static constexpr juce::uint32 panelGroupBg     = 0xFF1B1B20;
+    static constexpr juce::uint32 panelGroupLine   = 0xFF4A4A56;
 
     // Accent palette (matches logo dot cluster)
     static constexpr juce::uint32 green  = 0xFF5CB85C;
@@ -29,7 +43,12 @@ public:
     static constexpr juce::uint32 yellow = 0xFFF0C030;
     static constexpr juce::uint32 blue   = 0xFF3A7BD5;
     static constexpr juce::uint32 orange = 0xFFE8853A;
-    static constexpr juce::uint32 purple = 0xFF9B59B6;
+
+    // The lane band in the LANE pill's art. Deliberately NOT controlSelected: the pill fills
+    // with that colour when it is on, so a band painted the same vanished into it exactly when
+    // the tool was active. Yellow reads against both that fill and the dark ground.
+    // Declared down here because it borrows from the accent palette above.
+    static constexpr juce::uint32 controlLaneArt = yellow;
 
     //==========================================================================
     // Overlay parent — returns the AudioProcessorEditor so overlays inherit
@@ -81,6 +100,17 @@ public:
     static inline juce::Font getUIFont(float height)
     {
         return juce::Font(getUITypeface()).withHeight(height * uiFontScale_);
+    }
+
+    //==========================================================================
+    // Multi-selection editing. A control whose selected items disagree shows
+    // this marker, italic, instead of picking one value. Never written back:
+    // only an explicit edit resolves it.
+    static constexpr const char* mixedText = "mixed";
+
+    static inline juce::Font getMixedFont(float height)
+    {
+        return getUIFont(height).italicised();
     }
 
 

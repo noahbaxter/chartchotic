@@ -125,6 +125,13 @@ enum class Gem
     SPLASH,         // Elite hi-hat pedal: "splash" (same bar; also a hi-hat sustain generator)
 };
 
+// Whether a gem is drawn as a cymbal. In 4-lane drums the lane cannot say this, so the gem
+// has to: the same yellow lane holds a tom and a hi-hat, and they are two different colours.
+inline bool isCymbalGem(Gem gem)
+{
+    return gem == Gem::CYM || gem == Gem::CYM_GHOST || gem == Gem::CYM_ACCENT;
+}
+
 // Elite hi-hat pedal state, orthogonal to the gem's ghost/accent type. Only meaningful on the
 // Hi-Hat (yellow cymbal) lane. Open is the spec default; Closed needs a coincident pedal-down;
 // Indifferent renders as an ordinary cymbal.
@@ -136,6 +143,14 @@ enum class HiHatState
     Indifferent,
 };
 
+// Open being the default means an unset state has to read as Open everywhere: the art picked
+// for it and the overlay offsets hung off that art. When only one of the two counted None as
+// open, an unset hi-hat drew the tall open cymbal with the closed one's overlay offsets.
+inline bool isOpenHiHat(HiHatState state)
+{
+    return state == HiHatState::Open || state == HiHatState::None;
+}
+
 struct GemWrapper
 {
     Gem gem;
@@ -145,6 +160,9 @@ struct GemWrapper
     // hat state (an "Open Ghost Flam" is legal), so it rides alongside them rather than
     // doubling the Gem enum. Never set on kicks — those flam as stacked 1x + 2x.
     bool flam;
+    // The last note of a drum fill: the one that activates star power. Only the Phrase view
+    // shows it; everywhere else it draws like any other gem.
+    bool activation = false;
 
     GemWrapper() : gem(Gem::NONE), starPower(false), hihat(HiHatState::None), flam(false) {}
     GemWrapper(Gem g, bool sp = false, HiHatState hh = HiHatState::None, bool fl = false)
@@ -184,8 +202,13 @@ enum class SustainType
     SUSTAIN,
     LANE,
     SOLO,
-    BRE,
-    HIHAT       // elite hi-hat ringing zone
+    // Fill and BRE are the same markers told apart by [coda], but they are different things to
+    // look at and to author, so they are different types by the time they reach a renderer.
+    BRE,        // one hand column of a big rock ending: song-global, on every part at once
+    FILL,       // one hand column of a drum fill: the star power activation phrase
+    ACTIVATION, // the lane pointing at the note a fill activates on, drawn as its two edges
+    HIHAT,      // elite hi-hat ringing zone
+    STAR_POWER  // a star power phrase, drawn once across the whole highway
 };
 
 struct SustainEvent

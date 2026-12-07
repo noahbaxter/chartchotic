@@ -74,6 +74,9 @@ void ChartchoticAudioProcessor::initializeDefaultState()
     state.setProperty("showBars", DEFAULT_SHOW_BARS, nullptr);
     state.setProperty("showSustains", DEFAULT_SHOW_SUSTAINS, nullptr);
     state.setProperty("showLanes", DEFAULT_SHOW_LANES, nullptr);
+    state.setProperty("showFills", DEFAULT_SHOW_FILLS, nullptr);
+    state.setProperty("showBre", DEFAULT_SHOW_BRE, nullptr);
+    state.setProperty("showActivation", DEFAULT_SHOW_ACTIVATION, nullptr);
     state.setProperty("showGridlines", DEFAULT_SHOW_GRIDLINES, nullptr);
     state.setProperty("showTrack", DEFAULT_SHOW_TRACK, nullptr);
     state.setProperty("showLaneSeparators", DEFAULT_SHOW_LANE_SEPARATORS, nullptr);
@@ -162,16 +165,23 @@ void ChartchoticAudioProcessor::createInstrumentSession()
         return;
 
     auto noteProvider = std::make_unique<ReaperTrackNoteProvider>(reaperMidiProvider);
-    auto discovery = std::make_unique<ReaperGlobalDiscovery>(reaperMidiProvider.getReaperGetFunc());
+    auto discovery = std::make_unique<ReaperGlobalDiscovery>(reaperMidiProvider.getReaperGetFunc(),
+                                                             &partMap);
 
     instrumentSession = std::make_unique<InstrumentSession>(std::move(discovery), std::move(noteProvider));
     instrumentSession->discover();
+}
+
+void ChartchoticAudioProcessor::rediscoverParts()
+{
+    if (instrumentSession) instrumentSession->discover();
 }
 
 // MANUAL OVERRIDES
 void ChartchoticAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     setLatencyInSeconds(latencyInSeconds);
+    monitor.prepare(sampleRate);
 }
 
 void ChartchoticAudioProcessor::releaseResources()
@@ -259,6 +269,27 @@ void ChartchoticAudioProcessor::processBlock(juce::AudioBuffer<float> &buffer, j
                                            getSampleRate());
         }
     }
+
+    // Tempo is taken as constant across the block. Where a tempo change inside the block makes
+    // that wrong, the monitor's fire window keeps one block's hits from repeating in the next.
+    // The rate is measured off how far the playhead really moved over the last block when it
+    // can be: the reported tempo knows nothing of REAPER's playrate, so at 0.5x it put every
+    // hit in the block twice as early as it lands.
+    const double bpm = positionInfo->getBpm().orFallback(120.0);
+    const double sampleRate = getSampleRate();
+    double ppqPerSample = sampleRate > 0.0 ? bpm / 60.0 / sampleRate : 0.0;
+    const double ppqNow = playheadPositionInPPQ.toDouble();
+    if (isPlaying && monitorWasPlaying && monitorLastSamples > 0)
+    {
+        const double measured = (ppqNow - monitorLastPPQ) / monitorLastSamples;
+        // Anything outside the speed control's range is a seek or a loop, not playback.
+        if (measured > ppqPerSample * 0.2 && measured < ppqPerSample * 3.5)
+            ppqPerSample = measured;
+    }
+    monitorLastPPQ = ppqNow;
+    monitorLastSamples = buffer.getNumSamples();
+    monitorWasPlaying = isPlaying;
+    monitor.render(buffer, ppqNow, ppqPerSample, isPlaying);
 }
 //==============================================
 // Stock JUCE

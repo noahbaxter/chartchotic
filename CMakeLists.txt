@@ -77,7 +77,7 @@ juce_add_plugin(Chartchotic
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE
-    IS_MIDI_EFFECT TRUE
+    IS_MIDI_EFFECT FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE
     COPY_PLUGIN_AFTER_BUILD FALSE
     NEEDS_CURL TRUE
@@ -95,6 +95,10 @@ target_sources(Chartchotic
         Chartchotic/Source/PluginProcessor.h
         Chartchotic/Source/PluginEditor.cpp
         Chartchotic/Source/PluginEditor.h
+        # Audio monitor (metronome and note samples)
+        Chartchotic/Source/Audio/MonitorPlayer.cpp
+        Chartchotic/Source/Audio/MonitorPlayer.h
+        Chartchotic/Source/Audio/MonitorTriggers.h
         # Editor (PluginEditor delegates)
         Chartchotic/Source/Editor/AssetController.cpp
         Chartchotic/Source/Editor/AssetController.h
@@ -111,6 +115,10 @@ target_sources(Chartchotic
         Chartchotic/Source/Editor/WriteController.h
         Chartchotic/Source/Editor/CommandMapper.cpp
         Chartchotic/Source/Editor/CommandMapper.h
+        Chartchotic/Source/Editor/SelectionMath.h
+        Chartchotic/Source/Editor/Shortcuts.cpp
+        Chartchotic/Source/Editor/Shortcuts.h
+        Chartchotic/Source/Editor/LaneMath.h
         Chartchotic/Source/Editor/ModifierSlots.h
         Chartchotic/Source/Editor/EditController.cpp
         Chartchotic/Source/Editor/EditController.h
@@ -118,6 +126,22 @@ target_sources(Chartchotic
         Chartchotic/Source/Editor/InteractionController.h
         Chartchotic/Source/Editor/NoteEditor.cpp
         Chartchotic/Source/Editor/NoteEditor.h
+        Chartchotic/Source/Editor/PhraseWriter.cpp
+        Chartchotic/Source/Editor/PhraseWriter.h
+        Chartchotic/Source/Export/BackgroundGenerator.cpp
+        Chartchotic/Source/Export/BackgroundGenerator.h
+        Chartchotic/Source/Export/ChartExporter.cpp
+        Chartchotic/Source/Export/ChartExporter.h
+        Chartchotic/Source/Export/ChartMidiWriter.cpp
+        Chartchotic/Source/Export/ChartMidiWriter.h
+        Chartchotic/Source/Export/ChartSettings.h
+        Chartchotic/Source/Export/ExportDialogComponent.cpp
+        Chartchotic/Source/Export/ExportWindow.h
+        Chartchotic/Source/Export/IconPreview.cpp
+        Chartchotic/Source/Export/IconPreview.h
+        Chartchotic/Source/Export/ExportDialogComponent.h
+        Chartchotic/Source/Export/SngPacker.cpp
+        Chartchotic/Source/Export/SngPacker.h
         Chartchotic/Source/Host/ReaperVST3.h
         # DebugTools
         Chartchotic/Source/DebugTools/DebugEditorController.cpp
@@ -186,11 +210,16 @@ target_sources(Chartchotic
         Chartchotic/Source/Midi/Utils/PPQ.h
         Chartchotic/Source/Midi/Utils/TempoTimeSignatureEventHelper.h
         Chartchotic/Source/Midi/Utils/TimeConverter.h
+        Chartchotic/Source/DebugTools/ClipReadLog.h
+        Chartchotic/Source/Visual/ViewLayers.h
+        Chartchotic/Source/UI/ViewMenuPanel.h
         # Host (REAPER integration)
         Chartchotic/Source/Host/ReaperIntegration.cpp
         Chartchotic/Source/Host/ReaperIntegration.h
         Chartchotic/Source/Host/ReaperTrackDetector.cpp
         Chartchotic/Source/Host/ReaperTrackDetector.h
+        Chartchotic/Source/Host/PlayRateMath.h
+        Chartchotic/Source/Host/ReaperPlayRate.h
         Chartchotic/Source/Host/ReaperVST2Extensions.cpp
         Chartchotic/Source/Host/ReaperVST2Extensions.h
         Chartchotic/Source/Host/ReaperVST3Extensions.cpp
@@ -211,10 +240,12 @@ target_sources(Chartchotic
         Chartchotic/Source/Visual/Art/ProceduralTrackArt.cpp
         Chartchotic/Source/Visual/Art/BarGemArt.cpp
         Chartchotic/Source/Visual/Art/BarGemArt.h
+        Chartchotic/Source/Visual/Art/GemIconArt.h
         Chartchotic/Source/Visual/Art/TrackRenderer.h
         Chartchotic/Source/Visual/HighwayComponent.cpp
         Chartchotic/Source/Visual/HighwayComponent.h
         Chartchotic/Source/Visual/HighwaySlot.h
+        Chartchotic/Source/Visual/PhraseMath.h
         Chartchotic/Source/Visual/UtilityStripComponent.cpp
         Chartchotic/Source/Visual/UtilityStripComponent.h
         Chartchotic/Source/Visual/TrackImageCache.h
@@ -225,6 +256,7 @@ target_sources(Chartchotic
         # Visual / Utils
         Chartchotic/Source/Visual/Utils/DrawingConstants.h
         Chartchotic/Source/Visual/Utils/Frame.h
+        Chartchotic/Source/Visual/Utils/GemLookup.h
         Chartchotic/Source/Visual/Utils/FrameRenderer.cpp
         Chartchotic/Source/Visual/Utils/FrameRenderer.h
         Chartchotic/Source/Visual/Geometry/PositionConstants.h
@@ -243,6 +275,7 @@ target_sources(Chartchotic
         Chartchotic/Source/Visual/Managers/GridlineGenerator.h
         # UI - Controls
         Chartchotic/Source/UI/Controls/CheckboxToggle.h
+        Chartchotic/Source/UI/Controls/DropdownButton.h
         Chartchotic/Source/UI/Controls/PanelSectionHeader.h
         Chartchotic/Source/UI/Controls/PillToggle.h
         Chartchotic/Source/UI/Controls/PopupMenuButton.h
@@ -387,6 +420,20 @@ set(CHARTCHOTIC_ASSETS
         assets/static/hits/hit_open_5.png
         assets/static/hits/hit_open_6.png
         assets/static/hits/hit_open_7.png
+        # Monitor samples: metronome, guitar click, drum kit
+        assets/static/samples/bar.wav
+        assets/static/samples/quarter.wav
+        assets/static/samples/sixteenth.wav
+        assets/static/samples/KICK.wav
+        assets/static/samples/SNARE.wav
+        assets/static/samples/HAT.wav
+        assets/static/samples/HH_o.wav
+        assets/static/samples/TOM1.wav
+        assets/static/samples/TOM2.wav
+        assets/static/samples/TOM3.wav
+        assets/static/samples/CRASH2.wav
+        assets/static/samples/RIDE.wav
+        assets/static/samples/RIDE_BELL.wav
         # MIDI test files loaded from disk at runtime (see CHARTCHOTIC_MIDI_ASSET_DIR)
 )
 

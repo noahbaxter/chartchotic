@@ -28,7 +28,16 @@
 #include "UI/Controls/WriteModeIcon.h"
 #include "UI/UpdateBannerComponent.h"
 #include "UI/FooterComponent.h"
+#include "UI/PartsMenuComponent.h"
+#include "UI/ConfirmPrompt.h"
+#include "UI/TextPrompt.h"
+#include "Export/ChartExporter.h"
+#include "Export/ExportWindow.h"
+#include "Export/ChartSettings.h"
+#include "UI/PalettePicker.h"
 #include "Editor/AssetController.h"
+#include "Editor/Shortcuts.h"
+#include "Host/ReaperPlayRate.h"
 #include "Editor/SessionController.h"
 #include "Editor/FrameDataBuilder.h"
 #include "Editor/InteractionController.h"
@@ -59,39 +68,26 @@ public:
 
     bool keyPressed(const juce::KeyPress& key) override
     {
-        // Ahead of the write-mode keys: the strip is editor chrome, not an authoring tool,
-        // so it toggles whether or not write mode is on.
-        if (!key.getModifiers().isAnyModifierKeyDown())
+        // Ahead of the write-mode keys: the strip and the monitor are editor chrome, not
+        // authoring tools, so they work whether or not write mode is on.
+        switch (Shortcuts::get().resolve(interactionController.writeModeActive(), key))
         {
-            if (key.getKeyCode() == 'U') { toggleUtilityStrip(); return true; }
-            if (key.getKeyCode() == 'M' && utilityStripVisible)
-            {
+            case WriteCommand::ToggleUtilityStrip: toggleUtilityStrip(); return true;
+            case WriteCommand::ToggleStripZoom:
+                if (!utilityStripVisible) break;
                 utilityStrip.toggleZoom();
                 return true;
-            }
-
-            // Next to the view toggle because they are the same kind of thing: getting
-            // around the project rather than editing it. Brackets would have been the
-            // obvious pair, but write mode owns those for the step division.
-            if (key.getKeyCode() == ',' && utilityStripVisible)
-            {
+            case WriteCommand::PreviousChart:
+                if (!utilityStripVisible) break;
                 utilityStrip.gotoAdjacentChart(-1);
                 return true;
-            }
-            if (key.getKeyCode() == '.' && utilityStripVisible)
-            {
+            case WriteCommand::NextChart:
+                if (!utilityStripVisible) break;
                 utilityStrip.gotoAdjacentChart(1);
                 return true;
-            }
-        }
-
-        // Delete is routed by what is selected rather than by who holds focus. The strip is
-        // a surface you dip into, so taking keyboard focus on click would cost the highway
-        // its write-mode keys for the rest of the gesture.
-        if (key.getKeyCode() == juce::KeyPress::deleteKey
-            || key.getKeyCode() == juce::KeyPress::backspaceKey)
-        {
-            if (utilityStripVisible && utilityStrip.deleteSelection()) return true;
+            case WriteCommand::ToggleMonitorClick: toggleStateFlag("monitorClick"); return true;
+            case WriteCommand::ToggleMonitorNotes: toggleStateFlag("monitorNotes"); return true;
+            default: break;
         }
 
         if (interactionController.onKeyPress(key))
@@ -138,11 +134,9 @@ public:
         {
             double wheelDelta = wheel.deltaY != 0.0 ? wheel.deltaY : wheel.deltaX;
             int noteSpeed = state.hasProperty("noteSpeed") ? (int)state["noteSpeed"] : NOTE_SPEED_DEFAULT;
-            noteSpeed = juce::jlimit(NOTE_SPEED_MIN, NOTE_SPEED_MAX, noteSpeed + (wheelDelta > 0 ? 1 : -1));
+            toolbar.setNoteSpeed(noteSpeed + (wheelDelta > 0 ? 1 : -1));
+            noteSpeed = toolbar.getNoteSpeed();
             state.setProperty("noteSpeed", noteSpeed, nullptr);
-            toolbar.getNoteSpeedStepper().setDisplayValue(noteSpeed);
-            toolbar.getNoteSpeedStepper().setAtMin(noteSpeed <= NOTE_SPEED_MIN);
-            toolbar.getNoteSpeedStepper().setAtMax(noteSpeed >= NOTE_SPEED_MAX);
             if (toolbar.onNoteSpeedChanged) toolbar.onNoteSpeedChanged(noteSpeed);
             return;
         }
@@ -194,6 +188,13 @@ public:
         return false;
     }
 
+    // The monitor pills own these flags; a shortcut flips the flag and the pill follows.
+    void toggleStateFlag(const juce::Identifier& name)
+    {
+        state.setProperty(name, !(bool)state.getProperty(name, false), nullptr);
+        toolbar.syncMonitorToggles();
+    }
+
 private:
     juce::ValueTree& state;
 
@@ -212,10 +213,37 @@ private:
     int effectiveFocusSlot() const
     { return juce::jlimit(0, juce::jmax(0, activeSlotCount - 1), focusedSlot); }
 
+    // The slot the cursor is over, which is where the ghost is drawn and which lanes a hover is
+    // read against. Separate from focus so moving across highways previews on each without the
+    // write bar rewriting itself under the cursor: focus follows a click, or a hover that stays.
+    // Only ever set from a pointer MOVE, which JUCE does not send while a button is down, so a
+    // drag wandering over a neighbour cannot retarget the stroke halfway through.
+    int hoveredSlot = -1;
+    void setHoveredSlot(int index);
+
+    // A cursor that settles on one highway and stays there is asking for that highway, so the
+    // write bar stops describing one the mouse left. Crossing a highway on the way to the
+    // toolbar never gets there, because leaving drops the hover and the clock with it, and the
+    // dwell has to be served on one slot without a break. Both modes: an idle cursor is not
+    // mid-edit, and a press is its own claim on the highway without waiting.
+    static constexpr juce::uint32 hoverFocusDwellMs = 1200;
+    // When the current hover began, or 0 for a hover that can no longer earn focus.
+    juce::uint32 hoverDwellStartMs = 0;
+    void updateHoverFocusDwell();
+    // Which slot the controller is currently resolving points against. Only the draw ghost
+    // follows the cursor: an edit-mode selection is held against one part's tracks, so pointing
+    // the controller at a neighbouring highway mid-selection would aim it at the wrong notes.
+    int pointerContextSlot() const
+    {
+        if (interactionController.subMode() != SubMode::Draw) return effectiveFocusSlot();
+        return hoveredSlot >= 0 && hoveredSlot < activeSlotCount ? hoveredSlot : effectiveFocusSlot();
+    }
+
     // Shared track image cache (guitar + drums baked once at full resolution)
     TrackImageCache trackImageCache;
     std::unique_ptr<TrackRenderer> cacheRenderer;
     void requestAsyncRebake();
+    std::vector<TrackImageCache::BakeSize> collectBakeSizes();
 
     HighwayComponent& primaryHighway() { return *slots[0].highway; }
     MidiInterpreter& primaryInterpreter() { return *slots[0].interpreter; }
@@ -258,6 +286,9 @@ private:
 
     // UI Components
     ToolbarComponent toolbar;
+    // Nothing in the app displayed a tooltip before this: the controls stored them and no window
+    // existed to show them. Owned by the editor so every control under it is covered.
+    juce::TooltipWindow tooltipWindow { this, TOOLTIP_DELAY_MS };
 
     // Floating mode chip — owned by the editor so it sits over the highway
     // (top-left, just below the toolbar). Click toggles write mode; key
@@ -297,22 +328,84 @@ private:
                             juce::roundToInt(capped));
     }
 
-    void toggleUtilityStrip()
+    void toggleUtilityStrip() { setUtilityStripVisible(!utilityStripVisible); }
+
+    void setUtilityStripVisible(bool on)
     {
-        utilityStripVisible = !utilityStripVisible;
+        utilityStripVisible = on;
         state.setProperty("showUtilityStrip", utilityStripVisible, nullptr);
+        toolbar.setUtilityStripVisible(on);
         resized();
     }
 
+    // What every highway and the strip draw. Owned here, edited by the View menu, and handed
+    // to every pooled highway rather than just the visible ones, so a highway that comes into
+    // view later is already showing the right thing.
+    ViewOptions view = ViewOptions::defaults();
+
+    void applyView()
+    {
+        using L = ViewLayers::Layer;
+        using S = ViewLayers::Surface;
+
+        view.writeTo(state);
+        // The interpreter reads its slot's own copy of state, and star power decides what it
+        // resolves.
+        propagateToSlots("starPower", view.has(L::StarPower, S::Highway));
+
+        forAllHighways([this](auto& hw) { hw.applyView(view); });
+        utilityStrip.applyView(view);
+        toolbar.setView(view);
+
+        sectionBannerVisible = view.has(L::Sections, S::Highway);
+        resized();
+        repaint();
+    }
+
     // The section the playhead is inside, spelled over the highway the way the games title
-    // it. It rides on the strip: no strip, or sections filtered off there, and it is gone.
+    // it. Mirrors the Sections layer on the highway, and rides on the strip: no strip and it
+    // is gone.
     bool sectionBannerVisible = true;
 
-    void toggleSectionBanner()
+    bool sectionBannerShown() const { return sectionBannerVisible && utilityStripVisible; }
+    float sectionBannerSize() const
+    { return std::max(sectionBannerMinPt, getHeight() * sectionBannerHeightRatio); }
+
+    // Height the banner covers below the toolbar, song and section lines both. Reserved
+    // whether or not either name is set right now, so the grid does not jump as you play.
+    int sectionBannerReserve() const
     {
-        sectionBannerVisible = !sectionBannerVisible;
-        state.setProperty("showSectionBanner", sectionBannerVisible, nullptr);
-        repaint();
+        return juce::roundToInt(sectionBannerSize()
+                                * (sectionBannerTopGap + songBannerScale * bannerLineGap
+                                   + bannerLineGap));
+    }
+
+    // The two strips of editor chrome that actually change while playing. onFrame repaints
+    // these rather than the whole window, which used to drag the background, toolbar, footer
+    // and strip through the rasteriser on every vblank for nothing.
+    juce::Rectangle<int> sectionBannerBounds() const
+    {
+        return { utilityStripWidth, toolbar.getHeight(),
+                 getWidth() - utilityStripWidth,
+                 sectionBannerReserve() + sectionBannerShadowPx + 2 };
+    }
+
+    juce::Rectangle<int> fpsOverlayBounds() const
+    {
+        float s = (float)getHeight() / (float)defaultHeight;
+        int tbHeight = std::min(juce::roundToInt(getHeight() * ToolbarComponent::toolbarRatio),
+                                ToolbarComponent::maxToolbarHeight);
+        int pad = juce::roundToInt(8.0f * s);
+        return { pad, tbHeight + pad, juce::roundToInt(80.0f * s), juce::roundToInt(16.0f * s) };
+    }
+
+    // A visible background has to show through the highway's letterbox, so a highway can only
+    // claim opacity (and so spare the editor a full repaint underneath it every frame) when
+    // there is no background to show.
+    void applyBackgroundVisibility(bool on)
+    {
+        assets.setBackgroundVisible(on);
+        forAllHighways([on](auto& hw) { hw.setOpaque(!on); });
     }
 
     void drawSectionBanner(juce::Graphics& g);
@@ -352,6 +445,30 @@ private:
 
     UpdateBannerComponent updateBanner;
     FooterComponent footer { updateBanner };
+
+    // The map itself lives on the processor, since discovery reads it and has to keep
+    // working with the window shut. This is only the view on it.
+    PartsMenuComponent partsMenu;
+    ConfirmPrompt confirmPrompt;
+    TextPrompt textPrompt;
+    // Opened from the colour strip under a part's icon. Its own window, like the prompt.
+    PalettePicker palettePicker;
+    static constexpr int partsMenuMargin = 16;
+    void togglePartsMenu();
+    void createTrackForPart(Part part);
+    void confirmDeleteTrack(int trackIndex, const juce::String& name);
+    void deleteTrack(int trackIndex);
+    void openPartsMenu();
+    void layoutPartsMenu();
+    void refreshPartsMenuTracks();
+    // REAPER changes tracks out from under the open menu, an undo of a delete included, so
+    // the list is re-read while it is on screen rather than only when it opens. Throttled:
+    // reading it walks every track's items, which is far more than a frame's worth of work
+    // for an answer that changes when you go and change it.
+    void pollPartsMenuTracks();
+    static constexpr double partsMenuPollIntervalMs = 250.0;
+    double lastPartsMenuPollMs = 0.0;
+    void commitPartPins();
     UpdateChecker updateChecker;
 
     //==============================================================================
@@ -364,7 +481,6 @@ private:
     {
         if (!interactionController.writeModeActive())
         {
-            footer.setModeAccent(juce::Colour(Theme::coral));
             footer.setDefaultHelpText(makeHelp({
                 key("Scroll"), dim("navigate"),
                 key("Cmd+Scroll"), dim("adjust speed")
@@ -373,7 +489,6 @@ private:
         }
 
         bool drawMode = interactionController.subMode() == SubMode::Draw;
-        footer.setModeAccent(drawMode ? juce::Colour(Theme::purple) : juce::Colour(Theme::blue));
 
         bool stamp = drawMode && interactionController.hasStamp();
         bool bar = interactionController.barMode();
@@ -417,6 +532,10 @@ private:
     void rebuildSlots(const DebugMidiFilePlayer::LoadedChart& chart);
 #endif
     void updateDisplaySizeFromSpeedSlider();
+
+    /** Opens the export window, or brings it forward when already open. */
+    void showExportDialog();
+    std::unique_ptr<ExportWindow> exportWindow;
     void applyLatencySetting(int latencyValue);
 
     FrameContext buildFrameContext();
@@ -451,6 +570,8 @@ private:
 
     // FPS counter
     bool showFps = false;
+    // Last banner text pushed to screen, so onFrame can tell a section change from a repeat.
+    juce::String lastBannerSong, lastBannerSection;
     static constexpr int FPS_RING_SIZE = 60;
     double fpsRing[FPS_RING_SIZE] = {};
     int fpsRingIndex = 0;
@@ -459,6 +580,16 @@ private:
 
     // Cache invalidation throttling (for REAPER MIDI edit detection while paused)
     juce::int64 lastCacheInvalidationTicks = 0;
+
+    // Audio monitor: rebuilt from the focused highway's chart a few times a second, or at once
+    // when what it plays changes.
+    void updateMonitor();
+
+    // REAPER's master playrate, driven by the toolbar's speed control.
+    ReaperPlayRate playRate { audioProcessor.getReaperMidiProvider().getAPIs() };
+    void updatePlaybackSpeed();
+    juce::int64 lastMonitorBuildTicks = 0;
+    juce::String lastMonitorKey;
 
     // Track info display (footer status bar)
     int lastDisplayedTrackNumber = -1;

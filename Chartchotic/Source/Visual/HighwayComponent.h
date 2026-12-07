@@ -16,6 +16,8 @@
 #include "../Utils/ChartTypes.h"
 #include "../Midi/Utils/TimeConverter.h"
 #include "../Editor/AuthoringTypes.h"
+#include "PhraseMath.h"
+#include "ViewLayers.h"
 #include "Renderers/SceneRenderer.h"
 #include "Art/TrackRenderer.h"
 #include "Managers/AssetManager.h"
@@ -27,9 +29,10 @@ class TrackImageCache;
 struct HighwayFrameData {
     TimeBasedTrackWindow trackWindow;
     TimeBasedSustainWindow sustainWindow;
+    TimeBasedSustainWindow phraseWindow;   // star power bands and fill lanes, for the editor views
     TimeBasedGridlineMap gridlines;
     TimeBasedFlipRegions flipRegions;
-    TimeBasedEventMarkers eventMarkers;
+    TimeBasedEventMarkers eventMarkers;   // section, tempo and time signature gates
     double windowStartTime = 0.0;
     double windowEndTime = 1.0;
     float scrollOffset = 0.0f;
@@ -94,20 +97,56 @@ public:
     // Format a project QN as "M.B" position label (e.g. "37.2.5"). Wired by PluginEditor.
     void setFormatPositionQN(std::function<juce::String(double)> fn) { formatPositionQN = std::move(fn); }
 
-    void setFrameData(const HighwayFrameData& data);
+    // By value so a caller with a dead local can move its windows in rather than deep-copying
+    // seven containers, one of them a std::map with a node per visible note, every frame per slot.
+    void setFrameData(HighwayFrameData data);
     void rebuildTrack();
 
-    // Visibility flags
-    void setShowGems(bool on)           { sceneRenderer.showGems = on; repaint(); }
-    void setShowBars(bool on)           { sceneRenderer.showBars = on; repaint(); }
-    void setShowSustains(bool on)       { sceneRenderer.showSustains = on; repaint(); }
-    void setShowLanes(bool on)          { sceneRenderer.showLanes = on; repaint(); }
-    void setShowGridlines(bool on)      { sceneRenderer.showGridlines = on; repaint(); }
-    void setShowTrack(bool on)          { sceneRenderer.showTrack = on; repaint(); }
-    void setShowLaneSeparators(bool on) { sceneRenderer.showLaneSeparators = on; repaint(); }
-    void setShowStrikeline(bool on)     { sceneRenderer.showStrikeline = on; repaint(); }
-    void setShowHighway(bool on)        { showHighway = on; repaint(); }
-    void setWriteMode(bool on)          { sceneRenderer.setWriteMode(on); repaint(); }
+    // The board's colours changed under us. rebuildTrack alone is not enough: TrackRenderer
+    // skips a rebuild whose dimensions have not moved, so the strikeline would keep the pads
+    // it baked in the old palette while everything else repainted in the new one.
+    void repaintTrackArt()
+    {
+        trackRenderer.invalidate();
+        rebuildTrack();
+        repaint();
+    }
+
+    // Everything the View menu controls on a highway, in one go.
+    void applyView(const ViewOptions& view)
+    {
+        const auto has = [&view](ViewLayers::Layer l)
+        { return view.has(l, ViewLayers::Surface::Highway); };
+        using L = ViewLayers::Layer;
+
+        sceneRenderer.showGems = has(L::Gems);
+        sceneRenderer.showBars = has(L::Bars);
+        sceneRenderer.showSustains = has(L::Sustains);
+        sceneRenderer.showLanes = has(L::Lanes);
+        sceneRenderer.showFills = has(L::Fills);
+        sceneRenderer.showBre = has(L::Bre);
+        sceneRenderer.showSolos = has(L::Solos);
+        sceneRenderer.showGridlines = has(L::BeatLines);
+        sceneRenderer.showMeasureNumbers = has(L::MeasureNumbers);
+        sceneRenderer.showTrack = has(L::SideRails);
+        sceneRenderer.showLaneSeparators = has(L::LaneLines);
+        sceneRenderer.showStrikeline = has(L::Strikeline);
+        showHighway = has(L::Surface);
+        gateLayerOn = { has(L::SectionGates), has(L::TimeSigGates),
+                        has(L::TempoGates), has(L::DiscoGates) };
+
+        // Also drives whether the activation gem grows.
+        showActivationOn = has(L::Activation);
+        sceneRenderer.showActivationLane = showActivationOn;
+        applyEditorView();
+        repaint();
+    }
+    void setLaneToolActive(bool on)     { laneToolOn = on; applyEditorView(); repaint(); }
+    void setWriteMode(bool on)          { writeModeOn = on; sceneRenderer.setWriteMode(on); applyEditorView(); repaint(); }
+
+    // The editor view decides which phrase overlays draw. They are a write-mode thing, so
+    // with write mode off every view looks like Notes.
+    void setEditorView(EditorView v)    { editorView = v; applyEditorView(); repaint(); }
 
     void setHighwayLength(float length) { sceneRenderer.farFadeEnd = length; PositionMath::bemaniHwyScale = length; rebuildTrack(); repaint(); }
     void setTexture(const juce::Image& img) { trackRenderer.setTexture(img); }
@@ -118,6 +157,67 @@ public:
     void setBarScale(float)             { repaint(); }
 
     static constexpr float labelIconSize = 40.0f;
+
+public:
+    // Authoring state that every highway shows, so it cannot come from the focus-gated overlay.
+    void setBarMode(bool on) { barModeOn = on; }
+
+    // A BRE is one song-global phrase written to every part at once, so its preview has to show
+    // on every highway rather than only the one the cursor is over. The overlay cannot carry it:
+    // that is gated to the focused slot and comes back blank everywhere else.
+    //
+    // Pulled at paint, not pushed: the hover moves with the cursor, and onStateChanged (the only
+    // push channel) does not fire on pointer move or exit, so a pushed hover both lagged the
+    // cursor and outlived it.
+    struct GlobalPhrase
+    {
+        OverlayState::PhrasePreview drag;
+        OverlayState::PhrasePreview hover;
+    };
+    using GlobalPhraseGetter = std::function<GlobalPhrase()>;
+    void setGlobalPhraseGetter(GlobalPhraseGetter g) { globalPhraseGetter = std::move(g); }
+
+private:
+    // Overview levels only: alternating bands per section, each named where it starts.
+    void paintOverviewSections(juce::Graphics& g, int w, int h);
+
+    bool writeModeOn = false;
+    bool barModeOn = false;
+    bool showActivationOn = DEFAULT_SHOW_ACTIVATION;
+    // What the View menu asks for, by GateKind. The editor view can add to it at paint time.
+    std::array<bool, GATE_KIND_COUNT> gateLayerOn { false, false, false, true };
+    bool laneToolOn = false;
+    GlobalPhraseGetter globalPhraseGetter;
+    EditorView editorView = EditorView::Notes;
+    EditorView shownView() const { return writeModeOn ? editorView : EditorView::Notes; }
+    // The lane tool and bar mode are write-mode overlays like the view is, so they stop showing
+    // with the mode that owns them. Without this, leaving write mode while one was on left the
+    // board faded out for a tool that could no longer do anything. The flags themselves are
+    // kept, so coming back into write mode puts you back on the tool you were using.
+    bool laneToolShown() const { return writeModeOn && laneToolOn; }
+    bool barModeShown()  const { return writeModeOn && barModeOn; }
+    bool phraseViewActive() const
+    {
+        auto v = shownView();
+        return v == EditorView::StarPower || v == EditorView::Phrase;
+    }
+    void applyEditorView()
+    {
+        // The lane and the grown gem are one toggle in both modes. Reading a chart, which note
+        // takes star power is worth as much as it is while authoring, and the lane alone does not
+        // say it: the grown gem is what picks that note out of the fill it sits in.
+        sceneRenderer.setShowActivation(showActivationOn);
+        // Lane mode dims the gems because the lane is what you are working on and it is drawn
+        // behind notes that would otherwise sit on top of it. The Phrase view is not the same
+        // case: a fill or BRE drawn at phrase-view strength already reads, and dimming the notes
+        // over it only made the phrase look like it had come in front of them.
+        sceneRenderer.setPhraseDim(shownView() == EditorView::StarPower
+                                   || shownView() == EditorView::Sections || laneToolShown()
+                                   ? PHRASE_VIEW_GEM_DIM : 1.0f);
+        sceneRenderer.setPhraseViewActive(shownView() == EditorView::Phrase);
+    }
+
+public:
 
     bool showPartLabel = false;
     bool showDifficultyLabel = false;
@@ -139,6 +239,38 @@ public:
     bool stretchToFill = false;
 
     int renderWidth = 0, renderHeight = 0;
+    // Device pixels per point for the display this highway is on, recorded during paint. The
+    // track bake reads it so its images land 1:1 on a retina backing store instead of being
+    // interpolated up at blit time.
+    float physicalScale = 1.0f;
+
+    /** What paint()'s transform scales the scene by on its way into the component, for the
+        component's CURRENT bounds. Derived rather than remembered from the last paint: the
+        window is resizable, and resized() asks for this before the next paint has run, so a
+        cached value would bake every resize at the previous size's scale.
+
+        paint() computes the same thing inline rather than calling this, because while the
+        resize debounce is running it deliberately scales the STALE baked dimensions instead
+        of the live ones. This always answers for the live ones, which is what the next bake
+        wants. */
+    void getDrawScale(float& outX, float& outY) const
+    {
+        outX = outY = 1.0f;
+        const int w = renderWidth > 0 ? renderWidth : getWidth();
+        const int totalH = (renderHeight > 0 ? renderHeight : getHeight()) + topOverflow;
+        if (w <= 0 || totalH <= 0 || getWidth() <= 0 || getHeight() <= 0) return;
+
+        if (stretchToFill && !PositionMath::bemaniMode)
+        {
+            outX = (float)getWidth()  / (float)w;
+            outY = (float)getHeight() / (float)totalH;
+        }
+        else
+        {
+            outX = outY = std::min((float)getWidth()  / (float)w,
+                                   (float)getHeight() / (float)totalH);
+        }
+    }
     std::function<void()> onOverflowChanged;
 
     /** Defer an expensive rebuild (e.g. window resize).

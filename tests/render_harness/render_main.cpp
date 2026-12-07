@@ -21,6 +21,7 @@
 */
 
 #include <JuceHeader.h>
+#include <thread>
 #include <iostream>
 #include <cmath>
 #include <algorithm>
@@ -34,6 +35,8 @@
 #include "Visual/Managers/AssetManager.h"
 #include "Visual/Renderers/SceneRenderer.h"
 #include "Visual/Art/TrackRenderer.h"
+#include "Visual/Art/GemIconArt.h"
+#include "UI/Theme.h"
 #include "Visual/Geometry/PositionMath.h"
 #include "Visual/Geometry/PositionConstants.h"
 #include "Visual/Utils/DrawingConstants.h"
@@ -247,6 +250,8 @@ int main(int argc, char** argv)
     // The plugin's own benchmark target can't build (its asset list predates the repo
     // reorganisation), and this path already links the real renderers with real assets.
     int    benchIters = 0;
+    // >0: run the CoreGraphics threading spike with this many concurrent frames, then exit.
+    int    threadSpike = 0;
     // Elite flam shape, the same two knobs as the debug panel's Flam section.
     PositionConstants::FlamTypeWidths flamWidths = PositionConstants::FLAM_TYPE_WIDTHS;
     float  flamSpread = PositionConstants::FLAM_SUBLANE_SPREAD;
@@ -258,13 +263,23 @@ int main(int argc, char** argv)
     juce::StringArray onlyParts;
     juce::String dumpStomp;   // if set: save the baked Stomp bar asset alone and exit
     juce::String dumpKick;    // if set: save the baked kick bars (fat + elite thin) and exit
+    juce::String dumpIcons;   // if set: save the write bar's gem icons as one sheet and exit
+    juce::String dumpGlyphs;  // if set: save every highway glyph per instrument as one sheet
+    int iconCell = 48;        // --icon-cell: pixels per icon in that sheet
     bool bemani = false;      // --bemani: flat (Bemani) mode instead of perspective
+    // Editor view overlays, as HighwayComponent appends them in write mode.
+    bool spView = false;      // --sp-view: star power bands
+    bool phraseView = false;  // --phrase-view: fill lanes and the activation gem
+    bool lowQuality = false;  // --low-quality: kCGInterpolationNone, to eyeball the resampling cost
 
     for (int i = 1; i < argc; ++i)
     {
         juce::String a(argv[i]);
         if      (a == "--dump-stomp" && i + 1 < argc) dumpStomp = argv[++i];
         else if (a == "--dump-kick"  && i + 1 < argc) dumpKick = argv[++i];
+        else if (a == "--dump-icons" && i + 1 < argc) dumpIcons = argv[++i];
+        else if (a == "--dump-glyphs" && i + 1 < argc) dumpGlyphs = argv[++i];
+        else if (a == "--icon-cell" && i + 1 < argc) iconCell = juce::String(argv[++i]).getIntValue();
         else if (a == "--part"   && i + 1 < argc) partName = argv[++i];
         else if (a == "--width"  && i + 1 < argc) W = juce::String(argv[++i]).getIntValue();
         else if (a == "--aspect" && i + 1 < argc) aspect = juce::String(argv[++i]).getDoubleValue();
@@ -272,6 +287,8 @@ int main(int argc, char** argv)
         else if (a == "--fret-width" && i + 1 < argc) fretWidth = juce::String(argv[++i]).getFloatValue();
         else if (a == "--scroll" && i + 1 < argc) scroll = juce::String(argv[++i]).getFloatValue();
         else if (a == "--bench" && i + 1 < argc) benchIters = juce::String(argv[++i]).getIntValue();
+        else if (a == "--thread-spike" && i + 1 < argc) threadSpike = juce::String(argv[++i]).getIntValue();
+        else if (a == "--low-quality") lowQuality = true;
         else if (a == "--flam-width"  && i + 1 < argc) {
             float v = juce::String(argv[++i]).getFloatValue();   // sets every glyph type
             flamWidths = { v, v, v, v, v, v };
@@ -281,6 +298,8 @@ int main(int argc, char** argv)
         else if (a == "--flam-two-overlays") flamOneOverlay = false;
         else if (a == "--rails-only") railsOnly = true;
         else if (a == "--bemani") bemani = true;
+        else if (a == "--sp-view") spView = true;
+        else if (a == "--phrase-view") phraseView = true;
         else if (a == "--only" && i + 1 < argc) onlyParts.addTokens(argv[++i], ",", "");
         else if (! a.startsWith("--")) outPath = a;
     }
@@ -291,9 +310,28 @@ int main(int argc, char** argv)
 
     juce::ScopedJuceInitialiser_GUI juceInit;
 
+    // Every name the flag accepts, spelled out. An unknown one used to fall through to drums,
+    // so `--part bass` silently rendered drums and a NO-DIFF pass that thought it covered four
+    // parts really covered three.
+    const std::pair<const char*, Part> partNames[] = {
+        { "guitar", Part::GUITAR }, { "coop",  Part::GUITAR_COOP },
+        { "rhythm", Part::RHYTHM }, { "bass",  Part::BASS },
+        { "keys",   Part::KEYS   }, { "drums", Part::DRUMS },
+        { "elite",  Part::ELITE_DRUMS },
+    };
+
     Part part = Part::DRUMS;
-    if      (partName == "guitar") part = Part::GUITAR;
-    else if (partName == "elite")  part = Part::ELITE_DRUMS;
+    bool known = false;
+    for (const auto& [name, p] : partNames)
+        if (partName == name) { part = p; known = true; break; }
+
+    if (!known)
+    {
+        std::printf("unknown --part '%s'. known:", partName.toRawUTF8());
+        for (const auto& [name, p] : partNames) std::printf(" %s", name);
+        std::printf("\n");
+        return 1;
+    }
 
     juce::ValueTree state("PluginState");
     state.setProperty("part",              (int)part,               nullptr);
@@ -325,6 +363,278 @@ int main(int argc, char** argv)
         g.drawImageAt(*thin, 0, fat->getHeight());
         g.drawImageAt(*accent, 0, fat->getHeight() * 2);
         juce::File f(dumpKick);
+        f.deleteFile();
+        juce::FileOutputStream os(f);
+        juce::PNGImageFormat png;
+        png.writeImageToStream(sheet, os);
+        return 0;
+    }
+
+    // Every highway glyph the asset manager can hand out, one row per instrument.
+    if (dumpGlyphs.isNotEmpty())
+    {
+        struct Row { const char* name; uint lastCol; bool drums; bool elite; };
+        const std::vector<Row> rows = {
+            { "guitar / GHL", 5, false, false },
+            { "drums 4+5",    5, true,  false },
+            { "elite drums",  8, true,  true  },
+        };
+        // Quiet to loud, so a column reads as the progression it is. Each gem then repeats under
+        // star power (white art) and as an activation gem (its own art recut more vividly), which
+        // are the two states that change what a gem looks like without changing what it is.
+        enum class Variant { Plain, StarPower, Activation };
+        struct GemRow { juce::String label; Gem gem; Variant variant; };
+        const std::vector<std::pair<const char*, Gem>> gems = {
+            { "hopo/ghost", Gem::HOPO_GHOST }, { "note", Gem::NOTE }, { "tap/accent", Gem::TAP_ACCENT },
+            { "cym ghost", Gem::CYM_GHOST }, { "cym", Gem::CYM }, { "cym accent", Gem::CYM_ACCENT },
+        };
+        std::vector<GemRow> gemRows;
+        for (auto v : { Variant::Plain, Variant::StarPower, Variant::Activation })
+            for (const auto& gm : gems)
+                gemRows.push_back({ juce::String(gm.first) + (v == Variant::StarPower ? " SP"
+                                                            : v == Variant::Activation ? " act" : ""),
+                                    gm.second, v });
+
+        const int cell = iconCell > 0 ? iconCell : 96;
+        const int labelW = 140, headerH = 22, pad = 6;
+        // Column 0 is the kick/open bar: full-board art, so in a square cell it collapses to a
+        // hairline. Give it the room to read next to the notes it shares a row with.
+        const int barCells = 4;
+        // Kick and 2x kick are board-wide bars. Which column carries 2x is per part, and on
+        // elite col 6 is a hand lane, so this has to ask the row rather than match a number.
+        auto isBarCell = [&](const Row& r, uint c) {
+            return c == 0 || (r.drums && c == (uint)(r.elite ? ELITE_KICK_2X_COLUMN
+                                                             : DRUM_KICK_2X_COLUMN));
+        };
+        auto colW = [&](const Row& r, uint c) { return isBarCell(r, c) ? cell * barCells : cell; };
+
+        // One cell per thing worth seeing: every column, then the hi-hat's pedal states, which
+        // are their own art on the elite hi-hat lane and invisible in a plain column sweep.
+        struct Cell { juce::String label; uint col; HiHatState hihat; };
+        auto cellsFor = [&](const Row& r) {
+            std::vector<Cell> cells;
+            for (uint c = 0; c <= r.lastCol; ++c)
+                cells.push_back({ juce::String((int)c), c, HiHatState::None });
+            // 2x kick is its own art on its own column, and on elite that column is virtual
+            // (col 6 is a real hand lane there), so a plain 0..lastCol sweep never reaches it.
+            if (r.drums)
+                cells.push_back({ "2x kick",
+                                  (uint)(r.elite ? ELITE_KICK_2X_COLUMN : DRUM_KICK_2X_COLUMN),
+                                  HiHatState::None });
+            if (r.elite)
+            {
+                const uint hh = (uint)ELITE_HIHAT_COLUMN;
+                cells.push_back({ "hh open", hh, HiHatState::Open });
+                cells.push_back({ "hh closed", hh, HiHatState::Closed });
+                cells.push_back({ "hh indiff", hh, HiHatState::Indifferent });
+            }
+            return cells;
+        };
+
+        // The colour an activation gem is recut in, same as NoteRenderer::activationRecut.
+        auto actTint = [&](const Row& r, uint c) {
+            const Part p = r.drums ? (r.elite ? Part::ELITE_DRUMS : Part::DRUMS) : Part::GUITAR;
+            // kindOf has no default on purpose: elite resolves cymbal-vs-pad from the lane, and
+            // a plain NOTE stands in for the gem the preview does not carry.
+            const juce::Colour lane = assets.getLaneColour(
+                c, p, false, AssetManager::kindOf(p, c, Gem::NOTE));
+            return lane.withMultipliedSaturation(PHRASE_ACTIVATION_VIVID_SATURATION)
+                       .brighter(PHRASE_ACTIVATION_VIVID_BRIGHTEN);
+        };
+
+        // Which gems can actually land on a column. A sheet that draws every gem everywhere
+        // invents notes the format has no way to write -- cymbals on a fret, a hopo on a cymbal
+        // lane -- and then the blanks say nothing about what is really missing.
+        auto legal = [&](const Row& r, uint c, Gem gem) {
+            const bool cymGem = gem == Gem::CYM || gem == Gem::CYM_GHOST || gem == Gem::CYM_ACCENT;
+            if (!r.drums) return !cymGem;                       // frets and opens, never cymbals
+            if (r.elite)
+            {
+                if (c < 1 || c > 8) return !cymGem;             // kick bars carry dynamics
+                return PositionConstants::ELITE_LANE_STYLES[c].cymbal == cymGem;
+            }
+            if (isDrumKick(c, Part::DRUMS)) return gem == Gem::NOTE;   // no dynamics, no cymbal
+            return cymGem ? authorsCymbal(c, Part::DRUMS, true) : true;
+        };
+
+        // Only the gem kinds this instrument can produce get a row.
+        auto gemsFor = [&](const Row& r) {
+            std::vector<GemRow> out;
+            for (const auto& gm : gemRows)
+                for (const auto& cl : cellsFor(r))
+                    if (legal(r, cl.col, gm.gem)) { out.push_back(gm); break; }
+            return out;
+        };
+
+        // A page per instrument. One tall sheet was unusable as a drawing template -- the point
+        // of this is to hand an artist the set they have to cover, one instrument at a time.
+        const juce::File base(dumpGlyphs);
+        for (const auto& r : rows)
+        {
+            int w = pad;
+            for (const auto& c : cellsFor(r)) w += colW(r, c.col) + pad;
+            const int pageH = headerH + cell * (int)gemsFor(r).size() + pad * 2 + 18;
+
+            juce::Image sheet(juce::Image::ARGB, labelW + w, pageH, true);
+            juce::Graphics g(sheet);
+            g.fillAll(juce::Colour(0xff101014));
+            g.setFont(13.0f);
+
+            int y = headerH;
+            g.setColour(juce::Colours::white);
+            g.drawText(r.name, 4, y, labelW - 8, 18, juce::Justification::topLeft);
+            const auto rowGems = gemsFor(r);
+            g.setColour(juce::Colours::grey);
+            for (int gi = 0; gi < (int)rowGems.size(); ++gi)
+                g.drawText(rowGems[(size_t)gi].label, 4, y + 20 + gi * cell, labelW - 8, 14,
+                           juce::Justification::topLeft);
+
+            int x = labelW;
+            for (const auto& cl : cellsFor(r))
+            {
+                const uint c = cl.col;
+                g.setColour(juce::Colours::grey);
+                g.drawText(cl.label, x, y, colW(r, c), 16, juce::Justification::centred);
+                for (int gi = 0; gi < (int)rowGems.size(); ++gi)
+                {
+                    const Gem gem = rowGems[(size_t)gi].gem;
+                    const Variant var = rowGems[(size_t)gi].variant;
+                    if (!legal(r, c, gem)) continue;
+                    const bool sp = var == Variant::StarPower;
+                    GemWrapper w(gem, sp);
+                    w.hihat = cl.hihat;
+                    auto* img = r.drums ? assets.getDrumGlyphImage(w, c, sp, r.elite)
+                                        : assets.getGuitarGlyphImage(w, c, sp);
+                    if (img == nullptr || !img->isValid()) continue;
+
+                    // Activation recuts the gem's own art more vividly rather than washing a
+                    // tint over it, the same call NoteRenderer makes.
+                    if (var == Variant::Activation)
+                    {
+                        img = assets.getTintedGlyph(img, actTint(r, c), PHRASE_ACTIVATION_VIVID_NEUTRAL_PULL);
+                        if (img == nullptr || !img->isValid()) continue;
+                    }
+                    const juce::Rectangle<float> box((float)x, (float)(y + 18 + gi * cell),
+                                                     (float)colW(r, c), (float)(cell - 4));
+                    // Where the glyph actually lands inside its cell, so the overlay can be
+                    // hung off the same rect the renderer hangs it off.
+                    const float ar = (float)img->getWidth() / (float)img->getHeight();
+                    float dw = box.getWidth(), dh = dw / ar;
+                    if (dh > box.getHeight()) { dh = box.getHeight(); dw = dh * ar; }
+                    const juce::Rectangle<float> drawn(box.getCentreX() - dw * 0.5f,
+                                                       box.getCentreY() - dh * 0.5f, dw, dh);
+                    g.drawImage(*img, drawn);
+
+                    // Ghost brackets and accent chevrons are their own image composited over the
+                    // gem, sized and nudged by OverlayAdjust. Mirrors NoteRenderer's mapping --
+                    // without it a note and an accent look identical on a sheet like this.
+                    // Drum bars carry their dynamic in the bake and the renderer draws them no
+                    // overlay. An open tap is the opposite: the overlay is the only thing that
+                    // says tap, so it has to be here or the sheet reads as a plain open note.
+                    if (isBarCell(r, c) && r.drums) continue;
+                    auto* ovl = assets.getOverlayImage(gem, r.drums ? Part::DRUMS : Part::GUITAR);
+                    if (ovl == nullptr || !ovl->isValid()) continue;
+                    // The ring and chevron take the activation recut with the gem under them.
+                    if (var == Variant::Activation)
+                    {
+                        ovl = assets.getTintedGlyph(ovl, actTint(r, c), PHRASE_ACTIVATION_VIVID_NEUTRAL_PULL);
+                        if (ovl == nullptr || !ovl->isValid()) continue;
+                    }
+                    using namespace PositionConstants;
+                    // The hi-hat's art is taller than an ordinary cymbal's, so its overlays have
+                    // their own offsets. Mirrors NoteRenderer::isEliteHiHatGlyph exactly --
+                    // picking the plain cymbal offsets here is what threw the hi-hat overlays off.
+                    const bool hiHat = r.elite && c >= 1 && c <= 8
+                                    && ELITE_LANE_STYLES[c].cymbal
+                                    && ELITE_LANE_STYLES[c].tint == DrumLaneTint::Yellow
+                                    && cl.hihat != HiHatState::Indifferent;
+                    const bool hhOpen = hiHat && cl.hihat == HiHatState::Open;
+                    const OverlayAdjust& adj =
+                        !r.drums               ? OVERLAY_DEFAULTS[OVERLAY_GUITAR_TAP]
+                      : gem == Gem::HOPO_GHOST ? OVERLAY_DEFAULTS[OVERLAY_DRUM_NOTE_GHOST]
+                      : gem == Gem::TAP_ACCENT ? OVERLAY_DEFAULTS[OVERLAY_DRUM_NOTE_ACCENT]
+                      : gem == Gem::CYM_GHOST  ? OVERLAY_DEFAULTS[hiHat ? (hhOpen ? OVERLAY_DRUM_HIHAT_OPEN_GHOST
+                                                                                  : OVERLAY_DRUM_HIHAT_GHOST)
+                                                                        : OVERLAY_DRUM_CYM_GHOST]
+                      : gem == Gem::CYM_ACCENT ? OVERLAY_DEFAULTS[hiHat ? (hhOpen ? OVERLAY_DRUM_HIHAT_OPEN_ACCENT
+                                                                                  : OVERLAY_DRUM_HIHAT_ACCENT)
+                                                                        : OVERLAY_DRUM_CYM_ACCENT]
+                                               : OVERLAY_DEFAULTS[OVERLAY_DRUM_NOTE_ACCENT];
+                    const float ow = drawn.getWidth()  * adj.scaleX * adj.scale;
+                    const float oh = drawn.getHeight() * adj.scaleY * adj.scale;
+                    g.drawImage(*ovl, juce::Rectangle<float>(
+                        drawn.getCentreX() - ow * 0.5f + adj.offsetX * ow,
+                        drawn.getCentreY() - oh * 0.5f + adj.offsetY * oh, ow, oh));
+                }
+                x += colW(r, c) + pad;
+            }
+
+            juce::String slug(r.name);
+            slug = slug.retainCharacters("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ")
+                       .trim().replaceCharacter(' ', '-').toLowerCase();
+            juce::File f = base.getParentDirectory()
+                               .getChildFile(base.getFileNameWithoutExtension() + "_" + slug + ".png");
+            f.deleteFile();
+            juce::FileOutputStream os(f);
+            juce::PNGImageFormat png;
+            png.writeImageToStream(sheet, os);
+            std::cout << "Wrote " << f.getFullPathName() << "\n";
+        }
+        return 0;
+    }
+
+    // The write bar's icons at button size, each in a square cell with the button's inset, so
+    // how the gems fill their buttons can be checked without the plugin.
+    if (dumpIcons.isNotEmpty())
+    {
+        // 48 is the size a button actually gets; --icon-cell blows that up to check the art.
+        const int cell = iconCell, pad = 2;
+        GemIconArt icons(assets);
+        icons.tint = juce::Colour(Theme::controlLaneArt);   // as the write bar sets it
+        using Draw = std::function<bool(juce::Graphics&, juce::Rectangle<float>)>;
+        // bg is the button's fill, so an icon can be checked against the colour it will really
+        // sit on: the LANE pill fills with the selection colour the moment the tool is on.
+        struct Item { int squares; Draw draw; juce::uint32 bg = Theme::darkBg; };
+        const std::vector<Item> items = {
+            { 1, [&](auto& g, auto r) { return icons.drawGuitarGem(g, r, Gem::HOPO_GHOST); } },
+            { 1, [&](auto& g, auto r) { return icons.drawGuitarGem(g, r, Gem::NOTE); } },
+            { 1, [&](auto& g, auto r) { return icons.drawGuitarGem(g, r, Gem::TAP_ACCENT); } },
+            { 1, [&](auto& g, auto r) { return icons.drawDrumGem(g, r, Gem::HOPO_GHOST); } },
+            { 1, [&](auto& g, auto r) { return icons.drawDrumGem(g, r, Gem::NOTE); } },
+            { 1, [&](auto& g, auto r) { return icons.drawDrumGem(g, r, Gem::TAP_ACCENT); } },
+            { 1, [&](auto& g, auto r) { return !icons.drawImage(g, r, assets.getCymYellowImage()).isEmpty(); } },
+            { 1, [&](auto& g, auto r) { return icons.drawFlam(g, r); } },
+            { 1, [&](auto& g, auto r) { return icons.drawLane(g, r, juce::Colour(Theme::controlLaneArt), 1); } },
+            { 1, [&](auto& g, auto r) { return icons.drawLane(g, r, juce::Colour(Theme::controlLaneArt), 2); } },
+            { 1, [&](auto& g, auto r) { return icons.drawLane(g, r, juce::Colour(Theme::controlLaneArt), 1); },
+                 Theme::controlSelected },
+            { 1, [&](auto& g, auto r) { return icons.drawLane(g, r, juce::Colour(Theme::controlLaneArt), 2); },
+                 Theme::controlSelected },
+            // Elite: one band, no count, because its lanes are per-pad in any combination.
+            { 1, [&](auto& g, auto r) { return icons.drawLane(g, r, juce::Colour(Theme::controlLaneArt), 1, false); } },
+            { 1, [&](auto& g, auto r) { return icons.drawLane(g, r, juce::Colour(Theme::controlLaneArt), 1, false); },
+                 Theme::controlSelected },
+            { 2, [&](auto& g, auto r) { return !icons.drawImage(g, r, assets.getBarOpenImage()).isEmpty(); } },
+            { 2, [&](auto& g, auto r) { return !icons.drawImage(g, r, assets.getBarKickImage()).isEmpty(); } },
+        };
+
+        int total = 0;
+        for (const auto& it : items) total += it.squares * cell + pad;
+        juce::Image sheet(juce::Image::ARGB, total + pad, cell + pad * 2, true);
+        juce::Graphics g(sheet);
+        g.fillAll(juce::Colour(Theme::panelNeutralBg));
+
+        int x = pad;
+        for (const auto& it : items)
+        {
+            auto button = juce::Rectangle<float>((float)x, (float)pad, (float)(it.squares * cell), (float)cell);
+            g.setColour(juce::Colour(it.bg));
+            g.fillRect(button);
+            it.draw(g, button.reduced(cell * 0.05f));
+            x += it.squares * cell + pad;
+        }
+
+        juce::File f(dumpIcons);
         f.deleteFile();
         juce::FileOutputStream os(f);
         juce::PNGImageFormat png;
@@ -417,10 +727,101 @@ int main(int argc, char** argv)
     TimeBasedFlipRegions   flipRegions;
     TimeBasedEventMarkers  eventMarkers;
 
+    // Phrases sit over content the fake scenes already have, near the strikeline where they
+    // read: the basic gems and dynamics on drums, the frets and HOPOs/taps on guitar.
+    if ((spView || phraseView) && !isElite)
+        scene.setPhraseDim(PHRASE_VIEW_GEM_DIM);
+
+    if (spView && !isElite)
+        sustainWindow.push_back({ 0.10, 0.40, 0u, SustainType::STAR_POWER, GemWrapper(Gem::NOTE, true) });
+
+    if (phraseView && !isElite)
+    {
+        // A solo over the near gems, then a fill past it: the two the Phrase view draws.
+        sustainWindow.push_back({ 0.02, 0.38, 0u, SustainType::SOLO, GemWrapper(Gem::NOTE) });
+
+        const double fillEnd = isDrums ? 0.70 : 0.78;
+        uint lastColumn = isDrums ? 4u : 5u;
+        for (uint c = 1; c <= lastColumn; ++c)
+            sustainWindow.push_back({ 0.42, fillEnd, c, SustainType::BRE, GemWrapper(Gem::NOTE) });
+
+        if (isDrums)
+        {
+            for (auto& gem : trackWindow[fillEnd]) if (gem.gem != Gem::NONE) gem.activation = true;
+            scene.setShowActivation(true);
+        }
+    }
+
     // windowSpan == 1 so note time == perspective depth; content is authored in
     // depth units directly, out past 1.0 into the extended board.
     const double windowStart = 0.0;
     const double windowEnd   = 1.0;
+
+    // Does CoreGraphics rasterisation actually scale across threads? Four highways is
+    // embarrassingly parallel on paper, but only if JUCE's CoreGraphics context does not
+    // serialise on something global. Each thread gets its OWN canvas and its own Graphics and
+    // replays the same mix a frame does: full-viewport blits, per-gem blits and a gradient
+    // path fill. Serial and parallel run the identical total work, so the ratio is the ceiling
+    // any per-highway threading could reach. TrackImageCache already bakes off the message
+    // thread, so a juce::Graphics on a worker is established practice here.
+    if (threadSpike > 0)
+    {
+        const int W = renderWidth, H = totalH;
+        auto* gemSrc = assets.getGuitarGlyphImage(GemWrapper(Gem::NOTE), 1, false);
+
+        auto oneFrame = [&](int)
+        {
+            juce::Image canvas(juce::Image::ARGB, W, H, true);
+            juce::Graphics g(canvas);
+            g.drawImage(track.getLayerImage(TrackRenderer::SIDEBARS),
+                        juce::Rectangle<float>(0, 0, (float)W, (float)H));
+            g.drawImage(track.getLayerImage(TrackRenderer::LANE_LINES),
+                        juce::Rectangle<float>(0, 0, (float)W, (float)H));
+            if (gemSrc != nullptr && gemSrc->isValid())
+                for (int i = 0; i < 150; i++)
+                {
+                    float s = 0.25f + 0.75f * ((float)(i % 20) / 20.0f);
+                    g.drawImage(*gemSrc, juce::Rectangle<float>((float)((i * 37) % (W - 80)),
+                                                                (float)((i * 53) % (H - 40)),
+                                                                90.0f * s, 45.0f * s));
+                }
+            for (int i = 0; i < 40; i++)
+            {
+                juce::ColourGradient grad(juce::Colours::white.withAlpha(0.6f), 0.0f, (float)(i * 13),
+                                          juce::Colours::black.withAlpha(0.0f), (float)W, (float)(i * 13), false);
+                g.setGradientFill(grad);
+                g.fillRect(0.0f, (float)(i * 13), (float)W, 9.0f);
+            }
+        };
+
+        auto timeRun = [&](bool parallel)
+        {
+            auto t0 = std::chrono::high_resolution_clock::now();
+            if (parallel)
+            {
+                std::vector<std::thread> ts;
+                for (int i = 0; i < threadSpike; i++) ts.emplace_back(oneFrame, i);
+                for (auto& t : ts) t.join();
+            }
+            else
+                for (int i = 0; i < threadSpike; i++) oneFrame(i);
+            auto t1 = std::chrono::high_resolution_clock::now();
+            return std::chrono::duration<double, std::milli>(t1 - t0).count();
+        };
+
+        timeRun(false); timeRun(true);   // warm
+
+        double ser = 0, par = 0;
+        const int reps = 10;
+        for (int r = 0; r < reps; r++) { ser += timeRun(false); par += timeRun(true); }
+        ser /= reps; par /= reps;
+
+        std::printf("thread spike: %d frames of %dx%d, %d reps\n", threadSpike, W, H, reps);
+        std::printf("  serial   %8.2f ms  (%.2f ms/frame)\n", ser, ser / threadSpike);
+        std::printf("  parallel %8.2f ms  (%.2f ms/frame)\n", par, par / threadSpike);
+        std::printf("  speedup  %8.2fx  of %dx ideal\n", ser / par, threadSpike);
+        return 0;
+    }
 
     if (benchIters > 0)
     {
@@ -482,6 +883,8 @@ int main(int argc, char** argv)
     juce::Image canvas(juce::Image::ARGB, renderWidth, totalH, true);
     {
         juce::Graphics g(canvas);
+        if (lowQuality)
+            g.setImageResamplingQuality(juce::Graphics::lowResamplingQuality);
         if (showBoard)
         {
             track.paint(g, renderWidth, totalH);

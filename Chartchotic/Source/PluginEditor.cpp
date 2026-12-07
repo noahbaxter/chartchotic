@@ -9,6 +9,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "Host/ReaperTrackDetector.h"
+#include "DebugTools/Perf.h"
 #include "Midi/Processing/NoteProcessor.h"
 #include "Visual/Geometry/PositionMath.h"
 
@@ -35,6 +36,23 @@ ChartchoticAudioProcessorEditor::ChartchoticAudioProcessorEditor(ChartchoticAudi
       interactionController(state),
       toolbar(state, interactionController)
 {
+    // The person's colours, before anything draws with them. Global rather than part of the
+    // project state, so they are already right the first time a window opens.
+    PartPalettes::global().load();
+
+    // And the board has to be baked against them. The track art is only rebuilt when its
+    // dimensions move, so a window reopening at the size it closed at would otherwise keep
+    // whatever the strikeline looked like before the palettes were read. Dirtying the cache
+    // here makes the first layout bake rather than reuse.
+    trackImageCache.invalidate();
+
+    // Snap counts steps from the same time signature anchors the gridlines do, so the two
+    // agree after an odd-length bar.
+    interactionController.setGridSectionSource([this](double qn) {
+        const juce::ScopedLock lock(audioProcessor.getTempoLock());
+        return gridSectionFor(audioProcessor.getTempoTimeSignatureMap(), qn);
+    });
+
     // Create scratch renderer for shared track image cache
     cacheRenderer = std::make_unique<TrackRenderer>(state);
 
@@ -49,11 +67,15 @@ ChartchoticAudioProcessorEditor::ChartchoticAudioProcessorEditor(ChartchoticAudi
         auto& hw = *slots[i].highway;
         // Claim focus before dispatching so the edit lands on the highway the
         // mouse is over. Drags do not re-claim, that would retarget the stroke.
-        hw.setOnPointerMove       ([this, i](const AuthoringPoint& p, const AuthoringContext& c) { focusSlot(i); interactionController.onPointerMove(p, c); });
+        // A move only claims the HOVER, which aims the controller at this highway's lanes so the
+        // ghost lands in the right place, without touching focus. That keeps the write bar on
+        // the instrument a click will write to, instead of rewriting itself as the cursor
+        // crosses a highway of the other family.
+        hw.setOnPointerMove       ([this, i](const AuthoringPoint& p, const AuthoringContext& c) { setHoveredSlot(i); interactionController.onPointerMove(p, c); });
         hw.setOnPointerDown       ([this, i](const AuthoringPoint& p, const AuthoringContext& c) { focusSlot(i); interactionController.onPointerDown(p, c); });
         hw.setOnPointerDrag       ([this](const AuthoringPoint& p, const AuthoringContext& c) { interactionController.onPointerDrag(p, c); });
         hw.setOnPointerUp         ([this](const AuthoringPoint& p, const AuthoringContext& c) { interactionController.onPointerUp(p, c); });
-        hw.setOnPointerExit       ([this]() { interactionController.onPointerExit(); });
+        hw.setOnPointerExit       ([this, i]() { if (hoveredSlot == i) { hoveredSlot = -1; hoverDwellStartMs = 0; } interactionController.onPointerExit(); });
         hw.setOnPointerCancel     ([this]() { interactionController.onPointerCancel(); });
         hw.setOnPointerDoubleClick([this, i](const AuthoringPoint& p, const AuthoringContext& c) { focusSlot(i); interactionController.onPointerDoubleClick(p, c); });
         hw.onMouseWheel = [this](const juce::MouseEvent& e, const juce::MouseWheelDetails& w) { handleHighwayScroll(e, w); };
@@ -105,7 +127,21 @@ ChartchoticAudioProcessorEditor::ChartchoticAudioProcessorEditor(ChartchoticAudi
         // One controller feeds every slot, so gate it or the cursor mirrors.
         hw.setOverlayStateGetter([this, i]() -> const OverlayState& {
             static const OverlayState blank;
-            return i == effectiveFocusSlot() ? interactionController.getOverlayState() : blank;
+            // The slot under the cursor, not the focused one: the ghost belongs on the highway
+            // being pointed at, which is how you can line a note up on a highway before the
+            // click that claims it.
+            return i == pointerContextSlot() ? interactionController.getOverlayState() : blank;
+        });
+
+        // The one thing that deliberately escapes that gate. A BRE lands on every part at once,
+        // so both its drag and its hover show on every highway, not just the focused one.
+        hw.setGlobalPhraseGetter([this]() -> HighwayComponent::GlobalPhrase {
+            const auto& ov = interactionController.getOverlayState();
+            auto ifBre = [](const OverlayState::PhrasePreview& p) {
+                return p.visible && (PhraseMath::Kind)p.kind == PhraseMath::Kind::Bre
+                     ? p : OverlayState::PhrasePreview{};
+            };
+            return { ifBre(ov.phrasePreview), ifBre(ov.phraseHover) };
         });
 
         // Format a project QN as "M.B" for the ghost cursor position label.
@@ -166,7 +202,8 @@ ChartchoticAudioProcessorEditor::ChartchoticAudioProcessorEditor(ChartchoticAudi
                      [this]() { loadState(); },
                      [this](float v) { return computeFarFadeEnd(v); },
                      [this](auto fn) { forEachHighway(fn); },
-                     [this](auto fn) { forAllHighways(fn); }
+                     [this](auto fn) { forAllHighways(fn); },
+                     [this]() { forAllHighways([this](auto& hw) { hw.applyView(view); }); }
                  });
     initToolbarCallbacks();
     toolbar.setLatencyOffsetRange(CALIBRATION_MIN_MS, CALIBRATION_MAX_MS);
@@ -210,13 +247,9 @@ ChartchoticAudioProcessorEditor::ChartchoticAudioProcessorEditor(ChartchoticAudi
         audioProcessor.requestTimelinePositionChange(PPQ(std::max(0.0, targetQN)));
     };
     // Qualified because the constructor's own `state` parameter shadows the member here.
-    utilityStrip.onLayerToggled = [this](const juce::String& key, bool on)
+    utilityStrip.onFollowChanged = [this](bool on)
     {
-        this->state.setProperty(key, on, nullptr);
-    };
-    utilityStrip.onEditModeChanged = [this](int mode)
-    {
-        this->state.setProperty("stripEditMode", mode, nullptr);
+        this->state.setProperty("stripFollow", on, nullptr);
     };
     utilityStrip.onSongRenamed = [this](double startQN, const juce::String& name)
     {
@@ -226,28 +259,6 @@ ChartchoticAudioProcessorEditor::ChartchoticAudioProcessorEditor(ChartchoticAudi
         if (!writer->setSongName(startQN, name.toStdString())) return;
 
         // The name lives on the EVENTS item, so the strip only sees it after a re-read.
-        if (auto* session = audioProcessor.getInstrumentSession())
-        {
-            const auto& tracks = session->getTracks();
-            for (int i = 0; i < (int)tracks.size(); ++i)
-                if (tracks[i].part == Part::EVENTS)
-                    session->invalidateTrack(i);
-        }
-    };
-    utilityStrip.onSectionsEdited =
-        [this](const std::vector<UtilityStripComponent::SectionEdit>& edits)
-    {
-        auto* writer = audioProcessor.getReaperMidiProvider().getWriter();
-        if (writer == nullptr || !writer->isAvailable()) return;
-
-        std::vector<MidiWriter::SectionInfo> out;
-        out.reserve(edits.size());
-        for (const auto& e : edits)
-            out.push_back({ e.qn, e.name.toStdString() });
-
-        if (!writer->setSections(out)) return;
-
-        // The EVENTS track has to be re-read for the strip to show what just landed.
         if (auto* session = audioProcessor.getInstrumentSession())
         {
             const auto& tracks = session->getTracks();
@@ -284,6 +295,9 @@ ChartchoticAudioProcessorEditor::ChartchoticAudioProcessorEditor(ChartchoticAudi
 
 ChartchoticAudioProcessorEditor::~ChartchoticAudioProcessorEditor()
 {
+    // Before anything else: it holds callbacks that capture this.
+    exportWindow.reset();
+
     // Shut down async bake thread before destroying members it references
     trackImageCache.shutdown();
 
@@ -305,8 +319,411 @@ void ChartchoticAudioProcessorEditor::focusSlot(int index)
     const auto& slot = slots[index];
     interactionController.setActivePart(slot.part);
     interactionController.setActiveSkill(slot.skillLevel);
+    interactionController.setFocusPart(slot.part);
     toolbar.refreshFromWriteController();
     repaint();
+}
+
+// Aiming the controller at this highway's lanes, so the move that follows reads against the
+// right columns. Deliberately not focusSlot: no toolbar refresh, so the bar stays on the part a
+// click would write to rather than flickering between instruments as the cursor travels.
+void ChartchoticAudioProcessorEditor::setHoveredSlot(int index)
+{
+    if (index < 0 || index >= activeSlotCount || index == hoveredSlot) return;
+
+    hoveredSlot = index;
+    // A new slot restarts the dwell: it is time spent on ONE highway that earns focus, so
+    // travelling across three of them arrives with nothing banked.
+    hoverDwellStartMs = juce::Time::getMillisecondCounter();
+
+    // Tracking the hover is for both modes, since the dwell takes focus in both. Aiming the
+    // controller at the hovered lanes is draw only, for the reason pointerContextSlot gives:
+    // edit mode's selection belongs to the focused highway and must not be retargeted by the
+    // cursor passing over another.
+    if (interactionController.subMode() != SubMode::Draw) return;
+
+    const auto& slot = slots[index];
+    interactionController.setActivePart(slot.part);
+    interactionController.setActiveSkill(slot.skillLevel);
+}
+
+// Hand focus to a highway the cursor has settled on. Called every frame rather than from the
+// move, because the thing being measured is the cursor NOT moving on to somewhere else.
+void ChartchoticAudioProcessorEditor::updateHoverFocusDwell()
+{
+    if (hoverDwellStartMs == 0 || hoveredSlot < 0 || hoveredSlot >= activeSlotCount) return;
+
+    // Already there. Drop the clock rather than hold it, so the next hover starts its own.
+    if (hoveredSlot == effectiveFocusSlot())
+    {
+        hoverDwellStartMs = 0;
+        return;
+    }
+
+    // Only an idle cursor earns focus this way. Interacting is its own answer: a press takes
+    // the highway immediately, so the dwell has nothing to settle. Holding still with a button
+    // down would otherwise let the clock run out and retarget the stroke from under it.
+    if (juce::ModifierKeys::currentModifiers.isAnyMouseButtonDown()) return;
+
+    if (juce::Time::getMillisecondCounter() - hoverDwellStartMs < hoverFocusDwellMs) return;
+
+    hoverDwellStartMs = 0;
+    focusSlot(hoveredSlot);
+}
+
+// Read the project's tracks straight from REAPER rather than from discovery, which only
+// reports tracks it already recognised. The whole point of the menu is the ones it did not.
+void ChartchoticAudioProcessorEditor::refreshPartsMenuTracks()
+{
+    if (audioProcessor.reaperGetFunc == nullptr) return;
+    auto getFunc = [this](const char* name) { return audioProcessor.reaperGetFunc(name); };
+
+    std::vector<PartsMenuComponent::TrackRow> rows;
+    const int count = ReaperTrackDetector::getTrackCount(getFunc);
+    const int hostTrack = ReaperTrackDetector::detectPluginTrack(getFunc);
+    for (int i = 0; i < count; ++i)
+    {
+        auto name = juce::String(ReaperTrackDetector::getTrackName(getFunc, i));
+        // Passed through rather than dropped: the menu hides utility tracks by default and
+        // shows them under All tracks, which it cannot do if they never arrive.
+        const auto content = ReaperTrackDetector::getTrackContent(getFunc, i);
+        rows.push_back({ i, name, content.midi, content.audio,
+                         PartMapping::isUtilityTrackName(name), i == hostTrack });
+    }
+
+    // Only relayout when the list actually moved: the poll runs this while the menu is open,
+    // and resizing the panel every time would fight the scroll position for no reason.
+    if (partsMenu.setTracks(std::move(rows)) && partsMenu.isVisible())
+        layoutPartsMenu();
+}
+
+void ChartchoticAudioProcessorEditor::pollPartsMenuTracks()
+{
+    if (!partsMenu.isVisible()) return;
+
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    if (now - lastPartsMenuPollMs < partsMenuPollIntervalMs) return;
+
+    lastPartsMenuPollMs = now;
+    refreshPartsMenuTracks();
+}
+
+// The readout is the menu's one control: clicking it again puts the menu away, the way any
+// toggle does, so the panel never needs a button of its own to close.
+void ChartchoticAudioProcessorEditor::togglePartsMenu()
+{
+    if (partsMenu.isVisible()) { partsMenu.setVisible(false); return; }
+    openPartsMenu();
+}
+
+// Make the track REAPER does not have yet and point the part straight at it, so the plus is
+// one action rather than "now go and find it in the list".
+void ChartchoticAudioProcessorEditor::createTrackForPart(Part part)
+{
+    if (audioProcessor.reaperGetFunc == nullptr) return;
+    auto getFunc = [this](const char* name) { return audioProcessor.reaperGetFunc(name); };
+
+    const auto name = trackNameFor(part);
+    if (name.isEmpty()) return;
+
+    const int index = ReaperTrackDetector::createTrackNamed(getFunc, name.toStdString());
+    if (index < 0) return;
+
+    audioProcessor.getPartMap().pin(part, index);
+    commitPartPins();
+    refreshPartsMenuTracks();
+    layoutPartsMenu();          // one more row to make room for
+}
+
+// Deleting a REAPER track takes its MIDI with it, so it asks first and does nothing on its
+// own. Just the question: the X was aimed at a named row a moment ago, and a paragraph
+// explaining REAPER's undo is not what anyone reads here.
+void ChartchoticAudioProcessorEditor::confirmDeleteTrack(int trackIndex, const juce::String& name)
+{
+    confirmPrompt.ask("Delete \"" + name + "\"?", {},
+                      "Delete", true,
+                      [this, trackIndex](bool confirmed)
+                      {
+                          if (confirmed) deleteTrack(trackIndex);
+                      },
+                      this);
+}
+
+void ChartchoticAudioProcessorEditor::showExportDialog()
+{
+    // Already open: bring it forward rather than opening a second one.
+    if (exportWindow != nullptr)
+    {
+        exportWindow->toFront(true);
+        return;
+    }
+
+    auto& provider = audioProcessor.getReaperMidiProvider();
+    ChartExporter exporter(provider);
+    exporter.logContext();
+
+    auto range = exporter.timeSelection();
+    auto regions = exporter.regions();
+
+    // Drums are read off whichever range is to hand, since the answer is a
+    // property of how the project is charted rather than of one song.
+    auto probe = regions.empty() ? range : regions.front().range();
+
+    ExportDialogComponent::Context context;
+    context.selection = range;
+    context.regions = regions;
+    context.inferred = exporter.inferChartName(probe);
+    context.trackNames = exporter.chartTrackNames();
+    context.audioFormats = exporter.compressedSinks();
+    context.destinationRoot = exporter.exportRoot();
+    context.artworkSearchPaths = exporter.artworkSearchPaths(probe);
+    context.drums = exporter.drumProfile(probe);
+    context.remembered = state.getChildWithName("exportDialog");
+    context.charter = ChartSettings::charter();
+    context.icon = ChartSettings::icon();
+
+    // Opened even with nothing to export, because a button that does nothing
+    // at all reads as broken. The window says what is missing instead.
+    auto close = [this]()
+    {
+        if (exportWindow == nullptr) return;
+
+        // Kept in the project state rather than the settings file: a title and
+        // a difficulty belong to this song, not to every song this machine
+        // will ever export.
+        auto remembered = exportWindow->content().toValueTree();
+        state.removeChild(state.getChildWithName("exportDialog"), nullptr);
+        state.appendChild(remembered, nullptr);
+
+        // Deferred: the click that closed it is still being delivered to one
+        // of the window's own children.
+        juce::MessageManager::callAsync([this]() { exportWindow.reset(); });
+    };
+
+    exportWindow = std::make_unique<ExportWindow>(std::move(context), close);
+    exportWindow->content().onDismiss = close;
+
+    // Saved as it is typed, not only on the way out. Closing is one of the
+    // ways a session ends, and the others were losing everything in here.
+    exportWindow->content().onStateChanged = [this](const juce::ValueTree& remembered)
+    {
+        state.removeChild(state.getChildWithName("exportDialog"), nullptr);
+        state.appendChild(remembered.createCopy(), nullptr);
+    };
+
+    // The project keeps being edited while this is open, so the window reads
+    // it rather than holding the snapshot it opened with.
+    exportWindow->content().pollProject = [this]()
+    {
+        ChartExporter live(audioProcessor.getReaperMidiProvider());
+        ExportDialogComponent::Snapshot snapshot;
+        snapshot.selection = live.timeSelection();
+        snapshot.regions = live.regions();
+        snapshot.trackNames = live.chartTrackNames();
+        return snapshot;
+    };
+
+    exportWindow->content().createRegion = [this](const ChartExporter::TimeRange& range,
+                                                  const juce::String& name)
+    {
+        ChartExporter live(audioProcessor.getReaperMidiProvider());
+        return live.createRegion(range, name);
+    };
+
+    exportWindow->content().setTimeSelection = [this](const ChartExporter::TimeRange& range)
+    {
+        ChartExporter live(audioProcessor.getReaperMidiProvider());
+        live.setTimeSelection(range);
+    };
+
+    exportWindow->content().analyseDrums = [this](const ChartExporter::TimeRange& probeRange)
+    {
+        ChartExporter live(audioProcessor.getReaperMidiProvider());
+        return live.drumProfile(probeRange);
+    };
+
+    exportWindow->content().analyseParts = [this](const ChartExporter::TimeRange& probeRange)
+    {
+        ChartExporter live(audioProcessor.getReaperMidiProvider());
+        return live.chartTrackNamesIn(probeRange);
+    };
+    exportWindow->content().onExport = [this, close](const std::vector<ChartExporter::SongExport>& batch)
+    {
+        // Persisted on export rather than per keystroke, so a half-typed name
+        // never becomes the default for every future project.
+        if (!batch.empty())
+        {
+            ChartSettings::setCharter(batch.front().options.charter);
+            ChartSettings::setIcon(batch.front().options.icon);
+        }
+
+        // A fresh exporter: the window may have been sitting open long enough
+        // for the project to have moved on.
+        ChartExporter runner(audioProcessor.getReaperMidiProvider());
+        auto outcome = runner.runBatch(batch);
+        ChartExporter::log(juce::String("[export] ")
+                           + (outcome.ok ? "DONE " : "FAILED ") + outcome.message);
+
+        // Before close() saves them: settings key to the new regions, not to
+        // the time selection they were exported from.
+        if (exportWindow != nullptr)
+            exportWindow->content().adoptRegions(outcome.createdRegions);
+        for (const auto& failure : outcome.failures)
+            ChartExporter::log("[export] " + failure);
+
+        // The folder rather than each chart: eleven Finder windows is not a
+        // result anybody wants.
+        if (outcome.ok && !outcome.outputs.isEmpty())
+            outcome.outputs.getFirst().getParentDirectory().revealToUser();
+
+        close();
+    };
+}
+
+void ChartchoticAudioProcessorEditor::deleteTrack(int trackIndex)
+{
+    if (audioProcessor.reaperGetFunc == nullptr) return;
+    auto getFunc = [this](const char* name) { return audioProcessor.reaperGetFunc(name); };
+
+    if (!ReaperTrackDetector::deleteTrack(getFunc, trackIndex)) return;
+
+    // Everything after it just renumbered, and pins are held by index, so they have to move
+    // with it or they end up pointing at a neighbour.
+    audioProcessor.getPartMap().trackDeleted(trackIndex);
+
+    commitPartPins();
+    refreshPartsMenuTracks();
+    layoutPartsMenu();
+}
+
+void ChartchoticAudioProcessorEditor::openPartsMenu()
+{
+    refreshPartsMenuTracks();
+    layoutPartsMenu();
+    partsMenu.setVisible(true);
+    partsMenu.toFront(true);
+    partsMenu.grabKeyboardFocus();   // so Escape closes it
+}
+
+// Out of the corner it was opened from, at the size the table actually needs, and never
+// past the window: a big project fills the plugin, a small one stays a panel.
+void ChartchoticAudioProcessorEditor::layoutPartsMenu()
+{
+    // Between the toolbar and the footer. The menu sits over the scene and everything in it,
+    // the write mode button included, but the toolbar stays reachable: a panel that covers
+    // its own header has nothing left to anchor it, which is what a tall project did.
+    const int top = toolbar.getBottom() + partsMenuMargin;
+    const int bottom = getHeight() - footer.getHeight() - partsMenuMargin;
+    // Starts clear of the strip rather than over it: the strip is how you know where you are
+    // in the song, and the menu is a thing you open while reading it.
+    const int left = (utilityStripVisible ? utilityStrip.getRight() : 0) + partsMenuMargin;
+    const auto available = juce::Rectangle<int>(left, top,
+                                                juce::jmax(0, getWidth() - left - partsMenuMargin),
+                                                juce::jmax(0, bottom - top));
+
+    // The toolbar's own scale, so a part icon in the table is the same size as the one in the
+    // header. Taken before asking what the panel needs, since it sets the row height.
+    partsMenu.setChromeScale((float)toolbar.getStripHeight()
+                             / (float)ToolbarComponent::referenceHeight);
+
+    // Full width always, so the columns have every pixel going and only scroll when even that
+    // is not enough. Height is what the rows need, capped, with the rest scrolling.
+    const int h = juce::jmin(partsMenu.preferredSize().y, available.getHeight());
+
+    partsMenu.setBounds(available.getX(), available.getBottom() - h, available.getWidth(), h);
+
+    // Last word on z-order. The write mode chip and the strip both raise themselves during
+    // layout, so the menu has to re-claim the front after them or it opens underneath.
+    if (partsMenu.isVisible()) partsMenu.toFront(false);
+}
+
+// Save the change and put it to work in one step. Discovery reads the same map, so a pin has
+// to re-run it or the highways keep showing whatever the last scan decided.
+void ChartchoticAudioProcessorEditor::commitPartPins()
+{
+    auto pins = state.getOrCreateChildWithName("partPins", nullptr);
+    audioProcessor.getPartMap().writeTo(pins);
+    audioProcessor.rediscoverParts();
+
+    // Same path the 50ms poll takes when a track changes under us, so a pin lands the way
+    // any other discovery change does rather than through a route of its own.
+    if (auto* instrSession = audioProcessor.getInstrumentSession())
+        session.rebuildFromSession(*instrSession);
+
+    partsMenu.refresh();
+    repaint();
+}
+
+void ChartchoticAudioProcessorEditor::updatePlaybackSpeed()
+{
+    // Read back every frame rather than only after our own changes, so moving REAPER's own
+    // playrate slider, or its keep-pitch option, shows here too.
+    auto& provider = audioProcessor.getReaperMidiProvider();
+    const bool available = provider.isReaperApiAvailable() && playRate.available();
+    if (!available)
+    {
+        toolbar.setPlaybackSpeed(1.0, false, false, false);
+        return;
+    }
+    toolbar.setPlaybackSpeed(playRate.get(), playRate.preservesPitch(), playRate.hasPitchToggle(), true);
+}
+
+void ChartchoticAudioProcessorEditor::updateMonitor()
+{
+    auto& monitor = audioProcessor.getMonitor();
+    const bool clickOn = (bool)state.getProperty("monitorClick", false);
+    const bool notesOn = (bool)state.getProperty("monitorNotes", false);
+    monitor.setClickEnabled(clickOn);
+    monitor.setNotesEnabled(notesOn);
+    if (!clickOn && !notesOn) return;
+
+    auto* session = audioProcessor.getInstrumentSession();
+    if (session == nullptr || activeSlotCount <= 0) return;
+
+    const auto& slot = slots[effectiveFocusSlot()];
+    const bool kick2x = !state.hasProperty("kick2x") || (bool)state["kick2x"];
+    const bool proDrums = (DrumType)(int)state.getProperty("drumType") == DrumType::PRO;
+    const bool dynamics = (bool)state.getProperty("dynamics");
+
+    // A change in what plays rebuilds at once; edits to the chart are caught by the timer.
+    const juce::String key = juce::String((int)slot.part) + "/" + juce::String((int)slot.skillLevel)
+                           + "/" + juce::String((int)kick2x) + "/" + juce::String((int)proDrums)
+                           + "/" + juce::String((int)dynamics);
+    const juce::int64 now = juce::Time::getHighResolutionTicks();
+    const double elapsed = (now - lastMonitorBuildTicks)
+                         / (double)juce::Time::getHighResolutionTicksPerSecond();
+    if (key == lastMonitorKey && elapsed < 0.5) return;
+    lastMonitorKey = key;
+    lastMonitorBuildTicks = now;
+
+    auto built = std::make_shared<MonitorTriggers>();
+
+    const auto& tracks = session->getTracks();
+    for (int i = 0; i < (int)tracks.size(); ++i)
+    {
+        if (tracks[i].part != slot.part) continue;
+        const auto& notes = session->getNotes(i);
+        if (slot.part == Part::ELITE_DRUMS)
+            built->notes = MonitorTriggerBuilder::eliteDrums(notes, slot.skillLevel, kick2x, dynamics);
+        else if (isDrumLike(slot.part))
+            built->notes = MonitorTriggerBuilder::drums(notes, slot.skillLevel, kick2x, proDrums, dynamics);
+        else if (isGuitarLike(slot.part))
+            built->notes = MonitorTriggerBuilder::guitar(notes, slot.skillLevel);
+        break;
+    }
+
+    // The click runs to the end of the last chart, so it covers the whole project.
+    const auto& spans = session->getClipSpans();
+    const double endQN = spans.empty() ? 0.0 : spans.back().endQN;
+    // Copied out first, so the audio thread never waits on a whole project's worth of clicks.
+    TempoTimeSignatureMap tempoMap;
+    {
+        const juce::ScopedLock lock(audioProcessor.getTempoLock());
+        tempoMap = audioProcessor.getTempoTimeSignatureMap();
+    }
+    built->click = MonitorTriggerBuilder::metronome(tempoMap, 0.0, endQN);
+
+    monitor.publish(std::move(built));
 }
 
 void ChartchoticAudioProcessorEditor::onFrame()
@@ -318,6 +735,11 @@ void ChartchoticAudioProcessorEditor::onFrame()
         double elapsed = (now - lastFrameTicks) / ticksPerSec;
         if (elapsed < targetFrameInterval)
             return;
+
+        // The frame boundary. Everything from here to the next one belongs to this frame,
+        // including the paints JUCE runs after this tick returns.
+        Perf::beginFrame();
+
         // Advance by target interval to stay on a stable grid.
         // If we overshot by more than a full interval (e.g. app was suspended), snap to now.
         juce::int64 intervalTicks = static_cast<juce::int64>(targetFrameInterval * ticksPerSec);
@@ -326,7 +748,13 @@ void ChartchoticAudioProcessorEditor::onFrame()
             lastFrameTicks = now;
     }
 
+    // Closed by hand at buildFrameContext. Everything before that point is the per-frame sync
+    // and pollForChanges, which is the REAPER API traffic no offline harness can see.
+    Perf::Scope tickScope { "tick/sync" };
+
     printCallback();
+
+    updateHoverFocusDwell();
 
     // Frame delta tracking (used by FPS overlay and debug profiler)
     double frameDelta_us_local = 0.0;
@@ -368,17 +796,22 @@ void ChartchoticAudioProcessorEditor::onFrame()
             slots[i].highway->setPatchBuffer(
                 i == fs ? &interactionController.getPatchBuffer() : nullptr);
 
-        const auto& focus = slots[fs];
+        // Points resolve against the highway under the cursor so its ghost is right, while the
+        // write bar keeps describing the focused slot. Re-asserted every frame because the
+        // ghost is recomputed on the frame tick too, not only when the mouse moves.
+        const auto& context = slots[pointerContextSlot()];
+        interactionController.setFocusPart(slots[fs].part);
         interactionController.onFrame(
             audioProcessor.getReaperMidiProvider().getWriter(),
             audioProcessor.getInstrumentSession(),
             &lastPlayingState,
-            focus.part,
-            focus.skillLevel,
+            context.part,
+            context.skillLevel,
             lastKnownPosition.toDouble());
     }
 
     updateTrackInfoDisplay();
+    pollPartsMenuTracks();
 
     // Create InstrumentSession on first REAPER detection (if multi-highway enabled)
     bool trackDiscovery = !state.hasProperty("trackDiscovery") || (bool)state["trackDiscovery"];
@@ -429,10 +862,15 @@ void ChartchoticAudioProcessorEditor::onFrame()
         }
     }
 
+    updateMonitor();
+    updatePlaybackSpeed();
+
     // Build frame data and push to each active highway slot
 #ifdef DEBUG
     auto dataBuildStart = std::chrono::high_resolution_clock::now();
 #endif
+    tickScope.close();
+    PERF_SCOPE("tick/ctx");
     auto ctx = buildFrameContext();
     HighwayFrameData primaryFrameData;
 
@@ -463,7 +901,12 @@ void ChartchoticAudioProcessorEditor::onFrame()
                 sources.push_back(src);
             }
         }
+
         utilityStrip.setNoteSources(std::move(sources));
+
+        // The view is a write-mode overlay, so with write mode off the strip reads as Notes.
+        utilityStrip.setEditorView(interactionController.writeModeActive()
+                                   ? interactionController.view() : EditorView::Notes);
 
         utilityStrip.setPlaying(audioProcessor.isPlaying);
         utilityStrip.setPlayhead(lastKnownPosition);
@@ -492,6 +935,7 @@ void ChartchoticAudioProcessorEditor::onFrame()
     }
     else
     {
+        PERF_SCOPE("tick/buildFrameData");
         for (int i = 0; i < activeSlotCount; i++)
         {
             auto& slot = slots[i];
@@ -502,9 +946,13 @@ void ChartchoticAudioProcessorEditor::onFrame()
                 FrameDataBuilder::buildStandard(frameData, ctx, *slot.interpreter);
             frameData.builtForPart = slot.interpreter->instrumentPart;
 
+#ifdef DEBUG
+            // Only the frame profiler reads this back after the loop, so in release the copy
+            // was pure waste and the windows can go straight into the slot.
             if (i == 0)
                 primaryFrameData = frameData;
-            slot.highway->setFrameData(frameData);
+#endif
+            slot.highway->setFrameData(std::move(frameData));
             slot.highway->repaint();
         }
     }
@@ -521,7 +969,38 @@ void ChartchoticAudioProcessorEditor::onFrame()
     }
 #endif
 
-    repaint();
+    // The editor's own painting is a full-window backdrop plus the banner, and none of it moves
+    // between section boundaries, so repainting the lot every vblank dragged the background,
+    // toolbar, footer and strip through the rasteriser for nothing. Repaint only what changes.
+    // Debug overlays are the exception: they redraw their own numbers every frame.
+    constexpr bool debugOverlaysNeedFullRepaint =
+       #ifdef DEBUG
+        true;
+       #else
+        false;
+       #endif
+
+    if (debugOverlaysNeedFullRepaint)
+    {
+        repaint();
+        return;
+    }
+
+    // Slack covers the rounded pill drawFpsOverlay paints outside the text rect.
+    if (showFps)
+        repaint(fpsOverlayBounds().expanded(8));
+
+    if (sectionBannerShown())
+    {
+        auto song = utilityStrip.currentSongName();
+        auto section = utilityStrip.currentSectionName();
+        if (song != lastBannerSong || section != lastBannerSection)
+        {
+            lastBannerSong = song;
+            lastBannerSection = section;
+            repaint(sectionBannerBounds());
+        }
+    }
 }
 
 void ChartchoticAudioProcessorEditor::initToolbarCallbacks()
@@ -666,22 +1145,17 @@ void ChartchoticAudioProcessorEditor::initToolbarCallbacks()
         propagateToSlots("hopoThresh", thresholdIndex);
     };
 
-    toolbar.onGemsChanged = [this](bool on) { state.setProperty("showGems", on, nullptr); forEachHighway([on](auto& hw) { hw.setShowGems(on); }); };
-    toolbar.onBarsChanged = [this](bool on) { state.setProperty("showBars", on, nullptr); forEachHighway([on](auto& hw) { hw.setShowBars(on); }); };
-    toolbar.onSustainsChanged = [this](bool on) { state.setProperty("showSustains", on, nullptr); forEachHighway([on](auto& hw) { hw.setShowSustains(on); }); };
-    toolbar.onLanesChanged = [this](bool on) { state.setProperty("showLanes", on, nullptr); forEachHighway([on](auto& hw) { hw.setShowLanes(on); }); };
-    toolbar.onGridlinesChanged = [this](bool on) { state.setProperty("showGridlines", on, nullptr); forEachHighway([on](auto& hw) { hw.setShowGridlines(on); }); };
+    toolbar.onLaneToolActive = [this](bool on) { forEachHighway([on](auto& hw) { hw.setLaneToolActive(on); }); };
+    toolbar.onViewChanged = [this](const ViewOptions& v) { view = v; applyView(); };
+    toolbar.onUtilityStripToggled = [this](bool on) { setUtilityStripVisible(on); };
 
-    toolbar.onHitIndicatorsChanged = [this](bool on) { state.setProperty("hitIndicators", on, nullptr); propagateToSlots("hitIndicators", on); };
-    toolbar.onStarPowerChanged = [this](bool on) { state.setProperty("starPower", on, nullptr); propagateToSlots("starPower", on); };
     toolbar.onKick2xChanged = [this](bool on) { state.setProperty("kick2x", on, nullptr); propagateToSlots("kick2x", on); };
+    toolbar.onExportChart = [this]() { showExportDialog(); };
     toolbar.onDiscoFlipChanged = [this](bool on) { state.setProperty("discoFlip", on, nullptr); propagateToSlots("discoFlip", on); };
     toolbar.onDynamicsChanged = [this](bool on) { state.setProperty("dynamics", on, nullptr); propagateToSlots("dynamics", on); };
 
-    toolbar.onTrackChanged = [this](bool on) { state.setProperty("showTrack", on, nullptr); propagateToSlots("showTrack", on); forEachHighway([on](auto& hw) { hw.setShowTrack(on); }); };
-    toolbar.onLaneSeparatorsChanged = [this](bool on) { state.setProperty("showLaneSeparators", on, nullptr); propagateToSlots("showLaneSeparators", on); forEachHighway([on](auto& hw) { hw.setShowLaneSeparators(on); }); };
-    toolbar.onStrikelineChanged = [this](bool on) { state.setProperty("showStrikeline", on, nullptr); propagateToSlots("showStrikeline", on); forEachHighway([on](auto& hw) { hw.setShowStrikeline(on); }); };
-    toolbar.onHighwayChanged = [this](bool on) { state.setProperty("showHighway", on, nullptr); propagateToSlots("showHighway", on); forEachHighway([on](auto& hw) { hw.setShowHighway(on); }); };
+    toolbar.onPlaybackSpeedChanged = [this](double rate) { playRate.set(rate); };
+    toolbar.onKeepPitchToggled     = [this]() { playRate.togglePreservePitch(); };
 
     toolbar.onNoteSpeedChanged = [this](int speed) {
         state.setProperty("noteSpeed", speed, nullptr);
@@ -701,7 +1175,7 @@ void ChartchoticAudioProcessorEditor::initToolbarCallbacks()
     };
 
     toolbar.onShowFpsChanged = [this](bool on) { showFps = on; };
-    toolbar.onShowBackgroundChanged = [this](bool on) { assets.setBackgroundVisible(on); };
+    toolbar.onShowBackgroundChanged = [this](bool on) { applyBackgroundVisibility(on); };
 
     toolbar.onTrackDiscoveryChanged = [this](bool on) {
         lastDisplayedTrackNumber = -1; // force status bar refresh
@@ -811,10 +1285,37 @@ void ChartchoticAudioProcessorEditor::initToolbarCallbacks()
     // changes (W/Q toggles, [/]/S/T grid changes). When the sub-toolbar's
     // visibility flips, the toolbar reports a new height — trigger our own
     // resized() so the highway reclaims/yields the row's space.
+    // A refused phrase says why in the footer, where the rest of the write-mode help goes.
+    interactionController.setPhraseRefusedHandler([this](const juce::String& reason) {
+        footer.setHelpText({ dim(reason) });
+    });
+
+    interactionController.setChartWrittenHandler([this]() {
+        audioProcessor.invalidateReaperCache();
+    });
+
+    interactionController.setNameRequestHandler(
+        [this](const juce::String& title, const juce::String& initial,
+               std::function<void(const juce::String&)> done) {
+            textPrompt.ask(title, initial, "OK", std::move(done), this);
+        });
+
     interactionController.onStateChanged = [this]() {
         writeModeIcon.setState(interactionController.writeModeActive(), interactionController.subMode());
         bool wm = interactionController.writeModeActive();
-        forAllHighways([wm](auto& hw) { hw.setWriteMode(wm); });
+        auto view = interactionController.view();
+        bool bar = interactionController.barMode();
+        // Pushed here with the rest of the write state, not only from the toolbar's own button:
+        // the keyboard and the mode switch turn the tool off too, and a highway left holding a
+        // stale flag keeps dimming the whole board for a tool that is no longer on.
+        bool lane = interactionController.laneTool();
+
+        forAllHighways([wm, view, bar, lane](auto& hw) {
+            hw.setWriteMode(wm);
+            hw.setEditorView(view);
+            hw.setBarMode(bar);
+            hw.setLaneToolActive(lane);
+        });
 
         if (toolbar.refreshFromWriteController())
             resized();
@@ -823,6 +1324,7 @@ void ChartchoticAudioProcessorEditor::initToolbarCallbacks()
         forEachHighway([](auto& hw) { hw.repaint(); });
     };
 
+    toolbar.getWriteSubToolbar().setAssetManager(&assetManager);
     toolbar.getWriteSubToolbar().onHoverHelp = [this](const HelpText& h) {
         footer.setHelpText(h);
     };
@@ -844,6 +1346,53 @@ void ChartchoticAudioProcessorEditor::initBottomBar()
 #endif
     updateFooterHelpText();
     addAndMakeVisible(footer);
+
+    // The parts menu is only reachable in REAPER: outside it there is no project to map
+    // tracks from, so the readout stays the inert status text it has always been.
+    if (audioProcessor.isReaperHost)
+    {
+        auto& partMap = audioProcessor.getPartMap();
+        partMap.readFrom(state.getOrCreateChildWithName("partPins", nullptr));
+        audioProcessor.rediscoverParts();   // pins loaded from state have to take effect too
+
+        footer.getStatusBar().onTrackLabelClicked = [this]() { togglePartsMenu(); };
+
+        partsMenu.setMap(&partMap);
+        partsMenu.onPin   = [this](Part p, int track)
+                            { audioProcessor.getPartMap().pin(p, track); commitPartPins(); };
+        partsMenu.onClearPart = [this](Part p)
+                            { audioProcessor.getPartMap().clearPart(p);  commitPartPins(); };
+        partsMenu.onCreateTrackForPart = [this](Part p) { createTrackForPart(p); };
+        partsMenu.onDeleteTrack = [this](int index, juce::String name)
+                                  { confirmDeleteTrack(index, name); };
+        partsMenu.onPinWaveform   = [this](int track)
+                            { audioProcessor.getPartMap().pinWaveform(track); commitPartPins(); };
+        partsMenu.onUnpinWaveform = [this]()
+                            { audioProcessor.getPartMap().unpinWaveform();    commitPartPins(); };
+        partsMenu.onDismiss  = [this]() { partsMenu.setVisible(false); };
+        partsMenu.onEditColours = [this](Part part)
+        {
+            // The menu covers the highway, and the highway is what you are picking colours
+            // against, so opening the picker puts the menu away.
+            partsMenu.setVisible(false);
+            palettePicker.open(part, this);
+        };
+        // Every drag of the wheel repaints the board, so the colours are chosen against the
+        // chart rather than against a swatch.
+        palettePicker.onChanged = [this]()
+        {
+            // The strikeline pads are baked into the shared track image, so a repaint alone
+            // would redraw the gems in their new colours over pads still in the old ones.
+            trackImageCache.invalidate();
+            requestAsyncRebake();
+            forAllHighways([](auto& hw) { hw.repaintTrackArt(); });
+
+            partsMenu.repaint();
+            repaint();
+        };
+        // confirmPrompt is not a child: it puts itself on the desktop as its own window.
+        addChildComponent(partsMenu);
+    }
 
     updateBanner.onPromptDismissed = [this]() { audioProcessor.updatePromptDismissed = true; };
     updateChecker.onUpdateCheckComplete = [this](const UpdateChecker::UpdateInfo& info)
@@ -907,6 +1456,7 @@ void ChartchoticAudioProcessorEditor::updateTrackInfoDisplay()
 //==============================================================================
 void ChartchoticAudioProcessorEditor::paint(juce::Graphics& g)
 {
+    PERF_SCOPE("paint/editor");
     g.fillAll(juce::Colours::black);
 
     if (assets.isBackgroundVisible())
@@ -924,13 +1474,13 @@ void ChartchoticAudioProcessorEditor::paint(juce::Graphics& g)
 // does not push it off-centre.
 void ChartchoticAudioProcessorEditor::drawSectionBanner(juce::Graphics& g)
 {
-    if (!sectionBannerVisible || !utilityStripVisible || activeSlotCount == 0) return;
+    if (!sectionBannerShown() || activeSlotCount == 0) return;
 
     auto song = utilityStrip.currentSongName();
     auto section = utilityStrip.currentSectionName();
     if (song.isEmpty() && section.isEmpty()) return;
 
-    float size = std::max(sectionBannerMinPt, getHeight() * sectionBannerHeightRatio);
+    float size = sectionBannerSize();
     int left = utilityStripWidth;
     int y = toolbar.getHeight() + juce::roundToInt(size * sectionBannerTopGap);
 
@@ -963,6 +1513,10 @@ int ChartchoticAudioProcessorEditor::drawBannerLine(juce::Graphics& g, const juc
 
 void ChartchoticAudioProcessorEditor::paintOverChildren(juce::Graphics& g)
 {
+    // Painted after every child, so toFront does not lift a panel above it. The parts menu is
+    // the one thing meant to sit over the scene, so the scene's own labels stand down for it.
+    if (partsMenu.isVisible()) return;
+
     drawSectionBanner(g);
 
     // "Nothing selected" or "no parts detected" placeholder
@@ -1107,42 +1661,60 @@ void ChartchoticAudioProcessorEditor::resized()
         int contentH = getHeight() - tbHeight - footerH;
         int numSlots = activeSlotCount;
 
+        // Determine grid layout based on aspect ratio and slot count
+        //   Bemani: always a single horizontal row
+        //   wide:       single row
+        //   tall:       single column
+        //   square-ish: grid (2x2 for 3-4 slots, row for 2)
+        //
+        // A 2x2 gives each slot the container's own aspect, while a single row divides the
+        // width by the slot count: four across only stops being a set of slivers once the
+        // window is genuinely wide, so the grid holds well past the old 1.5 handover.
+        constexpr float GRID_ROW_ASPECT  = 2.4f;  // above this, 3-4 slots go to one row
+        constexpr float GRID_COL_ASPECT  = 0.7f;  // below this, they stack in one column
+        constexpr float PAIR_ROW_ASPECT  = 1.0f;  // two slots: side by side above, stacked below
+        float aspect = (float)contentW / (float)std::max(1, contentH);
+        int cols = 1, rows = 1;
+
+        if (numSlots == 1)
+        {
+            // One highway, one column.
+        }
+        else if (PositionMath::bemaniMode)
+        {
+            cols = numSlots;
+            rows = 1;
+        }
+        else if (numSlots <= 2)
+        {
+            if (aspect > PAIR_ROW_ASPECT) { cols = numSlots; rows = 1; }
+            else                          { cols = 1; rows = numSlots; }
+        }
+        else
+        {
+            // 3-4 slots
+            if (aspect > GRID_ROW_ASPECT)      { cols = numSlots; rows = 1; }
+            else if (aspect < GRID_COL_ASPECT) { cols = 1; rows = numSlots; }
+            else                               { cols = 2; rows = (numSlots + 1) / 2; }
+        }
+
+        // The banner is centred over the highways. With an even number of columns it lands in
+        // the gap between the middle two; with an odd number a highway sits right under it, so
+        // the grid starts below it instead.
+        int bannerReserve = sectionBannerShown() && cols % 2 == 1 ? sectionBannerReserve() : 0;
+        int gridTop = tbHeight + bannerReserve;
+        contentH -= bannerReserve;
+
         if (numSlots == 1)
         {
             auto& hw = *slots[0].highway;
             hw.renderWidth = sceneWidth;
             hw.renderHeight = sceneHeight;
             hw.updateOverflow();
-            hw.setBounds(stripW, tbHeight, contentW, contentH);
+            hw.setBounds(stripW, gridTop, contentW, contentH);
         }
         else
         {
-            // Determine grid layout based on aspect ratio and slot count
-            //   Bemani: always a single horizontal row
-            //   wide  (aspect > 1.5): single row
-            //   tall  (aspect < 0.7): single column
-            //   square-ish:           grid (2x2 for 3-4 slots, row for 2)
-            float aspect = (float)contentW / (float)std::max(1, contentH);
-            int cols, rows;
-
-            if (PositionMath::bemaniMode)
-            {
-                cols = numSlots;
-                rows = 1;
-            }
-            else if (numSlots <= 2)
-            {
-                if (aspect > 1.0f) { cols = numSlots; rows = 1; }
-                else               { cols = 1; rows = numSlots; }
-            }
-            else
-            {
-                // 3-4 slots
-                if (aspect > 1.5f)      { cols = numSlots; rows = 1; }
-                else if (aspect < 0.7f) { cols = 1; rows = numSlots; }
-                else                    { cols = 2; rows = (numSlots + 1) / 2; }
-            }
-
             int pad = highwayGridPadding;
 
             // Horizontal width is distributed by per-highway weight: elite drums gets a wider slot
@@ -1176,7 +1748,7 @@ void ChartchoticAudioProcessorEditor::resized()
                 int slotW = std::max(1, juce::roundToInt(w * unitW));
                 int slotX = rowX[(size_t)row];
                 rowX[(size_t)row] += slotW + pad;
-                int slotY = tbHeight + pad + row * (slotBaseH + pad);
+                int slotY = gridTop + pad + row * (slotBaseH + pad);
 
                 if (PositionMath::bemaniMode)
                 {
@@ -1200,10 +1772,10 @@ void ChartchoticAudioProcessorEditor::resized()
 
     footer.setBounds(0, getHeight() - footerH, getWidth(), footerH);
 
+    if (partsMenu.isVisible()) layoutPartsMenu();
+
     // Rebake shared track cache when scene dimensions change or cache was externally invalidated
-    if (trackImageCache.isDirty() ||
-        sceneWidth != trackImageCache.getBakedWidth() ||
-        sceneHeight != trackImageCache.getBakedHeight())
+    if (trackImageCache.isDirty() || !trackImageCache.covers(collectBakeSizes()))
     {
         trackImageCache.invalidate();
         requestAsyncRebake();
@@ -1222,22 +1794,28 @@ void ChartchoticAudioProcessorEditor::resized()
 
 void ChartchoticAudioProcessorEditor::updateDisplaySizeFromSpeedSlider()
 {
-    // Convert note speed to highway time: 7.87 is the default highway length in world units,
-    // so at note speed N, notes take 7.87/N seconds to reach the strikeline.
     int noteSpeed = state.hasProperty("noteSpeed") ? (int)state["noteSpeed"] : NOTE_SPEED_DEFAULT;
+    const bool overview = isOverviewSpeed(noteSpeed);
 
     // Same formula for both modes; Bemani applies ratio so same speed value feels equivalent.
     // Flat viewport has no foreshortening, so it needs a longer time window to match
-    // the readable note density of perspective mode.
-    displayWindowTimeSeconds = 7.87 / (double)noteSpeed;
-    if (PositionMath::bemaniMode)
+    // the readable note density of perspective mode. An overview level is a fixed span, so it
+    // takes no ratio.
+    displayWindowTimeSeconds = noteSpeedWindowSeconds(noteSpeed);
+    if (PositionMath::bemaniMode && !overview)
         displayWindowTimeSeconds *= (double)NOTE_SPEED_BEMANI_RATIO;
 
     // PPQ window must cover the full visible highway (farFadeEnd * window time) at worst-case tempo.
-    // At 300 BPM, 1 second = 5 quarter notes. Base window of 30 PPQ scaled by highway length.
+    // At 300 BPM, 1 second = 5 quarter notes. Base window of 30 PPQ, which every regular speed
+    // fits inside, grown for the overview spans, then scaled by highway length.
     const double BASE_PPQ_WINDOW = 30.0;
+    const double WORST_QN_PER_SECOND = 5.0;
     double hwScale = activeSlotCount == 0 ? 1.0 : std::max(1.0, (double)primaryHighway().getSceneRenderer().farFadeEnd);
-    displaySizeInPPQ = PPQ(BASE_PPQ_WINDOW * hwScale);
+    displaySizeInPPQ = PPQ(std::max(BASE_PPQ_WINDOW, displayWindowTimeSeconds * WORST_QN_PER_SECOND) * hwScale);
+
+    // Overview is for getting around: selection and stamps still work, drawing single notes
+    // waits until you zoom back in.
+    interactionController.setOverview(overview);
 
     // Sync the display size to the processor so processBlock can use it
     audioProcessor.setDisplayWindowSize(displaySizeInPPQ);
@@ -1254,7 +1832,7 @@ void ChartchoticAudioProcessorEditor::loadState()
     }
 
     // Background visibility (default off)
-    assets.setBackgroundVisible(state.hasProperty("showBackground") && (bool)state["showBackground"]);
+    applyBackgroundVisibility(state.hasProperty("showBackground") && (bool)state["showBackground"]);
 
     // Load saved background image
     {
@@ -1268,39 +1846,13 @@ void ChartchoticAudioProcessorEditor::loadState()
 
     toolbar.loadState();
 
-    // Restore render toggle flags (default ON if property missing from saved state)
-    {
-        bool gems = !state.hasProperty("showGems") || (bool)state["showGems"];
-        bool bars = !state.hasProperty("showBars") || (bool)state["showBars"];
-        bool sustains = !state.hasProperty("showSustains") || (bool)state["showSustains"];
-        bool lanes = !state.hasProperty("showLanes") || (bool)state["showLanes"];
-        bool gridlines = !state.hasProperty("showGridlines") || (bool)state["showGridlines"];
-        bool track = !state.hasProperty("showTrack") || (bool)state["showTrack"];
-        bool laneSeps = !state.hasProperty("showLaneSeparators") || (bool)state["showLaneSeparators"];
-        bool strikeline = !state.hasProperty("showStrikeline") || (bool)state["showStrikeline"];
-        bool hwy = !state.hasProperty("showHighway") || (bool)state["showHighway"];
+    view = ViewOptions::fromState(state);
+    utilityStripVisible = !state.hasProperty("showUtilityStrip") || (bool)state["showUtilityStrip"];
+    toolbar.setUtilityStripVisible(utilityStripVisible);
+    applyView();
 
-        forEachHighway([=](auto& hw) {
-            hw.getSceneRenderer().showGems = gems;
-            hw.getSceneRenderer().showBars = bars;
-            hw.getSceneRenderer().showSustains = sustains;
-            hw.getSceneRenderer().showLanes = lanes;
-            hw.getSceneRenderer().showGridlines = gridlines;
-            hw.getSceneRenderer().showTrack = track;
-            hw.getSceneRenderer().showLaneSeparators = laneSeps;
-            hw.getSceneRenderer().showStrikeline = strikeline;
-            hw.showHighway = hwy;
-        });
-    }
-
-    // Restore the utility strip's layer toggles. Only keys that were actually saved are
-    // applied, so a layer added later comes up on its own default rather than off.
-    for (const auto& key : utilityStrip.layerKeys())
-        if (state.hasProperty(key))
-            utilityStrip.setLayerOn(key, (bool)state[key]);
-
-    if (state.hasProperty("stripEditMode"))
-        utilityStrip.setEditModeIndex((int)state["stripEditMode"]);
+    if (state.hasProperty("stripFollow"))
+        utilityStrip.setFollowOn((bool)state["stripFollow"]);
 
     // Restore highway length (apply per-instrument scale)
     {
@@ -1359,31 +1911,66 @@ void ChartchoticAudioProcessorEditor::loadState()
 }
 
 
+std::vector<TrackImageCache::BakeSize> ChartchoticAudioProcessorEditor::collectBakeSizes()
+{
+    // One entry per distinct slot geometry actually on screen. Baking at sceneWidth instead,
+    // which is what this did before, meant every slot in a multi-highway layout blitted a
+    // roughly 2x-oversized source and paid a downscale resample on five full-viewport layers
+    // per frame. Elite is skipped: it renders live, so a bake at its size would go unused.
+    std::vector<TrackImageCache::BakeSize> sizes;
+
+    for (int i = 0; i < MAX_HIGHWAY_SLOTS; i++)
+    {
+        if (!slots[i].active || slots[i].highway == nullptr) continue;
+        if (getRenderType(slots[i].part) == RenderType::ELITE_DRUMS) continue;
+
+        auto& hw = *slots[i].highway;
+        if (hw.renderWidth <= 0 || hw.renderHeight <= 0) continue;
+
+        auto& sr = hw.getSceneRenderer();
+        auto overflowFor = [&](bool drums) {
+            auto edge = PositionMath::getFretboardEdge(
+                drums, sr.farFadeEnd, hw.renderWidth, hw.renderHeight,
+                PositionConstants::HIGHWAY_POS_START, sr.highwayPosEnd);
+            return std::max(0, (int)std::ceil(-edge.centerY));
+        };
+
+        TrackImageCache::BakeSize s;
+        s.width = hw.renderWidth;
+        s.height = hw.renderHeight;
+        s.overflowGuitar = overflowFor(false);
+        s.overflowDrums  = overflowFor(true);
+        // Device scale times the shrink paint() applies at the CURRENT bounds. Derived from
+        // the component rather than from the last paint, so a resize bakes at the size it is
+        // about to be drawn instead of the size it just was. Floored so a slot mid-layout, or
+        // one scaled to almost nothing, cannot ask for a degenerate bake.
+        float dsx = 1.0f, dsy = 1.0f;
+        hw.getDrawScale(dsx, dsy);
+        s.scaleX = juce::jmax(0.1f, hw.physicalScale * dsx);
+        s.scaleY = juce::jmax(0.1f, hw.physicalScale * dsy);
+
+        bool seen = false;
+        for (const auto& existing : sizes)
+            if (existing == s) { seen = true; break; }
+        if (!seen)
+            sizes.push_back(s);
+    }
+
+    return sizes;
+}
+
 void ChartchoticAudioProcessorEditor::requestAsyncRebake()
 {
     if (!trackImageCache.isDirty() || activeSlotCount == 0)
         return;
 
-    // Always bake at full single-highway resolution (sceneWidth × sceneHeight),
-    // NOT at per-slot dimensions which are smaller in multi-highway mode.
-    int w = sceneWidth;
-    int h = sceneHeight;
-    if (w <= 0 || h <= 0) return;
+    auto sizes = collectBakeSizes();
+    if (sizes.empty()) return;
 
-    // Compute overflow at full resolution
     auto& sr = slots[0].highway->getSceneRenderer();
-    auto farEdgeGuitar = PositionMath::getFretboardEdge(
-        false, sr.farFadeEnd, w, h,
-        PositionConstants::HIGHWAY_POS_START, sr.highwayPosEnd);
-    auto farEdgeDrums = PositionMath::getFretboardEdge(
-        true, sr.farFadeEnd, w, h,
-        PositionConstants::HIGHWAY_POS_START, sr.highwayPosEnd);
-    int overflowGuitar = std::max(0, (int)std::ceil(-farEdgeGuitar.centerY));
-    int overflowDrums  = std::max(0, (int)std::ceil(-farEdgeDrums.centerY));
-
     auto& hw = *slots[0].highway;
 
-    trackImageCache.requestBake(*cacheRenderer, w, h, overflowGuitar, overflowDrums,
+    trackImageCache.requestBake(*cacheRenderer, std::move(sizes),
         sr.farFadeEnd, sr.farFadeLen, sr.farFadeCurve, sr.highwayPosEnd,
         sr.guitarLaneCoordsLocal, (int)PositionConstants::GUITAR_LANE_COUNT,
         sr.drumLaneCoordsLocal, (int)PositionConstants::DRUM_LANE_COUNT,
@@ -1584,11 +2171,7 @@ void ChartchoticAudioProcessorEditor::drawFpsOverlay(juce::Graphics& g)
     double fps = avgDelta > 0.0 ? 1000000.0 / avgDelta : 0.0;
 
     float s = (float)getHeight() / (float)defaultHeight;
-    int tbHeight = std::min(juce::roundToInt(getHeight() * ToolbarComponent::toolbarRatio),
-                            ToolbarComponent::maxToolbarHeight);
-    int pad = juce::roundToInt(8.0f * s);
-    int textH = juce::roundToInt(16.0f * s);
-    auto area = juce::Rectangle<int>(pad, tbHeight + pad, juce::roundToInt(80.0f * s), textH);
+    auto area = fpsOverlayBounds();
 
     g.setColour(juce::Colours::black.withAlpha(0.5f));
     g.fillRoundedRectangle(area.toFloat().expanded(4.0f * s, 2.0f * s), 3.0f);

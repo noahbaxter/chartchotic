@@ -1,4 +1,5 @@
 #include "ToolbarComponent.h"
+#include "../DebugTools/Perf.h"
 #include "TooltipStrings.h"
 #include "../Editor/InteractionController.h"
 
@@ -20,6 +21,7 @@ ToolbarComponent::~ToolbarComponent()
     difficultySelector.dismissPanel();
     chartButton.dismissPanel();
     settingsButton.dismissPanel();
+    speedButton.dismissPanel();
 }
 
 //==============================================================================
@@ -35,6 +37,46 @@ void ToolbarComponent::initTopBar()
 
     // Logo
     addAndMakeVisible(logo);
+
+    // Audio monitor. The editor reads these each frame, so the toolbar only records them.
+    monitorClickToggle.setTooltip("Metronome");
+    monitorNotesToggle.setTooltip("Play a sample for every note in the focused chart");
+    monitorClickToggle.onClick = [this]() { state.setProperty("monitorClick", monitorClickToggle.getToggleState(), nullptr); };
+    monitorNotesToggle.onClick = [this]() { state.setProperty("monitorNotes", monitorNotesToggle.getToggleState(), nullptr); };
+    addAndMakeVisible(monitorClickToggle);
+    addAndMakeVisible(monitorNotesToggle);
+
+    // Playback speed. Skewed so 1x sits mid-track: the slow half is where detail work happens
+    // and would otherwise be squeezed into a quarter of the throw. Double-click returns to 1x.
+    speedButton.setTooltip("Playback speed (REAPER playrate). Tempo and markers are untouched");
+    speedSlider.setRange(PlayRateMath::kMin, PlayRateMath::kMax, PlayRateMath::kStep);
+    speedSlider.setSkewFactorFromMidPoint(1.0);
+    speedSlider.setDoubleClickReturnValue(true, 1.0);
+    speedSlider.setNumDecimalPlacesToDisplay(2);
+    speedSlider.setTextValueSuffix("x");
+    speedSlider.setValue(1.0, juce::dontSendNotification);
+    speedSlider.onValueChange = [this]()
+    {
+        if (onPlaybackSpeedChanged) onPlaybackSpeedChanged(speedSlider.getValue());
+    };
+    keepPitchToggle.setTooltip("Keep the audio's pitch when the speed changes (REAPER's preserve pitch option)");
+    // The pill flips itself on click, but what it shows after that is what REAPER reports:
+    // setPlaybackSpeed corrects it the next frame, so a toggle that did not take never sticks.
+    keepPitchToggle.onClick = [this]() { if (onKeepPitchToggled) onKeepPitchToggled(); };
+    speedResetButton.onClick = [this]()
+    {
+        // A button, not a toggle: it flips on click like any pill, so it is put back at once.
+        speedResetButton.setToggleState(false);
+        speedSlider.setValue(1.0, juce::sendNotificationSync);
+    };
+    speedButton.addPanelChild(&speedSlider);
+    speedButton.addPanelChild(&keepPitchToggle);
+    speedButton.addPanelChild(&speedResetButton);
+    speedButton.setPanelSize(240, 80);
+    speedButton.onLayoutPanel = [this](juce::Component* panel) { layoutSpeedPanel(panel); };
+    speedButton.setMenuGroup(&squareMenuGroup);
+    squareMenuGroup.add(&speedButton, [this]() { speedButton.dismissPanel(); });
+    addChildComponent(speedButton);
 
     initManualInstrumentSelector();
     addAndMakeVisible(instrumentSelector);
@@ -70,21 +112,15 @@ void ToolbarComponent::initTopBar()
     addAndMakeVisible(difficultySelector);
 
     // Note Speed stepper (no label — tooltip on hover)
-    noteSpeedStepper.setDisplayValue(noteSpeed);
+    noteSpeedStepper.setDisplayValue(noteSpeedLabel(noteSpeed));
     noteSpeedStepper.setLabelRatio(0.0f);
-    noteSpeedStepper.setTooltip("Note Speed");
+    noteSpeedStepper.setTooltip("Note Speed. Below 2 it steps out to overviews of 8 to 60 seconds");
     noteSpeedStepper.onStep = [this](int delta) {
-        noteSpeed = juce::jlimit(NOTE_SPEED_MIN, NOTE_SPEED_MAX, noteSpeed + delta);
-        noteSpeedStepper.setDisplayValue(noteSpeed);
-        noteSpeedStepper.setAtMin(noteSpeed <= NOTE_SPEED_MIN);
-        noteSpeedStepper.setAtMax(noteSpeed >= NOTE_SPEED_MAX);
+        setNoteSpeed(noteSpeed + delta);
         if (onNoteSpeedChanged) onNoteSpeedChanged(noteSpeed);
     };
     noteSpeedStepper.onValueEdited = [this](const juce::String& text) {
-        noteSpeed = juce::jlimit(NOTE_SPEED_MIN, NOTE_SPEED_MAX, text.getIntValue());
-        noteSpeedStepper.setDisplayValue(noteSpeed);
-        noteSpeedStepper.setAtMin(noteSpeed <= NOTE_SPEED_MIN);
-        noteSpeedStepper.setAtMax(noteSpeed >= NOTE_SPEED_MAX);
+        setNoteSpeed(text.getIntValue());
         if (onNoteSpeedChanged) onNoteSpeedChanged(noteSpeed);
     };
     addAndMakeVisible(noteSpeedStepper);
@@ -107,30 +143,67 @@ void ToolbarComponent::initTopBar()
         if (interactionController.onStateChanged) interactionController.onStateChanged();
     };
 
+    writeSubToolbar.onViewChanged = [this](EditorView view) {
+        interactionController.setView(view);
+    };
+
+    writeSubToolbar.onPhraseKindChanged = [this](PhraseMath::Kind kind) {
+        interactionController.setPhraseKind(kind);
+    };
+
     writeSubToolbar.onSnapChanged = [this](bool on) {
         interactionController.setSnapEnabled(on);
         if (interactionController.onStateChanged) interactionController.onStateChanged();
     };
 
-    writeSubToolbar.onStepDivisionStep = [this](int delta) {
-        int current = interactionController.stepDivision();
-        static const int steps[] = {1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64};
-        int idx = 0;
-        for (int i = 0; i < 12; ++i)
-            if (steps[i] == current) { idx = i; break; }
-        idx = juce::jlimit(0, 11, idx + delta);
-        interactionController.setStepDivision(steps[idx]);
+    writeSubToolbar.onLaneToolChanged = [this](bool on) {
+        // With a selection up, LANE applies to it rather than arming a tool, the same way the
+        // note types do. Arming the draw tool there would drop the selection to do nothing.
+        if (on && interactionController.subMode() == SubMode::Edit
+               && interactionController.hasEditSelection())
+        {
+            interactionController.applyLaneToSelection();
+            if (interactionController.onStateChanged) interactionController.onStateChanged();
+            return;
+        }
+
+        interactionController.setLaneTool(on);
+        if (onLaneToolActive) onLaneToolActive(on);
         if (interactionController.onStateChanged) interactionController.onStateChanged();
     };
 
-    writeSubToolbar.onTupletStep = [this](int delta) {
-        static const int tuplets[] = {0, 3, 5, 7};
-        int current = interactionController.tuplet();
-        int idx = 0;
-        for (int i = 0; i < 4; ++i)
-            if (tuplets[i] == current) { idx = i; break; }
-        idx = juce::jlimit(0, 3, idx + delta);
-        interactionController.setTuplet(tuplets[idx]);
+    writeSubToolbar.onLaneKindClicked = [this](PhraseTarget t) {
+        const bool overSelection = interactionController.subMode() == SubMode::Edit
+                                && interactionController.hasEditSelection();
+
+        if (overSelection)
+        {
+            // Clicking the kind already on the notes takes it off; clicking the other retypes
+            // to it. Each button behaves as the lane it draws, rather than as a shared setting.
+            const auto onNotes = interactionController.selectionLaneKind();
+            if (onNotes.has_value() && *onNotes == t) interactionController.applyLaneToSelection();
+            else                                      interactionController.setLaneTypeOnSelection(t);
+
+            if (interactionController.onStateChanged) interactionController.onStateChanged();
+            return;
+        }
+
+        // Clicking the armed kind puts the tool away, so each button toggles its own lane.
+        const bool alreadyArmed = interactionController.laneTool()
+                               && interactionController.laneType() == t;
+        interactionController.setLaneType(t);
+        interactionController.setLaneTool(!alreadyArmed);
+        if (onLaneToolActive) onLaneToolActive(!alreadyArmed);
+        if (interactionController.onStateChanged) interactionController.onStateChanged();
+    };
+
+    writeSubToolbar.onStepDivisionChanged = [this](int division) {
+        interactionController.setStepDivision(division);
+        if (interactionController.onStateChanged) interactionController.onStateChanged();
+    };
+
+    writeSubToolbar.onTupletChanged = [this](int tuplet) {
+        interactionController.setTuplet(tuplet);
         if (interactionController.onStateChanged) interactionController.onStateChanged();
     };
 
@@ -164,15 +237,18 @@ void ToolbarComponent::initTopBar()
 }
 
 //==============================================================================
-// Chart panel — Modifiers + Elements
+// View panel: layers, then chart rules
 
 void ToolbarComponent::initChartPanel()
 {
-    // --- Modifiers ---
-
-    starPowerToggle.onClick = [this]() {
-        if (onStarPowerChanged) onStarPowerChanged(starPowerToggle.getToggleState());
+    viewMenu.onViewChanged = [this](const ViewOptions& v) { if (onViewChanged) onViewChanged(v); };
+    viewMenu.onUtilityStripToggled = [this](bool on) { if (onUtilityStripToggled) onUtilityStripToggled(on); };
+    viewMenu.onLayoutChanged = [this]() {
+        if (chartButton.isPanelVisible())
+            chartButton.relayoutPanel();
     };
+
+    // --- Chart rules ---
 
     // Auto HOPO toggle + threshold (guitar only)
     autoHopoToggle.setToggleState(DEFAULT_AUTO_HOPO);
@@ -203,6 +279,15 @@ void ToolbarComponent::initChartPanel()
         if (onKick2xChanged) onKick2xChanged(kick2xToggle.getToggleState());
     };
 
+    exportButton.onClick = [this]() {
+        // Momentary: exporting is an action, not a state to sit in.
+        exportButton.setToggleState(false, juce::dontSendNotification);
+        // The settings panel would otherwise sit on top of the dialog it just
+        // opened, over the part of it you need to read.
+        settingsButton.dismissPanel();
+        if (onExportChart) onExportChart();
+    };
+
     cymbalsToggle.onClick = [this]() {
         // Cymbals ON = Pro (id 2), OFF = Normal (id 1)
         if (onDrumTypeChanged) onDrumTypeChanged(cymbalsToggle.getToggleState() ? 2 : 1);
@@ -221,70 +306,15 @@ void ToolbarComponent::initChartPanel()
     hopoThresholdTooltip.setText(TooltipStrings::hopoThreshold);
     hopoThresholdTooltip.attachTo(hopoThresholdStepper);
 
-    // --- Chart + Scene ---
-
-    gemsToggle.onClick = [this]() {
-        if (onGemsChanged) onGemsChanged(gemsToggle.getToggleState());
-    };
-
-    barsToggle.onClick = [this]() {
-        if (onBarsChanged) onBarsChanged(barsToggle.getToggleState());
-    };
-
-    sustainsToggle.onClick = [this]() {
-        if (onSustainsChanged) onSustainsChanged(sustainsToggle.getToggleState());
-    };
-
-    lanesToggle.onClick = [this]() {
-        if (onLanesChanged) onLanesChanged(lanesToggle.getToggleState());
-    };
-
-    gridlinesToggle.onClick = [this]() {
-        if (onGridlinesChanged) onGridlinesChanged(gridlinesToggle.getToggleState());
-    };
-
-    hitIndicatorsToggle.onClick = [this]() {
-        if (onHitIndicatorsChanged) onHitIndicatorsChanged(hitIndicatorsToggle.getToggleState());
-    };
-
-    trackToggle.onClick = [this]() {
-        if (onTrackChanged) onTrackChanged(trackToggle.getToggleState());
-    };
-
-    laneSeparatorsToggle.onClick = [this]() {
-        if (onLaneSeparatorsChanged) onLaneSeparatorsChanged(laneSeparatorsToggle.getToggleState());
-    };
-
-    strikelineToggle.onClick = [this]() {
-        if (onStrikelineChanged) onStrikelineChanged(strikelineToggle.getToggleState());
-    };
-
-    highwayToggle.onClick = [this]() {
-        if (onHighwayChanged) onHighwayChanged(highwayToggle.getToggleState());
-    };
-
     // Register all children
-    chartButton.addPanelChild(&modifiersHeader);
-    chartButton.addPanelChild(&starPowerToggle);
+    chartButton.addPanelChild(&viewMenu);
     chartButton.addPanelChild(&autoHopoToggle);
     chartButton.addPanelChild(&hopoThresholdStepper);
     chartButton.addPanelChild(&dynamicsToggle);
     chartButton.addPanelChild(&kick2xToggle);
     chartButton.addPanelChild(&cymbalsToggle);
     chartButton.addPanelChild(&discoFlipToggle);
-    chartButton.addPanelChild(&chartHeader);
-    chartButton.addPanelChild(&gemsToggle);
-    chartButton.addPanelChild(&barsToggle);
-    chartButton.addPanelChild(&sustainsToggle);
-    chartButton.addPanelChild(&lanesToggle);
-    chartButton.addPanelChild(&gridlinesToggle);
-    chartButton.addPanelChild(&hitIndicatorsToggle);
-    chartButton.addPanelChild(&sceneHeader);
-    chartButton.addPanelChild(&trackToggle);
-    chartButton.addPanelChild(&laneSeparatorsToggle);
-    chartButton.addPanelChild(&strikelineToggle);
-    chartButton.addPanelChild(&highwayToggle);
-    chartButton.setPanelSize(175, 340);
+    chartButton.setPanelSize(200, 372);
     chartButton.onLayoutPanel = [this](juce::Component* panel) { layoutChartPanel(panel); };
     chartButton.setMenuGroup(&squareMenuGroup);
     squareMenuGroup.add(&chartButton, [this]() { chartButton.dismissPanel(); });
@@ -516,6 +546,8 @@ void ToolbarComponent::initSettingsPanel()
     settingsButton.addPanelChild(&backgroundStepper);
     settingsButton.addPanelChild(&gemScaleStepper);
     settingsButton.addPanelChild(&barScaleStepper);
+    settingsButton.addPanelChild(&exportHeader);
+    settingsButton.addPanelChild(&exportButton);
     settingsButton.addPanelChild(&syncHeader);
     settingsButton.addPanelChild(&syncOffsetStepper);
     settingsButton.addPanelChild(&latencyStepper);
@@ -536,6 +568,7 @@ void ToolbarComponent::initSettingsPanel()
 
 void ToolbarComponent::paint(juce::Graphics& g)
 {
+    PERF_SCOPE("paint/toolbar");
     g.setColour(juce::Colour(Theme::toolbarBg));
     g.fillRect(getLocalBounds());
 }
@@ -613,6 +646,21 @@ void ToolbarComponent::resized()
     rx -= (gap + btnW);
     chartButton.setBounds(rx, y, btnW, h);
 
+    int pillW = juce::roundToInt(44.0f * scale);
+    rx -= (gap + pillW);
+    monitorNotesToggle.setBounds(rx, y, pillW, h);
+    rx -= (gap + pillW);
+    monitorClickToggle.setBounds(rx, y, pillW, h);
+
+    if (speedButton.isVisible())
+    {
+        speedButton.setScale(scale);
+        speedButton.setPanelTopMargin(getHeight());
+        int speedW = juce::roundToInt(48.0f * scale);
+        rx -= (gap + speedW);
+        speedButton.setBounds(rx, y, speedW, h);
+    }
+
 #ifdef DEBUG
     // Debug (D) and Tuning (T) as small stacked squares
     debugPanel.getButton().setScale(scale);
@@ -649,6 +697,57 @@ void ToolbarComponent::resized()
 //==============================================================================
 // State
 
+void ToolbarComponent::setPlaybackSpeed(double rate, bool keepPitch, bool pitchToggleKnown, bool available)
+{
+    if (speedButton.isVisible() != available)
+    {
+        if (!available) speedButton.dismissPanel();
+        speedButton.setVisible(available);
+        resized();
+    }
+    if (!available) return;
+
+    // "1x", "0.5x", "1.25x": as many places as the rate needs, never trailing zeros.
+    auto label = juce::String(PlayRateMath::snap(rate), 2);
+    while (label.containsChar('.') && (label.endsWithChar('0') || label.endsWithChar('.')))
+        label = label.dropLastCharacters(1);
+    label += "x";
+    if (speedButton.getButtonText() != label) speedButton.setButtonText(label);
+
+    // Not while dragging, or the read-back would fight the thumb.
+    if (!speedSlider.isMouseButtonDown() && !PlayRateMath::same(speedSlider.getValue(), rate))
+        speedSlider.setValue(rate, juce::dontSendNotification);
+
+    keepPitchToggle.setVisible(pitchToggleKnown);
+    keepPitchToggle.setToggleState(keepPitch);
+}
+
+void ToolbarComponent::layoutSpeedPanel(juce::Component* panel)
+{
+    const float s = speedButton.getScale();
+    const int margin = juce::roundToInt(12.0f * s);
+    const int rowH = juce::roundToInt(24.0f * s);
+    const int gap = juce::roundToInt(8.0f * s);
+    const int w = panel->getWidth() - margin * 2;
+
+    speedSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, juce::roundToInt(52.0f * s), rowH);
+    speedSlider.setColour(juce::Slider::trackColourId, juce::Colour(Theme::textDim).withAlpha(0.6f));
+    speedSlider.setBounds(margin, margin, w, rowH);
+
+    const int y = margin + rowH + gap;
+    const int resetW = juce::roundToInt(40.0f * s);
+    speedResetButton.setBounds(margin + w - resetW, y, resetW, rowH);
+    keepPitchToggle.setBounds(margin, y, w - resetW - gap, rowH);
+
+    panel->setSize(panel->getWidth(), y + rowH + margin);
+}
+
+void ToolbarComponent::syncMonitorToggles()
+{
+    monitorClickToggle.setToggleState((bool)state.getProperty("monitorClick", false));
+    monitorNotesToggle.setToggleState((bool)state.getProperty("monitorNotes", false));
+}
+
 void ToolbarComponent::loadState()
 {
     // Difficulty (1-based skill → reversed index: 1=Easy→3, 4=Expert→0)
@@ -673,10 +772,7 @@ void ToolbarComponent::loadState()
     }
 
     // Note speed
-    noteSpeed = state.hasProperty("noteSpeed") ? (int)state["noteSpeed"] : NOTE_SPEED_DEFAULT;
-    noteSpeedStepper.setDisplayValue(noteSpeed);
-    noteSpeedStepper.setAtMin(noteSpeed <= NOTE_SPEED_MIN);
-    noteSpeedStepper.setAtMax(noteSpeed >= NOTE_SPEED_MAX);
+    setNoteSpeed(state.hasProperty("noteSpeed") ? (int)state["noteSpeed"] : NOTE_SPEED_DEFAULT);
 
     // Drum type → cymbals toggle (Pro = 2 = on)
     int drumType = (int)state["drumType"];
@@ -694,19 +790,9 @@ void ToolbarComponent::loadState()
         }
     }
 
-    // Toggles
-    gemsToggle.setToggleState(!state.hasProperty("showGems") || (bool)state["showGems"]);
-    barsToggle.setToggleState(!state.hasProperty("showBars") || (bool)state["showBars"]);
-    sustainsToggle.setToggleState(!state.hasProperty("showSustains") || (bool)state["showSustains"]);
-    lanesToggle.setToggleState(!state.hasProperty("showLanes") || (bool)state["showLanes"]);
-    starPowerToggle.setToggleState(!state.hasProperty("starPower") || (bool)state["starPower"]);
-    gridlinesToggle.setToggleState(!state.hasProperty("showGridlines") || (bool)state["showGridlines"]);
-    hitIndicatorsToggle.setToggleState(!state.hasProperty("hitIndicators") || (bool)state["hitIndicators"]);
-    trackToggle.setToggleState(!state.hasProperty("showTrack") || (bool)state["showTrack"]);
-    laneSeparatorsToggle.setToggleState(!state.hasProperty("showLaneSeparators") || (bool)state["showLaneSeparators"]);
-    strikelineToggle.setToggleState(!state.hasProperty("showStrikeline") || (bool)state["showStrikeline"]);
-    highwayToggle.setToggleState(!state.hasProperty("showHighway") || (bool)state["showHighway"]);
+    // Chart rules
     kick2xToggle.setToggleState(!state.hasProperty("kick2x") || (bool)state["kick2x"]);
+    syncMonitorToggles();
     dynamicsToggle.setToggleState(!state.hasProperty("dynamics") || (bool)state["dynamics"]);
     discoFlipToggle.setToggleState(!state.hasProperty("discoFlip") || (bool)state["discoFlip"]);
     trackDiscoveryToggle.setToggleState(!state.hasProperty("trackDiscovery") || (bool)state["trackDiscovery"]);
@@ -866,13 +952,26 @@ void ToolbarComponent::layoutChartPanel(juce::Component* panel)
     int margin = juce::roundToInt(12.0f * s);
     int pillH = juce::roundToInt(26.0f * s);
     int stepperH = juce::roundToInt(24.0f * s);
-    int headerH = juce::roundToInt(18.0f * s);
     int gap = juce::roundToInt(5.0f * s);
-    int sectionGap = juce::roundToInt(8.0f * s);
     int y = margin;
     int w = panel->getWidth() - margin * 2;
     int col2 = w / 2;
     int pillW = col2 - juce::roundToInt(2.0f * s);
+
+    viewMenu.setScale(s);
+    viewMenu.setBounds(margin, y, w, viewMenu.preferredHeight());
+    y += viewMenu.getHeight();
+
+    const bool rulesOpen = viewMenu.rulesExpanded();
+    if (!rulesOpen)
+    {
+        for (auto& mod : modToggles) mod.pill->setVisible(false);
+        hopoThresholdStepper.setVisible(false);
+        panel->setSize(panel->getWidth(), y + margin);
+        return;
+    }
+    y += gap;
+
     // Show toggles based on what's currently visible
     bool hasDrums = false, hasGuitar = false;
     if (enabledParts.empty())
@@ -890,10 +989,6 @@ void ToolbarComponent::layoutChartPanel(juce::Component* panel)
             if (isGuitarLike(p)) hasGuitar = true;
         }
     }
-
-    // --- Modifiers ---
-    modifiersHeader.setBounds(margin, y, w, headerH);
-    y += headerH + gap;
 
     // Flow modifier pills left-to-right in 2-column rows
     int col = 0;
@@ -925,41 +1020,7 @@ void ToolbarComponent::layoutChartPanel(juce::Component* panel)
         hopoThresholdStepper.setVisible(false);
     }
 
-    y += sectionGap - gap;
-
-    // --- Chart (note/chart primitives) ---
-    chartHeader.setBounds(margin, y, w, headerH);
-    y += headerH + gap;
-
-    int elemH = juce::roundToInt(22.0f * s);
-    int elemGap = juce::roundToInt(3.0f * s);
-    int col3 = w / 3;
-    int elemW = col3 - juce::roundToInt(2.0f * s);
-
-    gemsToggle.setBounds(margin, y, elemW, elemH);
-    barsToggle.setBounds(margin + col3, y, elemW, elemH);
-    sustainsToggle.setBounds(margin + col3 * 2, y, elemW, elemH);
-    y += elemH + elemGap;
-
-    lanesToggle.setBounds(margin, y, elemW, elemH);
-    gridlinesToggle.setBounds(margin + col3, y, elemW, elemH);
-    hitIndicatorsToggle.setBounds(margin + col3 * 2, y, elemW, elemH);
-    y += elemH + sectionGap;
-
-    // --- Scene (static environment) ---
-    sceneHeader.setBounds(margin, y, w, headerH);
-    y += headerH + gap;
-
-    int col4 = w / 4;
-    int elemW4 = col4 - juce::roundToInt(2.0f * s);
-
-    trackToggle.setBounds(margin, y, elemW4, elemH);
-    laneSeparatorsToggle.setBounds(margin + col4, y, elemW4, elemH);
-    strikelineToggle.setBounds(margin + col4 * 2, y, elemW4, elemH);
-    highwayToggle.setBounds(margin + col4 * 3, y, elemW4, elemH);
-    y += elemH;
-
-    panel->setSize(panel->getWidth(), y + margin);
+    panel->setSize(panel->getWidth(), y - gap + margin);
 }
 
 void ToolbarComponent::layoutSettingsPanel(juce::Component* panel)
@@ -1043,6 +1104,18 @@ void ToolbarComponent::layoutSettingsPanel(juce::Component* panel)
         y += sectionGap - gap;
     }
 
+    // --- Export ---
+    // Only REAPER can render the audio, so the section is meaningless without it.
+    exportHeader.setVisible(reaperMode);
+    exportButton.setVisible(reaperMode);
+    if (reaperMode)
+    {
+        exportHeader.setBounds(margin, y, w, headerH);
+        y += headerH + gap;
+        exportButton.setBounds(margin, y, w, stepperH);
+        y += stepperH + sectionGap;
+    }
+
     // --- Sync ---
     syncHeader.setBounds(margin, y, w, headerH);
     y += headerH + gap;
@@ -1113,19 +1186,23 @@ void ToolbarComponent::setDiscoveredParts(const std::vector<Part>& parts)
     discoveredParts = parts;
     showMultiInstrument = true;
 
-    // Build CircleItems from discovered parts (with per-instrument icons)
+    // Composite icons, badge included, so Rhythm and Co-op are not three identical guitars
+    // in a row. Same renderer the parts menu uses.
     std::vector<CircleItem> circleItems;
     for (auto part : parts)
     {
         CircleItem item;
         item.tooltip = getPartDisplayName(part);
-        auto icon = getPartIcon(part);
-        item.image = juce::ImageCache::getFromMemory(icon.data, icon.size);
+        item.image = PartIcon::get(part, partIconRenderSize);
         circleItems.push_back(std::move(item));
     }
 
     instrumentSelector.setItems(std::move(circleItems));
-    instrumentSelector.setMultiSelectMode(true, true); // with "All" option
+    // "All" sits as a row in the expanded panel rather than as another circle in the stack, so
+    // it reads as a choice in a list instead of a fifteenth instrument, and it is the way back
+    // to everything after scrolling down to one. It only earns that row when there is more
+    // than one thing to be all of: with a single instrument it presses the same button twice.
+    instrumentSelector.setMultiSelectMode(true, parts.size() > 1);
 
     // Wire multi-select callback
     instrumentSelector.onMultiSelectionChanged = [this](int index, bool modifierHeld) {

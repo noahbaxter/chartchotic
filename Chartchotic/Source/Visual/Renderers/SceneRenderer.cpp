@@ -9,6 +9,7 @@
 */
 
 #include "SceneRenderer.h"
+#include "../../DebugTools/Perf.h"
 #include "../Utils/DrawingConstants.h"
 #include "../Geometry/PositionConstants.h"
 #include "../Geometry/RenderTypeConfig.h"
@@ -34,6 +35,15 @@ SceneRenderer::~SceneRenderer()
 void SceneRenderer::paint(juce::Graphics &g, int viewportWidth, int viewportHeight, const TimeBasedTrackWindow& trackWindow, const TimeBasedSustainWindow& sustainWindow, const TimeBasedGridlineMap& gridlines, const TimeBasedFlipRegions& flipRegions, const TimeBasedEventMarkers& eventMarkers, double windowStartTime, double windowEndTime, bool isPlaying)
 {
     ScopedPhaseMeasure totalMeasure(lastPhaseTiming.total_us, collectPhaseTiming);
+    { PERF_SCOPE("paint/highway/scene/populate");
+      populate(viewportWidth, viewportHeight, trackWindow, sustainWindow, gridlines,
+               flipRegions, eventMarkers, windowStartTime, windowEndTime, isPlaying); }
+    { PERF_SCOPE("paint/highway/scene/execute");
+      execute(g); }
+}
+
+void SceneRenderer::populate(int viewportWidth, int viewportHeight, const TimeBasedTrackWindow& trackWindow, const TimeBasedSustainWindow& sustainWindow, const TimeBasedGridlineMap& gridlines, const TimeBasedFlipRegions& flipRegions, const TimeBasedEventMarkers& eventMarkers, double windowStartTime, double windowEndTime, bool isPlaying)
+{
 
     // Use the full viewport size, not clip bounds — partial repaints must not
     // change the perspective math or the scene will render incorrectly.
@@ -69,6 +79,8 @@ void SceneRenderer::paint(juce::Graphics &g, int viewportWidth, int viewportHeig
 
     noteRenderer.noteCurvatureGuitar = noteCurvatureGuitar;
     noteRenderer.noteCurvatureDrums = noteCurvatureDrums;
+    sustainRenderer.noteCurvatureGuitar = noteCurvatureGuitar;
+    sustainRenderer.noteCurvatureDrums = noteCurvatureDrums;
     noteRenderer.setFlamShape(flamTypeWidths, flamSubLaneSpread, flamTilt, flamSingleOverlay);
     noteRenderer.gemScale = isDrums ? drumGemScale : guitarGemScale;
     noteRenderer.barScale = isDrums ? drumBarScale : guitarBarScale;
@@ -185,6 +197,13 @@ void SceneRenderer::paint(juce::Graphics &g, int viewportWidth, int viewportHeig
     {
         ScopedPhaseMeasure m(lastPhaseTiming.sustains_us, collectPhaseTiming);
         sustainRenderer.laneShape = laneShape;
+        sustainRenderer.phraseGridZ = offsets.gridZ * resScale;
+        sustainRenderer.phrasePosOffset = gridlinePosOffset;
+        sustainRenderer.phraseViewActive = phraseViewActive;
+        sustainRenderer.showFills = showFills;
+        sustainRenderer.showBre = showBre;
+        sustainRenderer.showActivationLane = showActivationLane;
+        sustainRenderer.showSolos = showSolos;
         sustainRenderer.populate(drawCallMap, sustainWindow, windowStartTime, windowEndTime,
                                  width, height, showLanes, showSustains,
                                  highwayPosEnd,
@@ -194,6 +213,7 @@ void SceneRenderer::paint(juce::Graphics &g, int viewportWidth, int viewportHeig
 
     {
         ScopedPhaseMeasure m(lastPhaseTiming.gridlines_us, collectPhaseTiming);
+        gridlineRenderer.showMeasureNumbers = showMeasureNumbers;
         if (showGridlines)
             gridlineRenderer.populate(drawCallMap, gridlines, windowStartTime, windowEndTime,
                                       width, height, highwayPosEnd,
@@ -202,20 +222,33 @@ void SceneRenderer::paint(juce::Graphics &g, int viewportWidth, int viewportHeig
                                       farFadeEnd, farFadeLen, farFadeCurve);
     }
 
-    // Text event markers (disco flip start/end)
-    if (!flipRegions.empty())
+    // Gates: disco flips, sections, tempo and time signature changes. A kind takes a lane only
+    // if it is switched on and the song has any, counted over the whole marker list rather than
+    // what is on screen, so the lanes hold still instead of reshuffling as gates scroll past.
+    GateLanes gateLanes;
     {
-        textEventRenderer.activePart = activePart;
-        textEventRenderer.populate(drawCallMap, flipRegions, windowStartTime, windowEndTime,
-                                   width, height, highwayPosEnd,
-                                   farFadeEnd, farFadeLen, farFadeCurve);
+        std::array<bool, GATE_KIND_COUNT> present {};
+        for (const auto& marker : eventMarkers)
+            present[(size_t)marker.kind] = true;
+        present[(size_t)GateKind::DiscoFlip] = !flipRegions.empty();
+
+        for (int k = 0; k < GATE_KIND_COUNT; ++k)
+            if (showGate[(size_t)k] && present[(size_t)k])
+                gateLanes.index[(size_t)k] = gateLanes.count++;
     }
 
-    // TODO: enable event marker rendering (tempo/timesig changes, sections, lyrics, etc.)
-    // textEventRenderer.activePart = activePart;
-    // textEventRenderer.populateEventMarkers(drawCallMap, eventMarkers, windowStartTime, windowEndTime,
-    //                                        width, height, highwayPosEnd,
-    //                                        farFadeEnd, farFadeLen, farFadeCurve);
+    if (gateLanes.count > 0)
+    {
+        textEventRenderer.activePart = activePart;
+        textEventRenderer.populate(drawCallMap, flipRegions, gateLanes,
+                                   windowStartTime, windowEndTime,
+                                   width, height, highwayPosEnd,
+                                   farFadeEnd, farFadeLen, farFadeCurve);
+        textEventRenderer.populateEventMarkers(drawCallMap, eventMarkers, gateLanes,
+                                               windowStartTime, windowEndTime,
+                                               width, height, highwayPosEnd,
+                                               farFadeEnd, farFadeLen, farFadeCurve);
+    }
 
     // Detect and add animations to drawCallMap (if enabled)
     {
@@ -281,6 +314,10 @@ void SceneRenderer::paint(juce::Graphics &g, int viewportWidth, int viewportHeig
         }
     }
 
+}
+
+void SceneRenderer::execute(juce::Graphics& g)
+{
     // Draw layer by layer, then column by column within each layer
     {
         ScopedPhaseMeasure m(lastPhaseTiming.execute_us, collectPhaseTiming);

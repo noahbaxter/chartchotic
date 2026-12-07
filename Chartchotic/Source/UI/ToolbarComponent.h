@@ -14,9 +14,12 @@
 #include "Controls/PopupMenuButton.h"
 #include "Controls/WriteSubToolbar.h"
 #include "MenuGroup.h"
+#include "ViewMenuPanel.h"
 #include "../Utils/ChartTypes.h"
 #include "../Visual/Utils/DrawingConstants.h"
 #include "ControlConstants.h"
+#include "PartIcon.h"
+#include "../Host/PlayRateMath.h"
 
 class InteractionController;
 #ifdef DEBUG
@@ -30,6 +33,9 @@ public:
     static constexpr float toolbarRatio = TOOLBAR_RATIO;
     static constexpr int maxToolbarHeight = TOOLBAR_MAX_HEIGHT;
     static constexpr int referenceHeight = 36;
+    // Baked once at a size that still looks right scaled up on a large window, rather than
+    // re-rendered every time the toolbar resizes.
+    static constexpr int partIconRenderSize = 64;
     static constexpr float stripFraction = 1.0f;
     static constexpr float logoFontRatio = 0.90f;
 
@@ -52,6 +58,14 @@ public:
     void resized() override;
 
     void loadState();
+    // The monitor pills follow their state flags, wherever those were flipped from.
+    void syncMonitorToggles();
+
+    // The host's playback speed, which the editor reads back every frame so the control
+    // follows REAPER's own slider too. `available` hides the control outside REAPER.
+    void setPlaybackSpeed(double rate, bool keepPitch, bool pitchToggleKnown, bool available);
+    std::function<void(double rate)> onPlaybackSpeedChanged;
+    std::function<void()> onKeepPitchToggled;
     void updateVisibility();
     void setReaperMode(bool isReaper);
     bool isReaperModeActive() const { return reaperMode; }
@@ -90,18 +104,13 @@ public:
     std::function<void(int drumTypeId)> onDrumTypeChanged;
     std::function<void(bool enabled)> onAutoHopoChanged;
     std::function<void(int thresholdIndex)> onHopoThresholdChanged;
-    std::function<void(bool)> onGemsChanged;
-    std::function<void(bool)> onBarsChanged;
-    std::function<void(bool)> onSustainsChanged;
-    std::function<void(bool)> onLanesChanged;
-    std::function<void(bool)> onGridlinesChanged;
-    std::function<void(bool)> onHitIndicatorsChanged;
-    std::function<void(bool)> onTrackChanged;
-    std::function<void(bool)> onLaneSeparatorsChanged;
-    std::function<void(bool)> onStrikelineChanged;
-    std::function<void(bool)> onHighwayChanged;
-    std::function<void(bool)> onStarPowerChanged;
+    // Lane mode dims the gems on every highway, so the editor hears about it the same way the
+    // render toggles do rather than each highway polling the controller.
+    std::function<void(bool)> onLaneToolActive;
+    std::function<void(const ViewOptions&)> onViewChanged;
+    std::function<void(bool)> onUtilityStripToggled;
     std::function<void(bool)> onKick2xChanged;
+    std::function<void()> onExportChart;
     std::function<void(bool)> onDiscoFlipChanged;
     std::function<void(bool)> onDynamicsChanged;
     std::function<void(int noteSpeed)> onNoteSpeedChanged;
@@ -147,14 +156,26 @@ public:
 
     void setLatencyOffsetRange(int minMs, int maxMs);
 
+    // The editor owns the view; the menu shows it and reports edits back through onViewChanged.
+    void setView(const ViewOptions& v) { viewMenu.setView(v); }
+    void setUtilityStripVisible(bool on) { viewMenu.setUtilityStripVisible(on); }
+
     void setHighwayLengthPct(int pct)
     {
         highwayLengthPct = juce::jlimit(HWY_LENGTH_MIN_PCT, HWY_LENGTH_MAX_PCT, pct);
         highwayLengthStepper.setDisplayValue(highwayLengthPct);
     }
 
-    // Expose for scroll-wheel handling in editor
-    ValueStepper& getNoteSpeedStepper() { return noteSpeedStepper; }
+    // Clamps to the full range, overview levels included, and updates the stepper. Does not
+    // fire onNoteSpeedChanged, so the caller decides whether anything else needs to hear it.
+    void setNoteSpeed(int speed)
+    {
+        noteSpeed = juce::jlimit(NOTE_SPEED_LOWEST, NOTE_SPEED_MAX, speed);
+        noteSpeedStepper.setDisplayValue(noteSpeedLabel(noteSpeed));
+        noteSpeedStepper.setAtMin(noteSpeed <= NOTE_SPEED_LOWEST);
+        noteSpeedStepper.setAtMax(noteSpeed >= NOTE_SPEED_MAX);
+    }
+    int getNoteSpeed() const { return noteSpeed; }
     ChartchoticLogo& getLogo() { return logo; }
     WriteSubToolbar& getWriteSubToolbar() { return writeSubToolbar; }
 
@@ -194,10 +215,21 @@ private:
     bool showMultiDifficulty = false;
 
     //==============================================================================
-    // View panel — Modifiers (contextual per instrument)
+    // View panel: the layer list, then the chart rules it opens onto
 
-    PanelSectionHeader modifiersHeader{"Modifiers"};
-    PillToggle starPowerToggle{"Star Power"};
+    ViewMenuPanel viewMenu;
+
+    // Audio monitor, on the strip itself so it is one click away while playing
+    PillToggle monitorClickToggle{"Click"};
+    PillToggle monitorNotesToggle{"Notes"};
+
+    // Playback speed: the button shows the rate and drops a panel to set it.
+    PopupMenuButton speedButton{"1x"};
+    juce::Slider speedSlider{ juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
+    PillToggle keepPitchToggle{"Keep pitch"};
+    PillToggle speedResetButton{"1x"};
+    void layoutSpeedPanel(juce::Component* panel);
+
     PillToggle autoHopoToggle{"Auto HOPO"};
     PillToggle dynamicsToggle{"Dynamics"};
     PillToggle kick2xToggle{"Kick 2x"};
@@ -210,30 +242,13 @@ private:
     enum class ModScope { ALL, GUITAR, DRUMS };
     struct ModToggle { PillToggle* pill; ModScope scope; };
     // Order here = display order in the chart panel (flows left-to-right, 2 per row)
-    std::array<ModToggle, 6> modToggles {{
-        { &starPowerToggle,  ModScope::ALL },
+    std::array<ModToggle, 5> modToggles {{
         { &cymbalsToggle,    ModScope::DRUMS },
         { &dynamicsToggle,   ModScope::DRUMS },
         { &kick2xToggle,     ModScope::DRUMS },
         { &discoFlipToggle,  ModScope::DRUMS },
         { &autoHopoToggle,   ModScope::GUITAR },
     }};
-
-    // View panel — Chart elements
-    PanelSectionHeader chartHeader{"Chart"};
-    PillToggle gemsToggle{"Gems"};
-    PillToggle barsToggle{"Bars"};
-    PillToggle sustainsToggle{"Sustains"};
-    PillToggle lanesToggle{"Lanes"};
-    PillToggle gridlinesToggle{"Gridlines"};
-    PillToggle hitIndicatorsToggle{"Hits"};
-
-    // View panel — Scene elements
-    PanelSectionHeader sceneHeader{"Scene"};
-    PillToggle trackToggle{"Track"};
-    PillToggle laneSeparatorsToggle{"Rails"};
-    PillToggle strikelineToggle{"Strike"};
-    PillToggle highwayToggle{"Hwy"};
 
     //==============================================================================
     // Settings panel (gear icon) — Display, Highway, Sync
@@ -250,6 +265,10 @@ private:
     ValueStepper gemScaleStepper{"Gem Size", "%"};
     ValueStepper barScaleStepper{"Bar Size", "%"};
 
+
+    PanelSectionHeader exportHeader{"Export"};
+    // Momentary, not a mode: the pill resets itself on click.
+    PillToggle exportButton{"Export Chart"};
 
     PanelSectionHeader syncHeader{"Sync"};
     ValueStepper syncOffsetStepper{"Calibration", " ms"};

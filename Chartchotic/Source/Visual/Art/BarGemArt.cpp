@@ -183,6 +183,51 @@ BarRamp barRampWhite()
         { 0.938f, 0xff8a8c8f }, { 1.000f, 0xff808285 } });
 }
 
+BarRamp recolouredRamp(const BarRamp& base, juce::Colour target)
+{
+    // ONE reference stop, the gloss line, and hue, saturation and brightness are all measured
+    // against it. Taking each from whichever stop happened to be highest mixed two different
+    // references together, so recolouring a ramp with its own colour did not give the ramp
+    // back: the rim came out washed out because it was scaled against a saturation the gloss
+    // line never had.
+    juce::Colour reference;
+    float peakBrightness = -1.0f;
+    for (const auto& stop : base)
+        if (stop.second.getBrightness() > peakBrightness)
+        {
+            peakBrightness = stop.second.getBrightness();
+            reference = stop.second;
+        }
+
+    const float peakSaturation = reference.getSaturation();
+    const float peakHue        = reference.getHue();
+
+    BarRamp out;
+    out.reserve(base.size());
+
+    for (const auto& [position, colour] : base)
+    {
+        // Relative to the ramp's own peak, so the gloss line stays the brightest point of the
+        // tube whatever colour it is, instead of every stop clipping to the target.
+        const float b = peakBrightness > 0.0f ? colour.getBrightness() / peakBrightness : 1.0f;
+        const float s = peakSaturation > 0.0f ? colour.getSaturation() / peakSaturation : 1.0f;
+
+        // A tube is not one hue. The stock kick runs orange at the rim up to yellow at the
+        // gloss, and that drift is what makes it read as a lit cylinder rather than a flat
+        // strip. So each stop keeps its distance from the peak's hue and the whole run is
+        // rotated onto the target. Feeding a ramp its own peak colour reproduces it exactly.
+        float hue = target.getHue() + (colour.getHue() - peakHue);
+        hue -= std::floor(hue);
+
+        out.emplace_back(position,
+                         target.withHue(hue)
+                               .withBrightness(juce::jlimit(0.0f, 1.0f, target.getBrightness() * b))
+                               .withSaturation(juce::jlimit(0.0f, 1.0f, target.getSaturation() * s)));
+    }
+
+    return out;
+}
+
 BarRamp barRampKick()
 {
     return makeRamp({
@@ -318,16 +363,15 @@ juce::Image bakeGridline(float thickness, juce::Colour colour, float arch)
     // top of the bow and the ends drop by `arch`, matching the notes' centre-lifted highway
     // curve. Margins match the old marker PNGs (89px) so the drawn width lines up unchanged.
     const int   W        = kGridlineWidth;
-    const float x0       = 89.0f;
-    const float x1       = (float) W - 89.0f;
-    const float cx       = (x0 + x1) * 0.5f;
-    const float half     = (x1 - x0) * 0.5f;
+    const float x0       = kGridlineMargin;
+    const float x1       = (float) W - kGridlineMargin;
     const float endInset = 40.0f;   // horizontal inset of the bottom corners -> diagonal ends
-    const float topPad   = 12.0f;   // headroom above the centre so the bar never clips row 0
+    const float topPad   = kGridlineTopPad;
 
-    auto arc = [&](float x) { float t = (x - cx) / half; return arch * t * t; };
+    // Offset so the top edge sits half a thickness above the shared centreline.
+    auto arc = [&](float x) { return gridlineCentreY(x, thickness, arch) - topPad - thickness * 0.5f; };
 
-    const int H = (int) std::ceil(topPad + thickness + std::abs(arch) + 12.0f);
+    const int H = gridlineCanvasHeight(thickness, arch);
     juce::Image img(juce::Image::ARGB, W, H, true);
     juce::Graphics g(img);
 
@@ -360,7 +404,9 @@ juce::Image bakeBar(const BarRamp& ramp,
                     juce::Rectangle<int> canvas,
                     juce::Rectangle<int> contentBounds,
                     float thickness,
-                    float centreLineAlpha)
+                    float centreLineAlpha,
+                    float outlineAlpha,
+                    juce::Colour outlineColour)
 {
     juce::Image img(juce::Image::ARGB, canvas.getWidth(), canvas.getHeight(), true);
 
@@ -391,6 +437,57 @@ juce::Image bakeBar(const BarRamp& ramp,
                 bd.setPixelColour(px, py, cov >= 1.0f ? col : col.withAlpha(cov));
             }
         }
+    }
+
+    // --- Outline: the tube's own silhouette lit up, so a HOPO bar is the note's colour with a
+    // bright edge rather than a bar in a different colour. Traced off the alpha rather than from
+    // the geometry -- erode the solid mask, keep what the erosion dropped -- so it follows the
+    // arc for free. Drawn here, while the tube is alone in the image: the caps then paint over
+    // its ends, which is what stops the rim at the purple without an inset to tune. ---
+    if (outlineAlpha > 0.0f)
+    {
+        const int W = canvas.getWidth(), H = canvas.getHeight();
+        const float sy = contentBounds.getHeight() / kSrcH;
+        const int r = juce::jmax(1, juce::roundToInt(kTubeH * sy * thickness * kBarOutlineWidth));
+
+        juce::Image::BitmapData bd(img, juce::Image::BitmapData::readWrite);
+        std::vector<uint8_t> solid((size_t) W * H), eroded((size_t) W * H);
+
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x)
+                solid[(size_t) y * W + x] =
+                    bd.getPixelColour(x, y).getAlpha() >= kBarOutlineSolidAlpha ? 1 : 0;
+
+        // Separable erosion: a square window is the two 1D passes, and at this canvas size the
+        // circular one is not worth the pass it would cost.
+        auto erodeLine = [](const std::vector<uint8_t>& src, std::vector<uint8_t>& dst,
+                            int len, int count, int stride, int step, int radius)
+        {
+            for (int i = 0; i < count; ++i)
+                for (int j = 0; j < len; ++j)
+                {
+                    uint8_t m = 1;
+                    for (int d = -radius; d <= radius && m; ++d)
+                    {
+                        const int k = j + d;
+                        m = (k < 0 || k >= len) ? 0 : src[(size_t) i * stride + (size_t) k * step];
+                    }
+                    dst[(size_t) i * stride + (size_t) j * step] = m;
+                }
+        };
+
+        std::vector<uint8_t> pass((size_t) W * H);
+        erodeLine(solid, pass, W, H, W, 1, r);
+        erodeLine(pass, eroded, H, W, 1, W, r);
+
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x)
+            {
+                const size_t i = (size_t) y * W + x;
+                if (!solid[i] || eroded[i]) continue;
+                bd.setPixelColour(x, y, bd.getPixelColour(x, y)
+                                            .interpolatedWith(outlineColour, outlineAlpha));
+            }
     }
 
     // --- Shadow sliver on the tube along each cap's inner edge, then the

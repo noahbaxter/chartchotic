@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+#include <iterator>
 #include <vector>
 #include "../Visual/Utils/DrawingConstants.h"
 
@@ -17,6 +19,31 @@ constexpr int NOTE_SPEED_BEMANI_MAX  = 30;
 constexpr int NOTE_SPEED_BEMANI_DEFAULT = 12;
 // Conversion factor: bemani flat viewport shows ~1.7x more readable area than perspective
 constexpr float NOTE_SPEED_BEMANI_RATIO = 12.0f / 7.0f;
+
+// Below NOTE_SPEED_MIN the stepper carries on into overview levels: a fixed stretch of chart,
+// with gems drawn as plain ticks and sections banded, for getting around rather than reading.
+// Speed 1 is the first level, 0 the next, and so on down to NOTE_SPEED_LOWEST.
+constexpr double NOTE_SPEED_OVERVIEW_SECONDS[] = { 8.0, 15.0, 30.0, 60.0 };
+constexpr int    NOTE_SPEED_OVERVIEW_LEVELS    = (int)std::size(NOTE_SPEED_OVERVIEW_SECONDS);
+constexpr int    NOTE_SPEED_LOWEST             = NOTE_SPEED_MIN - NOTE_SPEED_OVERVIEW_LEVELS;
+
+inline bool isOverviewSpeed(int speed) { return speed < NOTE_SPEED_MIN; }
+
+// Seconds of chart on screen at this speed, before the bemani ratio. 7.87 is the default
+// highway length in world units, so at speed N notes take 7.87/N seconds to reach the strikeline.
+inline double noteSpeedWindowSeconds(int speed)
+{
+    if (!isOverviewSpeed(speed)) return 7.87 / (double)speed;
+    const int level = std::clamp(NOTE_SPEED_MIN - 1 - speed, 0, NOTE_SPEED_OVERVIEW_LEVELS - 1);
+    return NOTE_SPEED_OVERVIEW_SECONDS[level];
+}
+
+// The stepper shows a speed as its number and an overview level as the span it shows.
+inline juce::String noteSpeedLabel(int speed)
+{
+    if (!isOverviewSpeed(speed)) return juce::String(speed);
+    return juce::String((int)noteSpeedWindowSeconds(speed)) + "s";
+}
 
 // Gem Scale (continuous %)
 constexpr int GEM_SCALE_MIN_PCT     = 20;
@@ -69,6 +96,9 @@ constexpr bool DEFAULT_SHOW_GEMS        = true;
 constexpr bool DEFAULT_SHOW_BARS        = true;
 constexpr bool DEFAULT_SHOW_SUSTAINS    = true;
 constexpr bool DEFAULT_SHOW_LANES       = true;
+// The phrase toggles live in DrawingConstants so the renderers can default their own members
+// from them. They used to be declared here alone, leaving each renderer a hardcoded true that
+// only agreed with this by luck, and disagreed the moment one of these changed.
 constexpr bool DEFAULT_SHOW_GRIDLINES   = true;
 constexpr bool DEFAULT_SHOW_HIT_INDICATORS = true;
 constexpr bool DEFAULT_SHOW_STAR_POWER  = true;
@@ -97,21 +127,30 @@ constexpr float TOOLBAR_RATIO          = 0.06f;  // fraction of editor width
 constexpr int   TOOLBAR_MAX_HEIGHT     = 100;    // cap (px)
 
 // Sub-toolbar (write mode row below main strip)
-constexpr bool  SUBTOOLBAR_SHOW_LABELS = true;   // tiny group headers above controls
+// The controls read as what they are, so the headers mostly restated them and cost a row of
+// height doing it.
+constexpr bool  SUBTOOLBAR_SHOW_LABELS = false;  // tiny group headers above controls
 constexpr float SUBTOOLBAR_HEIGHT_RATIO = SUBTOOLBAR_SHOW_LABELS ? 1.1f : 0.85f;
 
-// Sub-toolbar control scaling
-constexpr float SUBTOOLBAR_WIDTH_SCALE  = 0.85f; // shrink/grow all control widths
+// Sub-toolbar control scaling. Buttons are squares; widths below are in squares.
 constexpr float SUBTOOLBAR_HEIGHT_SCALE = 0.80f; // shrink/grow control height (rest becomes padding)
 constexpr float SUBTOOLBAR_PAD_TOP      = 0.0f;  // extra space above controls (fraction of control area)
 constexpr float SUBTOOLBAR_PAD_BOTTOM   = 0.1f; // extra space below controls (fraction of control area)
-constexpr float SUBTOOLBAR_MODE_W    = 5.0f;
-constexpr float SUBTOOLBAR_BAR_W     = 2.5f;
-constexpr float SUBTOOLBAR_SNAP_W    = 1.5f;
-constexpr float SUBTOOLBAR_STEP_W    = 3.0f;
-constexpr float SUBTOOLBAR_MOD_W     = 10.0f;
-constexpr float SUBTOOLBAR_CYM_W     = 1.5f;
-constexpr float SUBTOOLBAR_COL_GAP   = 2.0f;
+constexpr float SUBTOOLBAR_FIT_FRACTION = 0.96f; // widest share of the row the controls may take
+constexpr float SUBTOOLBAR_VIEW_SQUARES = 3.5f;
+// Tight like a tool palette: items in a group sit all but flush, and the gap between groups is
+// wide enough that the clusters read as separate tools rather than one long strip. The grouping
+// does the work the removed headers used to.
+constexpr float SUBTOOLBAR_GROUP_GAP    = 1.1f;
+constexpr float SUBTOOLBAR_ITEM_GAP     = 0.04f;
+// Left margin, as a share of a square. The row starts here rather than centring, so the mode
+// selector sits where the eye lands first and the groups spread into the width instead of
+// floating in the middle of it.
+constexpr float SUBTOOLBAR_LEFT_MARGIN  = 0.8f;
+
+// How long a control has to be hovered before its tooltip shows. Long enough not to fire while
+// the cursor crosses the bar on its way somewhere else.
+constexpr int   TOOLTIP_DELAY_MS = 600;
 
 // Footer
 constexpr float FOOTER_RATIO       = 0.055f;
@@ -155,11 +194,16 @@ enum class Part
     PRO_BASS,           // PART REAL_BASS, PART REAL_BASS_22
     PRO_KEYS,           // PART REAL_KEYS_X/H/M/E (separate track per difficulty)
 
-    // Not an instrument: the song-scoped EVENTS track (sections, [coda]). Carries a Part so
-    // it flows through discovery and the write path, which are keyed on Part throughout.
-    // isHighwayRenderable() is a whitelist, so it stays out of slots and the part picker.
+    // Not an instrument: the song-scoped EVENTS track (sections, [coda]). Carries a Part so it
+    // flows through discovery, the parts menu and the write path, which are keyed on Part
+    // throughout. isHighwayRenderable() is a whitelist, so it never gets a slot or a highway.
     EVENTS,             // EVENTS
 };
+
+// The non-instrument tracks. Grouped apart from the parts in the menu, because "which track is
+// my guitar" and "which track is my EVENTS" are different questions. One member today: BEAT
+// restates the tempo map and VENUE is Rock Band staging, so neither earned a column.
+inline bool isUtilityPart(Part p) { return p == Part::EVENTS; }
 
 // How a Part renders on the highway — determines interpreter, lane count, gem style
 enum class RenderType
@@ -265,6 +309,9 @@ inline int getPartSortOrder(Part p)
         case Part::ELITE_DRUMS: return 11;
         case Part::VOCALS:      return 12;
         case Part::HARMONIES:   return 13;
+        // After every instrument. Its column group already puts it last; this keeps the sort
+        // agreeing with that rather than relying on the grouping alone.
+        case Part::EVENTS:      return 20;
         default:                return 99;
     }
 }
@@ -287,7 +334,27 @@ inline juce::String getPartDisplayName(Part p)
         case Part::PRO_GUITAR:  return "Pro Gtr";
         case Part::PRO_BASS:    return "Pro Bass";
         case Part::PRO_KEYS:    return "Pro Keys";
+        case Part::EVENTS:      return "Events";
         default:                return "Unknown";
+    }
+}
+
+// Five icons cover fourteen parts, so the variants are told apart by a letter in the corner
+// rather than by art of their own. Empty for the part an icon already means on its own.
+inline juce::String getPartBadge(Part p)
+{
+    switch (p) {
+        case Part::RHYTHM:      return "R";
+        case Part::GUITAR_COOP: return "C";
+        case Part::ELITE_DRUMS: return "E";
+        // 6-fret, which is what GHL is; the pick glyph it wants is not in a system font.
+        case Part::GHL_GUITAR:
+        case Part::GHL_BASS:    return "6";
+        case Part::PRO_GUITAR:
+        case Part::PRO_BASS:
+        case Part::PRO_KEYS:    return "P";
+        case Part::HARMONIES:   return "H";
+        default:                return {};
     }
 }
 
@@ -308,7 +375,17 @@ inline PartIconData getPartIcon(Part p)
         case Part::PRO_BASS:    return { BinaryData::icon_bass_png,   BinaryData::icon_bass_pngSize };
         case Part::KEYS:
         case Part::PRO_KEYS:    return { BinaryData::icon_keys_png,   BinaryData::icon_keys_pngSize };
-        default:                return { BinaryData::icon_guitar_png, BinaryData::icon_guitar_pngSize };
+        case Part::VOCALS:
+        case Part::HARMONIES:   return { BinaryData::icon_vocals_png, BinaryData::icon_vocals_pngSize };
+        case Part::GUITAR:
+        case Part::GUITAR_COOP:
+        case Part::RHYTHM:
+        case Part::GHL_GUITAR:
+        case Part::PRO_GUITAR:  return { BinaryData::icon_guitar_png, BinaryData::icon_guitar_pngSize };
+        // The guitar-likes are listed rather than defaulted so a part with no icon of its own
+        // says so instead of wearing a guitar. EVENTS is not an instrument and there is no art
+        // that means it; callers draw its name instead.
+        default:                return { nullptr, 0 };
     }
 #else
     juce::ignoreUnused(p);

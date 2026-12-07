@@ -3,6 +3,7 @@
 #include "AuthoringTypes.h"
 #include "AuthoringConfig.h"
 #include "../UI/ControlConstants.h"
+#include "../Visual/PhraseMath.h"
 #include <vector>
 
 //==============================================================================
@@ -24,6 +25,7 @@ enum class ModifierGroup
     Cymbal,    // bool
     Flam,      // bool
     Force,     // GuitarForce: None / Hopo / Strum / Tap
+    LaneType,  // PhraseTarget: Lane1 / Lane2
 };
 
 struct ModifierSlot
@@ -40,8 +42,23 @@ struct ModifierSlot
 //
 // An instrument with fewer than five slots returns a shorter list, and the
 // leftover keys stay inert rather than doing something surprising.
-inline std::vector<ModifierSlot> modifierSlotsFor(RenderType type)
+inline std::vector<ModifierSlot> modifierSlotsFor(RenderType type, bool laneTool)
 {
+    // The lane tool picks a kind instead of a note type, on instruments that have two. Elite
+    // has one roll-lane pitch per pad and no variant, so it gets no slots and its columns come
+    // from the drag. See LaneMath.h for why this is picked rather than derived.
+    if (laneTool)
+    {
+        const auto* cfg = getAuthoringConfig(type);
+        if (cfg == nullptr || cfg->phrasePitch == nullptr) return {};
+        if (cfg->phrasePitch(PhraseTarget::Lane2, SkillLevel::EXPERT, 0) < 0) return {};
+
+        return {
+            { ModifierGroup::LaneType, (int)PhraseTarget::Lane1, "one lane" },
+            { ModifierGroup::LaneType, (int)PhraseTarget::Lane2, "two lanes" },
+        };
+    }
+
     switch (type)
     {
         // Dynamics come from velocity on every drum type. The Cymbal slot is present only
@@ -51,9 +68,10 @@ inline std::vector<ModifierSlot> modifierSlotsFor(RenderType type)
         case RenderType::FIVE_LANE_DRUMS:
         case RenderType::ELITE_DRUMS:
         {
+            // Soft to loud, so normal sits between the two it is the middle of.
             std::vector<ModifierSlot> slots = {
-                { ModifierGroup::Dynamic, (int)DrumDynamic::Normal, "normal" },
                 { ModifierGroup::Dynamic, (int)DrumDynamic::Ghost,  "ghost"  },
+                { ModifierGroup::Dynamic, (int)DrumDynamic::Normal, "normal" },
                 { ModifierGroup::Dynamic, (int)DrumDynamic::Accent, "accent" },
             };
             const auto* cfg = getAuthoringConfig(type);

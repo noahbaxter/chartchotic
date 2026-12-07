@@ -23,6 +23,7 @@
 #include "../Utils/DrawingConstants.h"
 #include "../Utils/Frame.h"
 #include "../Utils/FrameRenderer.h"
+#include "../Utils/GemLookup.h"
 #include "HighwayRenderer.h"
 
 namespace PositionConstants { struct RenderTypeConfig; }
@@ -35,6 +36,14 @@ public:
     bool showGems = true;
     bool showBars = true;
     float barModeDim = 1.0f;
+    // Nothing else dims the hand gems, so the dim doubles as the bar-mode flag. In bar mode the
+    // bars are what you are editing, so they draw above the lanes and phrases instead of under
+    // them -- a fill covers the whole column, and a kick buried in one cannot be aimed at.
+    bool barModeActive() const { return barModeDim < 1.0f; }
+    // Phrase view: grow each fill's activation gem so the note that triggers star power stands out.
+    bool showActivation = false;
+    // SP and Phrase views: how far the gems fade back under the phrases drawn over them.
+    float phraseDim = 1.0f;
     float noteCurvatureGuitar = PositionConstants::NOTE_CURVATURE;
     float noteCurvatureDrums = PositionConstants::NOTE_CURVATURE;
     PositionConstants::ElementScale gemScale = PositionConstants::GEM_SCALE;
@@ -96,9 +105,15 @@ public:
     // Used to key off a null imageOverride, which broke when every ghost started passing one.
     bool ghostPass = false;
 
-    struct SelectedGem { int lane; double time; };
+    using SelectedGem = GemLookup::Gem;
     std::vector<SelectedGem> selectedGems;
     std::vector<SelectedGem> eraseTargets;
+    // Lane tool: notes the lane being drawn will capture. They keep full strength through the
+    // phrase dim, so which notes are in play reads at a glance.
+    std::vector<SelectedGem> highlightedGems;
+
+    // Valid once populate() has sorted the lists, which it does first.
+    bool isHighlighted(int lane, double time) const { return GemLookup::contains(highlightedGems, lane, time); }
 
     struct NoteHitBox
     {
@@ -136,6 +151,16 @@ private:
 
     SharedFrameContext buildFrameContext(float position);
     void drawNoteRow(const TimeBasedTrackFrame& gems, float position, double frameTime);
+
+    // Overview levels draw each gem as a flat tick in its lane's colour. A long window holds
+    // far more notes than the art path is built to blit, and at that size the art reads as
+    // noise anyway; the tick keeps lane, colour, selection and the hit box.
+    bool overviewMode = false;
+    void drawNoteRowOverview(const TimeBasedTrackFrame& gems, float position, double frameTime);
+    bool isOverviewBar(uint column, const GemWrapper& gw) const;
+    juce::Rectangle<float> overviewTickRect(uint column, const GemWrapper& gw, float position) const;
+    static void pushOverviewTick(DrawCallMap& map, DrawOrder order, uint column,
+                                 juce::Rectangle<float> tick, juce::Colour colour);
     void appendGemSprites(uint gemColumn, const GemWrapper& gemWrapper, float position,
                           double frameTime, const SharedFrameContext& ctx,
                           Render::Frame& outFrame,
@@ -150,6 +175,7 @@ private:
                        bool kickFlam);
 
     const PositionConstants::OverlayAdjust& getOverlayAdjustForGem(Gem gem, bool isDrums, bool hiHat, bool hiHatOpen) const;
+    juce::Image* activationRecut(juce::Image* image, uint gemColumn, Gem gem) const;
 
     // True when this gem renders the elite Hi-Hat gem art (col 2, not star-power, not Indifferent)
     // -- mirrors getDrumGlyphImage's hi-hat branch so the overlay adjust matches the drawn glyph.
@@ -167,7 +193,6 @@ private:
         int   gemColumn;
         bool  isDrums;
         float gemBaseW;            // base width before scale
-        float gemBaseH;            // base height before scale
         float hScale;              // height scale multiplier
         float overlayBaseW;        // width the overlay's HEIGHT comes from. Whole lane, like
                                    // gemBaseW: the sprite rect already carries any squish
@@ -179,17 +204,20 @@ private:
                               const CurvedSwapArgs& args);
 
     // Curved note image cache (per (image, column, isDrums))
+    //
+    // Every field is a fraction of the gem's FULL source canvas as drawn, so the draw site
+    // rebuilds the rect without knowing what the bake trimmed or padded. Expressing it against
+    // the canvas rather than against the bake is what makes the numbers scale-invariant: the
+    // old `contentFraction = srcH/destH` was a ratio against a padding of `ceil(maxShift) + 2`
+    // whole pixels, which is 6.25% of a 32px bake and 3.1% of a 64px one, so both the height
+    // and the offset stepped at every bucket boundary and the gem jumped as it travelled.
     struct CurvedImageEntry
     {
         juce::Image image;
-        float yOffsetFraction;  // baseline shift as fraction of dest height
-        // Rows of the baked image that are glyph rather than arc padding. Sprite height is
-        // derived from the CONTENT (contentHeight / contentFraction), never from the padded
-        // image's aspect: the padding is `ceil(maxShift) + 2` whole pixels, which is a bigger
-        // slice of a small bake than a large one, so sizing off the image aspect made a gem's
-        // height drift with its bake bucket — visible as a flam changing height as its width
-        // slider moves.
-        float contentFraction = 1.0f;
+        float wFraction = 1.0f;        // baked width  / full canvas width
+        float hFraction = 1.0f;        // baked height / full canvas height
+        float xOffsetFraction = 0.0f;  // bake centre - canvas centre, over canvas width
+        float yOffsetFraction = 0.0f;  // bake centre - canvas centre, over canvas height
     };
 
     // Cache key includes curvature (quantized to 1e-4) so dragging the curvature
@@ -217,6 +245,17 @@ private:
     // baking a new one every frame.
     static constexpr int CURVE_BAKE_MIN_WIDTH = 32;
     static int curveSizeBucket(float drawnWidthPx, int sourceWidth);
+
+    // Arc padding, as a fraction of the baked content height rather than a fixed pixel count.
+    // A constant pad is a different share of every bucket, which is the snap this replaces.
+    static constexpr float CURVE_BAKE_PAD_FRACTION = 0.02f;
+
+    // Gem art is mostly transparent margin: measured across the real assets, note canvases are
+    // 43.5% visible and hopos 22.9%, so 2.3x of every gem blit was blending nothing. The bake
+    // keeps only the visible box and the entry's fractions put it back where it belongs.
+    static constexpr juce::uint8 CURVE_VISIBLE_ALPHA = 2;
+    const juce::Rectangle<int>& visibleBoundsOf(juce::Image* src);
+    std::map<std::tuple<void*, int, int>, juce::Rectangle<int>> visibleBoundsCache;
 
     // When set, getCurvedImage warps across THESE coords instead of a single lane's. Only the
     // elite Stomp/Splash bar uses it, which spans the ~3-lane pedal zone (off-centre), so its

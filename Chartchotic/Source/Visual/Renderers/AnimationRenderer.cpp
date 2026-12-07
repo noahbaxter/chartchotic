@@ -39,7 +39,10 @@ void AnimationRenderer::triggerAnimationForColumn(uint gemColumn, Gem gemType, b
     uint kick2xColumn = (activePart == Part::ELITE_DRUMS) ? (uint)ELITE_KICK_2X_COLUMN
                                                           : (uint)DRUM_KICK_2X_COLUMN;
     bool is2xKick = isDrums && gemColumn == kick2xColumn;
-    animationManager.triggerHit(gemColumn, activePart, is2xKick, gemType, starPower);
+    // White only when the gem itself is drawn white: in a star power phrase AND with star
+    // power shown. Taking the phrase flag alone flashed white over gems drawn in lane colour.
+    const bool spShown = starPower && (bool)state.getProperty("starPower");
+    animationManager.triggerHit(gemColumn, activePart, is2xKick, gemType, spShown);
 }
 
 //==============================================================================
@@ -181,11 +184,13 @@ void AnimationRenderer::renderKickAnimation(juce::Graphics &g, const AnimationCo
 
     juce::Image* animFrame = nullptr;
     if (useWhiteSP) {
+        // Star power flattens every colour to white, so this one stays as it is.
         animFrame = assetManager.getHitAnimationFrame(anim.currentFrame);
-    } else if (isGuitar && anim.isOpen) {
-        animFrame = assetManager.getOpenAnimationFrame(anim.currentFrame);
     } else {
-        animFrame = assetManager.getKickAnimationFrame(anim.currentFrame);
+        // The flash belongs to the bar it came off, so it follows that bar's colour: a kick
+        // recoloured green flashing stock orange looks like a different note being hit.
+        animFrame = assetManager.getBarHitFrame(anim.currentFrame, activePart,
+                                                isGuitar && anim.isOpen, anim.is2xKick);
     }
 
     if (animFrame)
@@ -277,16 +282,26 @@ void AnimationRenderer::renderFretAnimation(juce::Graphics &g, const AnimationCo
     bool isGuitar = isGuitarLike(activePart);
     bool isDrums = !isGuitar;
 
-    auto hitFrame = assetManager.getHitAnimationFrame(anim.currentFrame);
-
     // Use white flare for SP, purple for tap, otherwise colored
     bool useWhite = (anim.starPower && hitTypeConfig.spWhiteFlare);
     bool usePurple = (isGuitar && anim.gemType == Gem::TAP_ACCENT && hitTypeConfig.tapPurpleFlare);
+
+    // The first frames sit under the flare, which carries the colour. Past it the flash frame
+    // is all that is left, so it takes the flare's colour itself rather than trailing off white.
+    auto hitFrame = assetManager.getHitAnimationFrame(anim.currentFrame);
+    if (!useWhite && anim.currentFrame > HIT_FLARE_MAX_FRAME)
+    {
+        const auto trail = usePurple ? LaneColours::bright(LaneColours::purple)
+                                     : assetManager.getNoteColour(anim.lane, activePart, anim.gemType, false);
+        hitFrame = assetManager.getHitAnimationFrameTinted(anim.currentFrame, trail);
+    }
     auto flareImage = useWhite
         ? assetManager.getHitFlareWhiteImage()
         : usePurple
             ? assetManager.getHitFlarePurpleImage()
-            : assetManager.getHitFlareImage(anim.lane, activePart);
+            // The gem that was hit, so a hi-hat flashes as a hi-hat rather than as the tom
+            // sharing its lane. HitAnimation has carried the gem all along.
+            : assetManager.getHitFlareImage(anim.lane, activePart, anim.gemType);
 
     bool barNote = isBarNote(anim.lane, activePart);
     uint colIdx = resolveLaneIndex(anim.lane);

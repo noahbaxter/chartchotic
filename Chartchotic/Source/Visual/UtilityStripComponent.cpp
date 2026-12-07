@@ -1,4 +1,6 @@
 #include "UtilityStripComponent.h"
+#include "../DebugTools/Perf.h"
+#include "../Midi/Utils/MidiTypes.h"
 
 namespace
 {
@@ -70,6 +72,35 @@ namespace
             col = InstrumentMapper::getGuitarColumn(pitch, skill);
 
         return col == (uint)-1 ? -1 : (int)col;
+    }
+
+    // Whether a 4-lane drum note is drawn as a cymbal, which is what decides its colour.
+    // Yellow, blue and green are cymbals by DEFAULT: a tom marker (110/111/112) spanning the
+    // note is what makes it a tom. So a map that always used the pad colour was showing the
+    // tom colour for the notes that are most often cymbals.
+    //
+    // Elite is not asked: there the lane itself is a cymbal or a drum, and getLaneColour
+    // already knows. Guitar has no cymbals at all.
+    bool isCymbalNote(const UtilityStripComponent::NoteSource& src, int column, PPQ at)
+    {
+        if (src.notes == nullptr || !isDrumLike(src.part)) return false;
+        if (getRenderType(src.part) == RenderType::ELITE_DRUMS) return false;
+
+        using Drums = MidiPitchDefinitions::Drums;
+        uint marker = 0;
+        switch (column)
+        {
+        case 2: marker = (uint)Drums::TOM_YELLOW; break;
+        case 3: marker = (uint)Drums::TOM_BLUE;   break;
+        case 4: marker = (uint)Drums::TOM_GREEN;  break;
+        default: return false;    // kick and snare are never cymbals
+        }
+
+        for (const auto& m : *src.notes)
+            if (m.pitch == marker && m.startPPQ <= at && at < m.endPPQ)
+                return false;     // marked as a tom for this stretch
+
+        return true;
     }
 
     // Columns the part actually has, left to right. Gem column indices are neither
@@ -276,13 +307,9 @@ void UtilityStripComponent::resolveMeasureNumbers(const View& v) const
         claimNumberRow({ tabTop - m.labelMinGap, tabTop + m.playheadTabH + m.labelMinGap });
     }
 
-    if (!filterOn(2)) return;
-
     // The bar under the cursor, on the same guards drawHover draws its line by: where that
     // line is suppressed there is no cursor number to place either.
-    if (hoverY >= 0
-        && !(dragActive && dragCommand == StripCommand::UpdateMove)
-        && !(hoverSection >= 0 && hoverSection == stickyIndex(v)))
+    if (hoverY >= 0 && !(hoverSection >= 0 && hoverSection == stickyIndex(v)))
     {
         double barQN = snappedBarQN(hoverY, v);
         float y = (float)yForQN(barQN, v);
@@ -309,7 +336,7 @@ void UtilityStripComponent::resolveMeasureNumbers(const View& v) const
         {
             if (framePlates[i].isEmpty()) continue;
 
-            double qn = list[i].position.toDouble() + movePreviewQN(i);
+            double qn = list[i].position.toDouble();
             if (qn < v.startQN || qn > v.endQN) continue;
 
             float y = (float)yForQN(qn, v);
@@ -420,7 +447,7 @@ double UtilityStripComponent::chunkLineAtOrBefore(double qn, const View& v) cons
     // Below a bar the answer is inside the bar `qn` falls in, so there is nothing to walk:
     // beats are counted from that bar's own start, which keeps them right across a meter
     // change instead of drifting from the origin.
-    if (step < barLen - GridMath::TICK)
+    if (GridMath::before(step, barLen))
     {
         double barStart = barLineAtOrBefore(qn);
         double past = std::floor((qn - barStart) / step + 1.0e-9);
@@ -464,11 +491,6 @@ void UtilityStripComponent::drawHover(juce::Graphics& g, const View& v) const
 {
     if (hoverY < 0) return;
 
-    // Mid-move the section being dragged is already drawn at the bar it would land on, with
-    // its own line and number. Adding the cursor's own pair on top of it leaves you reading
-    // which of two markers a few pixels apart is the one you are placing.
-    if (dragActive && dragCommand == StripCommand::UpdateMove) return;
-
     // Over the frozen label, that section's own line and number stand in for this one.
     // Two numbers a few pixels apart, one for the bar under the cursor and one for the
     // section it would jump to, reads as a glitch rather than as two facts.
@@ -504,7 +526,7 @@ void UtilityStripComponent::drawChunkLines(juce::Graphics& g, const View& v) con
         int barsIn = measure - groupAnchorMeasure(qn);
 
         double barLen = std::max(0.25, barLengthQN(tempoMap, qn));
-        bool subBar = step < barLen - GridMath::TICK;
+        bool subBar = GridMath::before(step, barLen);
         int chunk = std::max(1, (int)std::lround(step / barLen));
 
         // Subdivisions go down first and dimmer, so the bar they belong to still reads as the
@@ -512,7 +534,7 @@ void UtilityStripComponent::drawChunkLines(juce::Graphics& g, const View& v) con
         if (subBar)
         {
             g.setColour(UtilityColours::subBarLine);
-            for (double sub = qn + step; sub < qn + barLen - GridMath::TICK; sub += step)
+            for (double sub = qn + step; GridMath::before(sub, qn + barLen); sub += step)
             {
                 float sy = (float)yForQN(sub, v);
                 if (sy < top || sy > bottom) continue;
@@ -534,7 +556,7 @@ void UtilityStripComponent::drawChunkLines(juce::Graphics& g, const View& v) con
 
         // Only the heavy lines get a number, and only faintly. Numbering every chunk was the
         // obnoxious version; numbering none of them left the ruler with nothing to read off.
-        if (major && filterOn(2)) claimNumber(y, qn, NumberWeight::Grid);
+        if (major) claimNumber(y, qn, NumberWeight::Grid);
     }
 }
 
@@ -554,8 +576,9 @@ void UtilityStripComponent::drawNotes(juce::Graphics& g, const View& v) const
         if (src.notes == nullptr) continue;
 
         const auto& columns = displayColumns(src.part);
-        // Guitar-likes share the 5-fret column layout, the same normalisation the renderers use.
-        Part colourPart = isGuitarLike(src.part) ? Part::GUITAR : src.part;
+        // The part's own colours. Guitar-likes share the 5-fret column LAYOUT, which is what
+        // displayColumns is for, but they no longer share a palette.
+        Part colourPart = src.part;
 
         const float x0 = inset + s * sourceW;
         const float laneW = sourceW / (float)columns.size();
@@ -584,7 +607,12 @@ void UtilityStripComponent::drawNotes(juce::Graphics& g, const View& v) const
             // Muted hard: the map is a glance reference for "oh right, that part", not a
             // surface you reach for. Full lane colour reads as interactive.
             g.setColour(assetManager != nullptr
-                        ? assetManager->getLaneColour((uint)col, colourPart, false)
+                        // No gem here, only MIDI: the map draws from raw notes, so it resolves
+                        // the tom markers itself and says which kind it means outright.
+                        ? assetManager->getGlanceColour((uint)col, colourPart,
+                                                        isCymbalNote(src, col, n.startPPQ)
+                                                            ? AssetManager::LaneKind::Cymbal
+                                                            : AssetManager::LaneKind::Pad)
                               .withMultipliedSaturation(NOTE_MAP_SATURATION)
                               .withAlpha(NOTE_MAP_ALPHA)
                         : UtilityColours::noteMark);
@@ -599,7 +627,7 @@ juce::Rectangle<int> UtilityStripComponent::sectionHeaderBounds(size_t index, co
     if (sections == nullptr || index >= sections->getSections().size()) return {};
     const auto& list = sections->getSections();
     const auto& s = list[index];
-    float y = (float)yForQN(s.position.toDouble() + movePreviewQN(index), v);
+    float y = (float)yForQN(s.position.toDouble(), v);
 
     // Capped at the strip's edge, so a long name is trimmed rather than running off it. The
     // plate is the hit test too, so what you can click stays what you can see.
@@ -735,15 +763,6 @@ int UtilityStripComponent::sectionHeaderAt(juce::Point<int> p) const
     return -1;
 }
 
-int UtilityStripComponent::sectionNameAt(juce::Point<int> p) const
-{
-    auto plates = labelPlates(visibleRange());
-
-    for (size_t i = 0; i < plates.size(); ++i)
-        if (!plates[i].isEmpty() && plates[i].contains(p)) return (int)i;
-    return -1;
-}
-
 // Where each section's name plate goes, empty for the ones that do not get one. Zoomed
 // out far enough, sections are a few pixels apart and every plate lands on the one below
 // it: a column of half-covered names is less readable than no names at all. So a plate is
@@ -798,15 +817,50 @@ std::vector<juce::Rectangle<int>> UtilityStripComponent::labelPlates(const View&
     for (int i = 0; i < (int)list.size(); ++i)
         place(i, false);
 
+    // Crowded: some name in view lost the pass. Survivors at that density are a scatter of
+    // names with no telling which line they belong to, so the bands take over (alternating,
+    // see drawSectionBands) and only the names that answer a question stay: the section you
+    // are in, the pinned one, and the one under the cursor.
+    sectionsCrowded = false;
+    const int top = trackTop();
+    for (size_t i = 0; i < list.size() && !sectionsCrowded; ++i)
+    {
+        const double qn = list[i].position.toDouble();
+        if (!plates[i].isEmpty() || qn < v.startQN || qn > v.endQN) continue;
+        const float y = (float)yForQN(qn, v);
+        sectionsCrowded = y >= (float)top && y <= (float)bottom;
+    }
+
+    if (sectionsCrowded)
+    {
+        int hovered = -1;
+        if (hoverY >= 0)
+        {
+            const double hoverQN = qnForY(hoverY, v);
+            for (size_t i = 0; i < list.size(); ++i)
+                if (hoverQN >= list[i].position.toDouble() && hoverQN < sectionEndQN(i, v))
+                    hovered = (int)i;
+        }
+
+        std::vector<juce::Rectangle<int>> kept(list.size());
+        for (int i : { litSectionIndex(v), stickyIndex(v), hovered })
+        {
+            if (i < 0 || i >= (int)list.size()) continue;
+            auto plate = plates[(size_t)i].isEmpty() ? sectionHeaderBounds((size_t)i, v) : plates[(size_t)i];
+            if (!plate.isEmpty() && plate.getBottom() <= bottom && plate.getY() >= top)
+                kept[(size_t)i] = plate;
+        }
+        plates = std::move(kept);
+    }
+
     return plates;
 }
 
 // The section the playhead is inside, for the banner over the highway. Empty in the gap
-// between two charts, and empty when sections are filtered off: the strip's own filter is
-// what says whether sections are being shown at all.
+// between two charts.
 juce::String UtilityStripComponent::currentSectionName() const
 {
-    if (sections == nullptr || !filterOn(0)) return {};
+    if (sections == nullptr) return {};
 
     auto v = visibleRange();
     double now = playheadPPQ.toDouble();
@@ -878,8 +932,7 @@ int UtilityStripComponent::songNameAt(juce::Point<int> p) const
 }
 
 // Laid down before anything else, so every line, band and note is drawn onto it. Clipped to
-// the track rather than the whole component: the mode and layer rows above are chrome, and a
-// chart reaching up into them would read as one of them being lit.
+// the track rather than the whole component, so a chart never reaches into the footer.
 void UtilityStripComponent::drawChartGround(juce::Graphics& g, const View& v) const
 {
     if (songs == nullptr) return;
@@ -915,7 +968,7 @@ void UtilityStripComponent::drawSongChunks(juce::Graphics& g, const View& v) con
         auto r = bounds[i].reduced(1, 0);
         bool isCurrent = current != nullptr && &list[i] == current;
 
-        g.setColour((int)i == hoverSongChunk ? UtilityColours::sectionGrabHover
+        g.setColour((int)i == hoverSongChunk ? UtilityColours::songChunkHover
                   : isCurrent                ? UtilityColours::sectionBandCurrent
                                              : UtilityColours::sectionBand);
         g.fillRect(r);
@@ -956,8 +1009,11 @@ void UtilityStripComponent::drawSectionBands(juce::Graphics& g, const View& v) c
         float bandBottom = juce::jlimit(top, bottom, (float)yForQN(qn, v));
         if (bandBottom <= bandTop) continue;
 
+        // Crowded, every other band steps up a shade, so each section reads as its own block
+        // with the names mostly gone.
         g.setColour((int)i == lit ? UtilityColours::sectionBandCurrent
-                                  : UtilityColours::sectionBand);
+                    : (sectionsCrowded && i % 2 == 1) ? UtilityColours::sectionBandAlt
+                                                      : UtilityColours::sectionBand);
         g.fillRect(0.0f, bandTop, w, bandBottom - bandTop);
     }
 }
@@ -1006,74 +1062,51 @@ void UtilityStripComponent::drawSections(juce::Graphics& g, const View& v) const
     // land on, so it answers in the hover's own colour rather than staying structure blue.
     double hoverQN = hoverY >= 0 ? snappedBarQN(hoverY, v) : -1.0;
 
+    auto underCursor = [&](size_t i)
+    {
+        return GridMath::same(list[i].position.toDouble(), hoverQN) || (int)i == hoverSection;
+    };
+
+    // Every line before any label. Drawn together, a later section's line (often one whose
+    // own label lost the collision pass) struck through the names below it when zoomed out.
     for (size_t i = 0; i < list.size(); ++i)
     {
-        // Where it is drawn, which during a move drag is not where it is stored. Everything
-        // below works in preview space so the line, the name and the bar number travel as
-        // one object under the cursor.
-        double qn = list[i].position.toDouble() + movePreviewQN(i);
-        double endQN = sectionEndQN(i, v);
-        if (endQN < v.startQN || qn > v.endQN) continue;
+        double qn = list[i].position.toDouble();
+        if (qn < v.startQN || qn > v.endQN) continue;
+
+        // Crowded, the alternating bands already mark every edge; a line per section on top
+        // of them is the clutter the bands replace.
+        if (sectionsCrowded && !underCursor(i)) continue;
 
         float y = (float)yForQN(qn, v);
+        if (y >= top && y <= top + trackHeight())
+        {
+            g.setColour(underCursor(i) ? UtilityColours::hoverLine : UtilityColours::sectionLine);
+            g.fillRect(0.0f, y, w, m.sectionLineH);
+        }
+    }
+
+    for (size_t i = 0; i < list.size(); ++i)
+    {
+        double qn = list[i].position.toDouble();
+        double endQN = sectionEndQN(i, v);
+        if (endQN < v.startQN || qn > v.endQN) continue;
 
         bool sticky = ((int)i == stickyIndex(v));
         if ((qn < v.startQN || qn > v.endQN) && !sticky) continue;
 
         // The number belongs to the name beside it, so it goes when the name goes. Claimed
         // in resolveMeasureNumbers and drawn with the rest of them.
-        bool labelled = !plates[i].isEmpty();
-
-        bool selected = isSelected((int)i);
-        bool underCursor = GridMath::same(qn, hoverQN);
-
-        // Editing on draws the grab target instead of implying it: this is the exact
-        // rectangle sectionHeaderAt hit-tests, so the thing you can drag is the thing you
-        // can see. The line stays thin on top of it, because the band says what you can
-        // grab and the line still has to say where the section actually starts.
-        if (sectionEditing())
-        {
-            auto row = sectionRowBounds(i, v);
-            if (!row.isEmpty())
-            {
-                g.setColour(selected      ? UtilityColours::sectionGrabSelected
-                            : underCursor ? UtilityColours::sectionGrabHover
-                                          : UtilityColours::sectionGrab);
-                g.fillRect(row);
-            }
-        }
-
-        if (y >= top && y <= top + trackHeight())
-        {
-            g.setColour(selected     ? UtilityColours::selectedLine
-                        : underCursor ? UtilityColours::hoverLine
-                                      : UtilityColours::sectionLine);
-
-            g.fillRect(0.0f, y, w, m.sectionLineH
-                                   + (selected ? m.sectionLineSelectedExtra : 0.0f));
-        }
-
-        if (!labelled) continue;
+        if (plates[i].isEmpty()) continue;
 
         g.setFont(m.sectionLabel);
         // Straight from the hit-test bounds, so a pinned label is clickable where it is
         // drawn rather than where its line would have put it.
         auto plate = plates[i];
 
-        // The name lighting up IS the rename affordance: hovering it fills behind the text,
-        // so the thing you click is the thing that changes.
-        bool nameHot = ((int)i == hoverName && renameIndex < 0);
-
-        g.setColour(nameHot ? UtilityColours::namePlateHover
-                            : UtilityColours::background.withAlpha(0.82f));
+        g.setColour(UtilityColours::background.withAlpha(0.82f));
         g.fillRect(plate);
-        if (selected)
-        {
-            g.setColour(UtilityColours::selectedLine);
-            g.drawRect(plate, 1);
-        }
-        g.setColour(nameHot || underCursor ? UtilityColours::uiText
-                                          : UtilityColours::sectionText);
+        g.setColour(underCursor(i) ? UtilityColours::uiText : UtilityColours::sectionText);
         g.drawText(list[i].name, plate.getX() + 3, plate.getY(), plate.getWidth() - 6,
                    plate.getHeight(), juce::Justification::centredLeft, true);
 
@@ -1092,84 +1125,191 @@ void UtilityStripComponent::drawSections(juce::Graphics& g, const View& v) const
     }
 }
 
-// The mode row. Coloured apart from the layer toggles below it on purpose: one says what the
-// strip draws, the other what the mouse does to it, and confusing the two costs you a chart.
-void UtilityStripComponent::drawModes(juce::Graphics& g) const
+//==============================================================================
+// Phrase columns
+
+std::vector<PhraseMath::Kind> UtilityStripComponent::phraseColumns() const
 {
-    g.setColour(UtilityColours::background);
-    g.fillRect(0, 0, getWidth(), m.modeRowH);
+    using Kind = PhraseMath::Kind;
+    using L = ViewLayers::Layer;
+    if (editorView == EditorView::StarPower) return { Kind::StarPower };
+    if (editorView != EditorView::Phrase)    return {};
 
-    g.setFont(m.filter);
-
-    for (int i = 0; i < (int)std::size(MODES); ++i)
-    {
-        auto seg = modeButtonBounds(i).reduced(m.filterGap, m.filterGap);
-        bool on = editMode == MODES[i].mode;
-
-        g.setColour(on ? UtilityColours::modeActiveFill : UtilityColours::panelFill);
-        g.fillRect(seg);
-        g.setColour(on ? UtilityColours::modeActiveLine : UtilityColours::chunkLine);
-        g.drawRect(seg, 1);
-
-        g.setColour(on ? UtilityColours::modeActiveText : UtilityColours::label);
-        g.drawFittedText(juce::String("edit ") + MODES[i].label, seg.reduced(3, 0),
-                         juce::Justification::centred, 1, 0.7f);
-    }
-
-    g.setColour(UtilityColours::border);
-    g.fillRect(0, m.modeRowH - 1, getWidth(), 1);
+    std::vector<Kind> kinds;
+    if (shows(L::StarPower)) kinds.push_back(Kind::StarPower);
+    if (shows(L::Solos))     kinds.push_back(Kind::Solo);
+    if (shows(L::Fills))     kinds.push_back(Kind::Fill);
+    if (shows(L::Bre))       kinds.push_back(Kind::Bre);
+    return kinds;
 }
 
-// A segmented row of toggles, each one lit when its layer is on, so what the strip is
-// showing is readable without opening anything.
-void UtilityStripComponent::drawFilters(juce::Graphics& g) const
+// Read off the first pitch of the kind, which for a fill is 120: the one pitch every part
+// writes, elite included.
+std::vector<PhraseMath::PhraseSpan>
+UtilityStripComponent::phraseSpans(PhraseMath::Kind kind, const NoteSource& source) const
 {
-    g.setColour(UtilityColours::panelFill);
-    g.fillRect(0, m.modeRowH, getWidth(), m.filterRowH);
+    if (source.notes == nullptr) return {};
+    auto kindPitches = PhraseMath::pitches(kind, source.part);
+    if (kindPitches.empty()) return {};
+    return PhraseMath::rangesOf(*source.notes, kindPitches.front());
+}
 
-    g.setFont(m.filter);
+std::optional<double> UtilityStripComponent::codaQN() const
+{
+    if (sections == nullptr || !sections->hasCoda()) return std::nullopt;
+    return sections->getCodaPPQ().toDouble();
+}
 
-    for (int i = 0; i < (int)std::size(filters); ++i)
+juce::Colour UtilityStripComponent::phraseColour(PhraseMath::Kind kind,
+                                                 double startQN, Part part) const
+{
+    switch (kind)
     {
-        auto seg = filterButtonBounds(i).reduced(m.filterGap, m.filterGap);
-        bool on = filters[i].on;
+        case PhraseMath::Kind::StarPower: return UtilityColours::phraseStarPower;
+        case PhraseMath::Kind::Solo:      return UtilityColours::phraseSolo;
 
-        // Follow has three states rather than two: off, on and driving the view, and on but
-        // taken out of gear by a scroll. The third needs its own colour, or a view that has
-        // quietly stopped tracking looks exactly like one that is tracking.
-        bool held = on && i == FILTER_FOLLOW && !followEngaged;
+        // Both read off 120, so each has to ignore the spans that belong to the other.
+        case PhraseMath::Kind::Fill:
+            if (PhraseMath::isBre(startQN, codaQN())) return UtilityColours::phraseInert;
+            return isDrumLike(part) ? UtilityColours::phraseFill : UtilityColours::phraseInert;
 
-        g.setColour(held ? UtilityColours::followHeldFill
-                         : on ? UtilityColours::sectionBandCurrent
-                              : UtilityColours::background);
-        g.fillRect(seg);
-        g.setColour(held ? UtilityColours::followHeldLine
-                         : on ? UtilityColours::sectionLine
-                              : UtilityColours::chunkLine);
-        g.drawRect(seg, 1);
-
-        // Fitted rather than plain: at four across a 200px strip "measures" is wider than
-        // its segment, and a shrunk word reads where a clipped one does not.
-        g.setColour(held ? UtilityColours::followHeldText
-                         : on ? UtilityColours::uiText
-                              : UtilityColours::label);
-        g.drawFittedText(filters[i].label, seg.reduced(3, 0),
-                         juce::Justification::centred, 1, 0.7f);
+        case PhraseMath::Kind::Bre:
+            return PhraseMath::isBre(startQN, codaQN()) ? UtilityColours::phraseBre
+                                                        : UtilityColours::phraseInert;
     }
+    return UtilityColours::phraseInert;
+}
 
-    // Where the track starts, not how tall the filter block is, so anything added above the
-    // filters moves this line with it rather than leaving it stranded.
-    g.setColour(UtilityColours::border);
-    g.fillRect(0, trackTop() - 1, getWidth(), 1);
+// One column per visible highway, laid out exactly like the note map, with a sub-column per
+// phrase kind inside each.
+void UtilityStripComponent::drawPhrases(juce::Graphics& g, const View& v) const
+{
+    if (noteSources.empty()) return;
+
+    const auto kinds = phraseColumns();
+    const int kindCount = (int)kinds.size();
+    if (kindCount == 0) return;
+
+    const float top = (float)trackTop();
+    const float bottom = top + (float)trackHeight();
+    const float inset = PHRASE_COLUMN_INSET;
+    const float sourceW = ((float)getWidth() - inset * 2.0f) / (float)noteSources.size();
+    const float kindW = sourceW / (float)kindCount;
+    // Room either side of a bar, so neighbouring columns read as separate.
+    const float barPad = std::min((float)m.labelInsetX, kindW * 0.2f);
+    const auto coda = codaQN();
+
+    juce::Graphics::ScopedSaveState clip(g);
+    g.reduceClipRegion(0, (int)top, getWidth(), (int)(bottom - top));
+
+    for (size_t s = 0; s < noteSources.size(); ++s)
+    {
+        const auto& src = noteSources[s];
+        const float x0 = inset + (float)s * sourceW;
+
+        if (s > 0)
+        {
+            g.setColour(UtilityColours::chunkLine);
+            g.fillRect(x0, top, 1.0f, bottom - top);
+        }
+
+        for (int k = 0; k < kindCount; ++k)
+        {
+            const auto kind = kinds[(size_t)k];
+            const float colX = x0 + (float)k * kindW;
+
+            if (k > 0)
+            {
+                g.setColour(UtilityColours::phraseColumnLine);
+                g.fillRect(colX, top, 1.0f, bottom - top);
+            }
+
+            for (const auto& span : phraseSpans(kind, src))
+            {
+                float yEnd = (float)yForQN(span.endQN, v);
+                float yStart = (float)yForQN(span.startQN, v);
+                if (yStart < top || yEnd > bottom) continue;
+
+                g.setColour(phraseColour(kind, span.startQN, src.part));
+                g.fillRect(colX + barPad, yEnd, kindW - barPad * 2.0f, yStart - yEnd);
+            }
+
+            // Named at the foot of the column.
+            juce::String name = kind == PhraseMath::Kind::StarPower ? "SP"
+                              : kind == PhraseMath::Kind::Solo      ? "solo"
+                              : kind == PhraseMath::Kind::Fill      ? "fill"
+                                                                    : "BRE";
+            g.setColour(UtilityColours::label);
+            g.setFont(m.columnLabel);
+            g.drawFittedText(name, (int)colX, (int)bottom - m.measureRowH - m.labelLineGap,
+                             (int)kindW, m.measureRowH, juce::Justification::centred, 1, 0.5f);
+
+            // The coda is what makes those markers a BRE, and it says so for the whole song, not
+            // for one column: everything from here on reads as a BRE rather than a fill. Drawn
+            // the width of the strip like a section line, in the BRE's own orange.
+            if (kind == PhraseMath::Kind::Bre && coda.has_value())
+            {
+                float y = (float)yForQN(*coda, v);
+                if (y >= top && y <= bottom)
+                {
+                    g.setColour(UtilityColours::codaLine);
+                    g.fillRect(0.0f, y, (float)getWidth(), m.sectionLineH);
+                }
+            }
+        }
+    }
+}
+
+// Three states rather than two: off, on and driving the view, and on but taken out of gear by
+// a scroll. The third needs its own colour, or a view that has quietly stopped tracking looks
+// exactly like one that is tracking, which is also why it ignores the idle fade.
+void UtilityStripComponent::drawFollowButton(juce::Graphics& g, float alpha) const
+{
+    auto r = followButtonBounds();
+    bool on = followOn();
+    bool held = on && !followEngaged;
+    if (held) alpha = 1.0f;
+
+    g.setColour((held ? UtilityColours::followHeldFill
+                      : on ? UtilityColours::sectionBandCurrent
+                           : UtilityColours::panelFill).withMultipliedAlpha(alpha));
+    g.fillRect(r);
+    g.setColour((held ? UtilityColours::followHeldLine
+                      : on ? UtilityColours::sectionLine
+                           : UtilityColours::chunkLineBig).withMultipliedAlpha(alpha));
+    g.drawRect(r, 1);
+
+    // The DAW follow glyph: an arrowhead with a dashed trail running out ahead of it.
+    auto glyph = r.toFloat().reduced(r.getWidth() * FOLLOW_GLYPH_INSET);
+    const float midY = glyph.getCentreY();
+    const float stroke = std::max(1.0f, m.scale * 1.5f);
+    const float headX = glyph.getX() + glyph.getWidth() * 0.45f;
+    const float headH = glyph.getHeight() * 0.5f;
+
+    g.setColour((held ? UtilityColours::followHeldText
+                      : on ? UtilityColours::uiText
+                           : UtilityColours::label).withMultipliedAlpha(alpha));
+    g.fillRect(glyph.getX(), midY - stroke * 0.5f, headX - glyph.getX(), stroke);
+
+    juce::Path head;
+    head.addTriangle(headX, midY - headH, headX, midY + headH, headX + headH, midY);
+    g.fillPath(head);
+
+    const float dashStart = headX + headH + stroke;
+    const float dashW = (glyph.getRight() - dashStart) / 3.0f;
+    for (int d = 0; d < 2; ++d)
+        g.fillRect(dashStart + dashW * 2.0f * (float)d, midY - stroke * 0.5f, dashW, stroke);
 }
 
 // Alpha is folded into each colour rather than drawn through a transparency layer, which
-// would allocate an image every frame for two buttons.
+// would allocate an image every frame for three buttons.
 void UtilityStripComponent::drawZoomOverlay(juce::Graphics& g) const
 {
     const float alpha = zoomHovered ? 1.0f : ZOOM_IDLE_ALPHA;
-    bool canOut = viewSpanQN < projectEndQN() - GridMath::TICK;
-    bool canIn  = viewSpanQN > minSpanQN() + GridMath::TICK;
+    bool canOut = GridMath::before(viewSpanQN, projectEndQN());
+    bool canIn  = GridMath::after(viewSpanQN, minSpanQN());
+
+    drawFollowButton(g, alpha);
 
     g.setFont(m.footerButton);
     for (auto [r, text, enabled] : { std::tuple{ minusBounds(), "-", canOut },
@@ -1245,7 +1385,7 @@ void UtilityStripComponent::rebuildMetrics()
     auto pt = [this](float ref) { return Theme::getUIFont(ref * m.scale); };
 
     m.sectionLabel = pt(SECTION_LABEL_PT).boldened();
-    m.filter       = pt(FILTER_PT);
+    m.columnLabel  = pt(COLUMN_LABEL_PT);
     m.measure      = pt(MEASURE_PT);
     m.measureBold  = m.measure.boldened();
     m.footerButton = pt(FOOTER_BUTTON_PT);
@@ -1258,9 +1398,7 @@ void UtilityStripComponent::rebuildMetrics()
     m.labelInsetX  = px(LABEL_INSET_X);
     m.labelTextPad = px(LABEL_TEXT_PAD);
 
-    m.filterRowH = px(FILTER_ROW_H);
-    m.modeRowH   = px(MODE_ROW_H);
-    m.filterGap  = px(FILTER_GAP);
+    m.segmentGap = px(SEGMENT_GAP);
 
     m.buttonW   = px(BUTTON_W);
     m.zoomInset = px(ZOOM_INSET);
@@ -1274,10 +1412,9 @@ void UtilityStripComponent::rebuildMetrics()
     m.measureRowH    = px(MEASURE_ROW_H);
     m.playheadTabH   = px(PLAYHEAD_TAB_H);
 
-    m.sectionLineH             = SECTION_LINE_H * m.scale;
-    m.sectionLineSelectedExtra = SECTION_LINE_SELECTED_EXTRA * m.scale;
-    m.stickyHoverLineGap       = STICKY_HOVER_LINE_GAP * m.scale;
-    m.stickyHoverLineH         = STICKY_HOVER_LINE_H * m.scale;
+    m.sectionLineH       = SECTION_LINE_H * m.scale;
+    m.stickyHoverLineGap = STICKY_HOVER_LINE_GAP * m.scale;
+    m.stickyHoverLineH   = STICKY_HOVER_LINE_H * m.scale;
 
     plateWidthCache.clear();
 }
@@ -1300,6 +1437,7 @@ int UtilityStripComponent::plateTextWidth(const juce::String& name) const
 
 void UtilityStripComponent::paint(juce::Graphics& g)
 {
+    PERF_SCOPE("paint/strip");
     g.fillAll(UtilityColours::background);
 
     auto v = visibleRange();
@@ -1310,7 +1448,8 @@ void UtilityStripComponent::paint(juce::Graphics& g)
 
     drawChartGround(g, v);
 
-    drawChunkLines(g, v);
+    using L = ViewLayers::Layer;
+    if (shows(L::BeatLines)) drawChunkLines(g, v);
 
     // One block per song instead of every section in the project, which at this zoom is a
     // wash of names nobody can read. The clip edges are the blocks now, so they go too.
@@ -1320,18 +1459,21 @@ void UtilityStripComponent::paint(juce::Graphics& g)
     }
     else
     {
-        if (filterOn(0)) drawSectionBands(g, v);
-        if (filterOn(1)) drawNotes(g, v);
-        if (filterOn(0)) drawSections(g, v);
+        if (shows(L::Sections)) drawSectionBands(g, v);
+        // The phrase views swap the note map for their columns. Tempo has nothing of its own
+        // to draw yet, so it keeps the notes as a reference like Notes and Sections do.
+        if (showsPhrases())      drawPhrases(g, v);
+        else if (shows(L::Gems)) drawNotes(g, v);
+        if (shows(L::Sections)) drawSections(g, v);
         drawClipEdges(g, v);
     }
 
-    drawMarquee(g);
+    drawTimeSelection(g);
     drawHover(g, v);
 
     // One pass over the whole arbitrated set, above every line that owns one of them, so a
     // number is never half under a band or a section plate.
-    drawMeasureNumbers(g);
+    if (shows(L::MeasureNumbers)) drawMeasureNumbers(g);
 
     // The current moment has to win against everything else drawn here, so it gets a glow,
     // a solid bar and a nub on each edge rather than a hairline.
@@ -1367,8 +1509,6 @@ void UtilityStripComponent::paint(juce::Graphics& g)
     }
 
     drawZoomOverlay(g);
-    drawModes(g);
-    drawFilters(g);
     drawSongInfo(g);
 
     g.setColour(UtilityColours::border);
@@ -1515,7 +1655,7 @@ const SongList::Song* UtilityStripComponent::chartContaining(double qn) const
     if (songs == nullptr) return nullptr;
 
     for (const auto& song : songs->getSongs())
-        if (qn >= song.startQN - GridMath::TICK && qn <= song.endQN + GridMath::TICK)
+        if (GridMath::within(qn, song.startQN, song.endQN))
             return &song;
 
     return nullptr;
@@ -1578,91 +1718,18 @@ double UtilityStripComponent::snapStep(int direction) const
     return best;
 }
 
-std::vector<UtilityStripComponent::SectionEdit> UtilityStripComponent::currentEdits() const
-{
-    std::vector<SectionEdit> out;
-    if (sections == nullptr) return out;
-    for (const auto& s : sections->getSections())
-        out.push_back({ s.position.toDouble(), s.name });
-    return out;
-}
-
-void UtilityStripComponent::commitSections(std::vector<SectionEdit> edits)
-{
-    // Held by position rather than by index, because sorting renumbers everything after a
-    // move. Without this a drag deselects the section you just dragged, so moving one and
-    // then deleting it takes two separate clicks on the same object.
-    std::vector<double> wasSelected;
-    for (int i : selection)
-        if (i >= 0 && i < (int)edits.size()) wasSelected.push_back(edits[(size_t)i].qn);
-
-    std::sort(edits.begin(), edits.end(),
-              [](const SectionEdit& a, const SectionEdit& b) { return a.qn < b.qn; });
-
-    if (onSectionsEdited) onSectionsEdited(edits);
-
-    selection.clear();
-    for (double qn : wasSelected)
-        for (int i = 0; i < (int)edits.size(); ++i)
-            if (GridMath::same(edits[(size_t)i].qn, qn)) { selection.push_back(i); break; }
-
-    repaint();
-}
-
-bool UtilityStripComponent::deleteSelection()
-{
-    if (selection.empty() || sections == nullptr) return false;
-
-    auto edits = currentEdits();
-
-    // Highest index first, so each erase leaves the lower ones where they were.
-    auto doomed = selection;
-    std::sort(doomed.begin(), doomed.end(), std::greater<int>());
-
-    for (int i : doomed)
-        if (i >= 0 && i < (int)edits.size()) edits.erase(edits.begin() + i);
-
-    selection.clear();
-    commitSections(std::move(edits));
-    return true;
-}
-
-void UtilityStripComponent::beginRename(int index)
-{
-    if (sections == nullptr || index < 0
-        || index >= (int)sections->getSections().size()) return;
-
-    renameIndex = index;
-    renameTarget = RenameTarget::Section;
-    auto v = visibleRange();
-    auto plate = sectionHeaderBounds((size_t)index, v);
-
-    renameEditor = std::make_unique<juce::TextEditor>();
-    // The same face and size as the label it sits on top of, so the name does not jump as
-    // it goes from drawn to editable.
-    renameEditor->setFont(m.sectionLabel);
-    renameEditor->setText(sections->getSections()[(size_t)index].name, false);
-    renameEditor->selectAll();
-    renameEditor->setBounds(plate.withWidth(std::max(90, getWidth() - plate.getX() - 6)));
-    renameEditor->onReturnKey = [this] { commitRename(); };
-    renameEditor->onEscapeKey = [this] { renameEditor.reset(); renameIndex = -1; };
-    renameEditor->onFocusLost = [this] { commitRename(); };
-
-    addAndMakeVisible(*renameEditor);
-    renameEditor->grabKeyboardFocus();
-}
-
 void UtilityStripComponent::beginSongRename(int index)
 {
     const auto* song = songs != nullptr ? songs->at(index) : nullptr;
     if (song == nullptr) return;
 
     renameIndex = index;
-    renameTarget = RenameTarget::Song;
 
     auto r = songChunkBounds(visibleRange())[(size_t)index];
 
     renameEditor = std::make_unique<juce::TextEditor>();
+    // The same face and size as the label it sits on top of, so the name does not jump as
+    // it goes from drawn to editable.
     renameEditor->setFont(m.sectionLabel);
     renameEditor->setText(song->name, false);
     renameEditor->selectAll();
@@ -1682,32 +1749,16 @@ void UtilityStripComponent::commitRename()
 
     auto name = renameEditor->getText().trim();
     int index = renameIndex;
-    auto target = renameTarget;
     renameEditor.reset();
     renameIndex = -1;
 
-    if (target == RenameTarget::Song)
-    {
-        // Clearing a song's name is meaningful, unlike a section's: an item with no name
-        // falls back to its ordinal rather than disappearing.
-        const auto* song = songs != nullptr ? songs->at(index) : nullptr;
-        if (song != nullptr && name != song->name && onSongRenamed)
-            onSongRenamed(song->startQN, name);
-        else
-            repaint();
-        return;
-    }
-
-    // An empty name would write "[section ]", which reads back as no section at all.
-    if (name.isEmpty()) { repaint(); return; }
-
-    auto edits = currentEdits();
-    if (index < (int)edits.size() && edits[(size_t)index].name != name)
-    {
-        edits[(size_t)index].name = name;
-        commitSections(std::move(edits));
-    }
-    else repaint();
+    // Clearing a song's name is meaningful: an item with no name falls back to its ordinal
+    // rather than disappearing.
+    const auto* song = songs != nullptr ? songs->at(index) : nullptr;
+    if (song != nullptr && name != song->name && onSongRenamed)
+        onSongRenamed(song->startQN, name);
+    else
+        repaint();
 }
 
 void UtilityStripComponent::dispatch(StripCommand cmd, const juce::MouseEvent& e)
@@ -1726,146 +1777,6 @@ void UtilityStripComponent::dispatch(StripCommand cmd, const juce::MouseEvent& e
             if (onSeekTo && object >= 0)
                 onSeekTo(clampSeek(sections->getSections()[(size_t)object].position.toDouble()));
             break;
-
-        case StripCommand::SelectAt:
-            selection.clear();
-            if (object >= 0) selection.push_back(object);
-            dragActive = true;
-            dragAnchorY = p.y;
-
-            // Where the grabbed section actually sits, which is what a move is measured from.
-            // Measuring from the cursor instead only ever shifts by a whole number of grid
-            // steps, so a section already off the grid stays off it however far you drag.
-            dragAnchorQN = object >= 0 && sections != nullptr
-                         ? sections->getSections()[(size_t)object].position.toDouble()
-                         : snappedBarQN(p.y, v);
-
-            dragCommand = StripCommand::UpdateMove;
-            repaint();
-            break;
-
-        case StripCommand::AddToSelection:
-            if (object >= 0 && !isSelected(object)) selection.push_back(object);
-            repaint();
-            break;
-
-        case StripCommand::BeginMarquee:
-            selection.clear();
-            dragActive = true;
-            dragAnchorY = dragCurrentY = p.y;
-            dragCommand = StripCommand::UpdateMarquee;
-            repaint();
-            break;
-
-        case StripCommand::UpdateMarquee:
-        {
-            dragCurrentY = p.y;
-            double a = qnForY(std::min(dragAnchorY, dragCurrentY), v);
-            double b = qnForY(std::max(dragAnchorY, dragCurrentY), v);
-            selection.clear();
-            if (sections != nullptr)
-            {
-                const auto& list = sections->getSections();
-                for (int i = 0; i < (int)list.size(); ++i)
-                {
-                    double qn = list[(size_t)i].position.toDouble();
-                    if (qn >= std::min(a, b) && qn <= std::max(a, b)) selection.push_back(i);
-                }
-            }
-            repaint();
-            break;
-        }
-
-        case StripCommand::UpdateMove:
-        {
-            dragCurrentY = p.y;
-            dragMoveDeltaQN = snappedBarQN(p.y, v) - dragAnchorQN;
-            repaint();
-            break;
-        }
-
-        case StripCommand::CommitMove:
-        {
-            if (!GridMath::same(dragMoveDeltaQN, 0.0) && !selection.empty())
-            {
-                auto edits = currentEdits();
-                for (int i : selection)
-                    if (i >= 0 && i < (int)edits.size())
-                        edits[(size_t)i].qn = std::max(0.0, edits[(size_t)i].qn + dragMoveDeltaQN);
-                commitSections(std::move(edits));
-            }
-            dragMoveDeltaQN = 0.0;
-            break;
-        }
-
-        case StripCommand::ToggleAt:
-        {
-            auto edits = currentEdits();
-            if (object >= 0)
-            {
-                // Cleared first, or the commit tries to re-select by a position that is
-                // about to belong to a different section.
-                selection.clear();
-                edits.erase(edits.begin() + object);
-                commitSections(std::move(edits));
-            }
-            else
-            {
-                double qn = snappedBarQN(p.y, v);
-                // Nothing to create if a section already starts on this bar.
-                for (const auto& ed : edits)
-                    if (GridMath::same(ed.qn, qn)) return;
-
-                edits.push_back({ qn, "section" });
-                std::sort(edits.begin(), edits.end(),
-                          [](const SectionEdit& a, const SectionEdit& b) { return a.qn < b.qn; });
-                if (onSectionsEdited) onSectionsEdited(edits);
-
-                // Rename opens straight away: a chart full of "section" is the failure mode
-                // the first attempt at this shipped with.
-                for (int i = 0; i < (int)edits.size(); ++i)
-                    if (GridMath::same(edits[(size_t)i].qn, qn)) { beginRename(i); break; }
-            }
-            break;
-        }
-
-        case StripCommand::DeleteAt:
-            if (object >= 0)
-            {
-                auto edits = currentEdits();
-                selection.clear();
-                edits.erase(edits.begin() + object);
-                commitSections(std::move(edits));
-            }
-            break;
-
-        case StripCommand::BeginDeleteSpan:
-            dragActive = true;
-            dragAnchorY = dragCurrentY = p.y;
-            dragCommand = StripCommand::UpdateDeleteSpan;
-            repaint();
-            break;
-
-        case StripCommand::UpdateDeleteSpan:
-            dragCurrentY = p.y;
-            repaint();
-            break;
-
-        case StripCommand::CommitDeleteSpan:
-        {
-            double a = qnForY(std::min(dragAnchorY, dragCurrentY), v);
-            double b = qnForY(std::max(dragAnchorY, dragCurrentY), v);
-            auto edits = currentEdits();
-            auto removed = std::remove_if(edits.begin(), edits.end(),
-                [&](const SectionEdit& ed)
-                { return ed.qn >= std::min(a, b) && ed.qn <= std::max(a, b); });
-            if (removed != edits.end())
-            {
-                edits.erase(removed, edits.end());
-                commitSections(std::move(edits));
-            }
-            break;
-        }
 
         case StripCommand::BeginTimeSelection:
             dragActive = true;
@@ -1888,10 +1799,6 @@ void UtilityStripComponent::dispatch(StripCommand cmd, const juce::MouseEvent& e
             break;
         }
 
-        case StripCommand::Rename:
-            if (object >= 0) beginRename(object);
-            break;
-
         default: break;
     }
 }
@@ -1904,38 +1811,28 @@ void UtilityStripComponent::mouseDown(const juce::MouseEvent& e)
 
     if (renameEditor != nullptr) commitRename();
 
-    // Clicking the mode you are already in leaves it, so the same button arms and disarms
-    // rather than needing somewhere else to click to get back to plain navigation.
-    for (int i = 0; i < (int)std::size(MODES); ++i)
-        if (modeButtonBounds(i).contains(p))
+    if (followButtonBounds().contains(p))
+    {
+        // Yellow means follow is on but a scroll took it out of gear. Clicking there obviously
+        // means start following again, so it re-engages rather than switching follow off and
+        // making you click twice to get back to where you were.
+        if (followSetting && !followEngaged)
         {
-            setEditMode(editMode == MODES[i].mode ? EditMode::None : MODES[i].mode);
-            return;
-        }
-
-    for (int i = 0; i < (int)std::size(filters); ++i)
-        if (filterButtonBounds(i).contains(p))
-        {
-            // Yellow means follow is on but a scroll took it out of gear. Clicking there
-            // obviously means start following again, so it re-engages rather than switching
-            // follow off and making you click twice to get back to where you were.
-            if (i == FILTER_FOLLOW && filters[i].on && !followEngaged)
-            {
-                followEngaged = true;
-                repaint();
-                return;
-            }
-
-            filters[i].on = !filters[i].on;
-            if (onLayerToggled) onLayerToggled(filters[i].key, filters[i].on);
-
-            // Switching follow back on puts it in gear too, so it never reads on while
-            // doing nothing.
-            if (i == FILTER_FOLLOW && filters[i].on) followEngaged = true;
-
+            followEngaged = true;
             repaint();
             return;
         }
+
+        followSetting = !followSetting;
+        if (onFollowChanged) onFollowChanged(followSetting);
+
+        // Switching follow back on puts it in gear too, so it never reads on while doing
+        // nothing.
+        if (followSetting) followEngaged = true;
+
+        repaint();
+        return;
+    }
 
     if (minusBounds().contains(p)) { zoomOut(); return; }
     if (plusBounds().contains(p))  { zoomIn();  return; }
@@ -1961,17 +1858,7 @@ void UtilityStripComponent::mouseDown(const juce::MouseEvent& e)
         }
     }
 
-    // Clicking the name renames it. The rest of the section's row belongs to the mapping,
-    // which is what makes the name a distinct target rather than a mode.
-    int name = sectionNameAt(p);
-    if (name >= 0 && !e.mods.isRightButtonDown())
-    {
-        beginRename(name);
-        return;
-    }
-
-    dispatch(mapper.resolve(stripMode(), EventType::Down, buttonOf(e),
-                            modsOf(e), sectionHeaderAt(p) >= 0), e);
+    dispatch(mapper.resolve(EventType::Down, buttonOf(e), modsOf(e), sectionHeaderAt(p) >= 0), e);
 }
 
 void UtilityStripComponent::mouseDrag(const juce::MouseEvent& e)
@@ -1988,9 +1875,6 @@ void UtilityStripComponent::mouseUp(const juce::MouseEvent& e)
     StripCommand commit = StripCommand::None;
     switch (dragCommand)
     {
-        case StripCommand::UpdateMove:          commit = StripCommand::CommitMove; break;
-        case StripCommand::UpdateMarquee:       commit = StripCommand::CommitMarquee; break;
-        case StripCommand::UpdateDeleteSpan:    commit = StripCommand::CommitDeleteSpan; break;
         case StripCommand::UpdateTimeSelection: commit = StripCommand::CommitTimeSelection; break;
         default: break;
     }
@@ -2020,8 +1904,6 @@ void UtilityStripComponent::mouseDoubleClick(const juce::MouseEvent& e)
             return;
         }
     }
-    dispatch(mapper.resolve(stripMode(), EventType::DoubleClick, buttonOf(e),
-                            modsOf(e), sectionHeaderAt(e.getPosition()) >= 0), e);
 }
 
 void UtilityStripComponent::mouseMove(const juce::MouseEvent& e)
@@ -2045,19 +1927,16 @@ void UtilityStripComponent::mouseMove(const juce::MouseEvent& e)
 
     int y = !onZoom && inTrackArea(e.getPosition()) ? e.getPosition().y : -1;
     int section = y >= 0 ? sectionHeaderAt(e.getPosition()) : -1;
-    int name = y >= 0 ? sectionNameAt(e.getPosition()) : -1;
     int chunk = y >= 0 ? songChunkAt(e.getPosition()) : -1;
     int songName = y >= 0 ? songNameAt(e.getPosition()) : -1;
 
-    if (y == hoverY && section == hoverSection && name == hoverName
-        && chunk == hoverSongChunk) return;
+    if (y == hoverY && section == hoverSection && chunk == hoverSongChunk) return;
 
     hoverY = y;
     hoverSection = section;
-    hoverName = name;
     hoverSongChunk = chunk;
-    setMouseCursor(name >= 0 || songName >= 0 ? juce::MouseCursor::IBeamCursor
-                                              : juce::MouseCursor::NormalCursor);
+    setMouseCursor(songName >= 0 ? juce::MouseCursor::IBeamCursor
+                                 : juce::MouseCursor::NormalCursor);
     repaint();
 }
 
@@ -2065,10 +1944,9 @@ void UtilityStripComponent::mouseMove(const juce::MouseEvent& e)
 // back on the next real mouseMove.
 void UtilityStripComponent::clearHover()
 {
-    if (hoverY < 0 && hoverSection < 0 && hoverName < 0 && hoverSongChunk < 0) return;
+    if (hoverY < 0 && hoverSection < 0 && hoverSongChunk < 0) return;
     hoverY = -1;
     hoverSection = -1;
-    hoverName = -1;
     hoverSongChunk = -1;
     setMouseCursor(juce::MouseCursor::NormalCursor);
     repaint();
@@ -2082,23 +1960,13 @@ void UtilityStripComponent::mouseExit(const juce::MouseEvent&)
     repaint();
 }
 
-// Marquee, delete span and time selection are all a band between two drag points; only the
-// colour says which. Drawn over everything so it reads as a transient overlay.
-void UtilityStripComponent::drawMarquee(juce::Graphics& g) const
+// A band between the two drag points, drawn over everything so it reads as a transient overlay.
+void UtilityStripComponent::drawTimeSelection(juce::Graphics& g) const
 {
-    if (!dragActive) return;
-
-    juce::Colour fill;
-    switch (dragCommand)
-    {
-        case StripCommand::UpdateMarquee:       fill = UtilityColours::marqueeFill; break;
-        case StripCommand::UpdateDeleteSpan:    fill = UtilityColours::deleteFill;  break;
-        case StripCommand::UpdateTimeSelection: fill = UtilityColours::loopFill;    break;
-        default: return;
-    }
+    if (!dragActive || dragCommand != StripCommand::UpdateTimeSelection) return;
 
     float y0 = (float)std::min(dragAnchorY, dragCurrentY);
     float y1 = (float)std::max(dragAnchorY, dragCurrentY);
-    g.setColour(fill);
+    g.setColour(UtilityColours::loopFill);
     g.fillRect(0.0f, y0, (float)getWidth(), y1 - y0);
 }

@@ -8,6 +8,7 @@
 */
 
 #include "TrackResolver.h"
+#include "../../Visual/PhraseMath.h"
 #include "../Utils/MidiConstants.h"
 
 //==============================================================================
@@ -49,6 +50,7 @@ SharedWindow TrackResolver::extract(const NoteStateMapArray& notes,
     using Drums = MidiPitchDefinitions::Drums;
 
     SharedWindow shared;
+    shared.windowEnd = windowEnd;
 
     // The per-pitch loop cannot correlate five pitches, so these resolve after it.
     FillMarkers fillMarkers;
@@ -187,7 +189,92 @@ PartWindow TrackResolver::resolve(const SharedWindow& shared, const Config& cfg)
     resolveSustains(result, shared, cfg, diffs);
     resolveLanes(result, shared, cfg, diffs);
     resolveHiHatSustains(result, shared, cfg, diffs);   // after pedal gems: reads Open-hat + Splash gems
+    resolvePhrases(result, shared, cfg);                // after notes: marks fill activation gems
     return result;
+}
+
+//==============================================================================
+// Phrases → phraseWindow
+//==============================================================================
+
+// Which note in a frame activates star power. A fill can end on a chord, but the game lights one
+// lane, so one gem has to win: green, then blue, yellow, red, and the kick only if no hand plays.
+// That is the hand columns from the outside in, so it holds for 5-lane and elite too without a
+// per-part table.
+static int activationColumn(const TrackFrame& frame, Part part)
+{
+    auto [firstColumn, lastColumn] = PhraseMath::handColumns(part);
+    for (int c = (int)lastColumn; c >= (int)firstColumn; --c)
+        if (frame[(size_t)c].gem != Gem::NONE) return c;
+
+    for (int c = 0; c < (int)frame.size(); ++c)
+        if (frame[(size_t)c].gem != Gem::NONE && isDrumKick((uint)c, part)) return c;
+
+    return -1;
+}
+
+void TrackResolver::resolvePhrases(PartWindow& result, const SharedWindow& shared, const Config& cfg)
+{
+    // Star power and solo cover the whole board, so they carry no column.
+    for (const auto& sp : shared.modifiers.starPower)
+        result.phraseWindow.push_back({ sp.start, sp.end, 0, SustainType::STAR_POWER,
+                                        GemWrapper(Gem::NOTE, true) });
+
+    for (const auto& solo : shared.modifiers.solo)
+        result.phraseWindow.push_back({ solo.start, solo.end, 0, SustainType::SOLO,
+                                        GemWrapper(Gem::NOTE) });
+
+    // Plain locals rather than the structured bindings themselves: capturing those in the
+    // lambda below is a C++20 extension, and this builds as C++17.
+    const auto handCols = PhraseMath::handColumns(cfg.part);
+    const uint firstColumn = handCols.first;
+    const uint lastColumn  = handCols.second;
+
+    // Both light every hand column, and both come from their markers alone, so they belong to
+    // the part. Only the activation band below depends on the notes.
+    auto pushColumns = [&](const std::vector<ModifierRange>& ranges, SustainType type) {
+        for (const auto& r : ranges)
+            for (uint c = firstColumn; c <= lastColumn; ++c)
+                result.phraseWindow.push_back({ r.start, r.end, c, type, GemWrapper(Gem::NOTE) });
+    };
+
+    pushColumns(shared.modifiers.fill, SustainType::FILL);
+    pushColumns(shared.modifiers.bre, SustainType::BRE);
+
+    // A drum fill ends on the note that activates star power. Guitar has no fills, only
+    // BREs, and a BRE activates nothing.
+    if (!isDrumLike(cfg.part)) return;
+
+    for (const auto& fill : shared.modifiers.fill)
+    {
+        if (fill.end > shared.windowEnd) continue;
+
+        // The marker's note-off lands at or just after the note it closes on.
+        auto it = shared.positions.upper_bound(fill.end);
+        if (it == shared.positions.begin()) continue;
+        --it;
+        if (it->first < fill.start) continue;
+
+        const PPQ activationPPQ = it->first;
+
+        for (auto& diff : result.difficulties)
+        {
+            auto frame = diff.trackWindow.find(activationPPQ);
+            if (frame == diff.trackWindow.end()) continue;
+
+            const int column = activationColumn(frame->second, cfg.part);
+            if (column < 0) continue;
+
+            frame->second[(size_t)column].activation = true;
+
+            // The band covers the whole fill, so it can fade from nothing at the fill's start to
+            // full where the note that takes star power is. It carries that note's own gem, not
+            // a stand-in: the swell is drawn in the lane's colour, and on a drum lane only the
+            // gem says whether that colour is the tom's or the cymbal's.
+            diff.phraseWindow.push_back({ fill.start, activationPPQ, (uint)column,
+                                          SustainType::ACTIVATION, frame->second[(size_t)column] });
+        }
+    }
 }
 
 //==============================================================================
@@ -452,8 +539,16 @@ void TrackResolver::resolveLanes(PartWindow& result,
                 {
                     uint col = isGuitar ? InstrumentMapper::getGuitarColumn(sus.pitch, dc.skill)
                                         : InstrumentMapper::getDrumColumn(sus.pitch, dc.skill, cfg.kick2x);
-                    if (col < LANE_COUNT)
-                        noteEvents.push_back({sus.startPPQ, col});
+                    if (col >= LANE_COUNT) continue;
+
+                    // "Roll lanes are ... applied dynamically to a lane based on the notes that
+                    // are present, excluding kicks" (_refs/midi/drums.md:139). Without this a
+                    // kick landing inside a snare roll could be the first note found and take
+                    // the lane, drawing it as a bar across the whole board. Elite never comes
+                    // through here: its lanes carry their column in the pitch, kick included.
+                    if (!isGuitar && isDrumKick(col, cfg.part)) continue;
+
+                    noteEvents.push_back({sus.startPPQ, col});
                 }
             }
             std::sort(noteEvents.begin(), noteEvents.end());

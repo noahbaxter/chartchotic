@@ -754,3 +754,243 @@ TEST_CASE("TrackResolver - a lone 120 off elite is not a fill",
                                          PPQ(16.0), PPQ(16.0));
     REQUIRE(shared.modifiers.fill.empty());
 }
+
+// ============================================================================
+// Phrase window: what the SP and Phrase editor views draw.
+
+namespace
+{
+    constexpr uint DRUM_KICK = 96;
+    constexpr uint DRUM_RED = 97;
+    constexpr uint DRUM_YELLOW = 98;
+    constexpr uint DRUM_BLUE = 99;
+    constexpr uint DRUM_GREEN = 100;
+
+    void addFill(NoteStateMapArray& notes, double onQN, double offQN)
+    {
+        for (uint pitch = 120; pitch <= 124; ++pitch)
+            addNote(notes, pitch, onQN, offQN);
+    }
+
+    TrackResolver::Config drumsConfig()
+    {
+        TrackResolver::Config cfg;
+        cfg.part = Part::DRUMS;
+        return cfg;
+    }
+
+    int countPhrases(const PartWindow& pw, SustainType type)
+    {
+        int n = 0;
+        for (const auto& p : pw.phraseWindow)
+            if (p.sustainType == type) ++n;
+        return n;
+    }
+
+    bool activationAt(const PartWindow& pw, double qn)
+    {
+        const auto* frame = expertFrameAt(pw, qn);
+        if (frame == nullptr) return false;
+        for (const auto& gem : *frame)
+            if (gem.activation) return true;
+        return false;
+    }
+
+    // Which columns carry the activation flag, so a chord can be checked for exactly one.
+    std::vector<int> activationColumnsAt(const PartWindow& pw, double qn)
+    {
+        std::vector<int> out;
+        const auto* frame = expertFrameAt(pw, qn);
+        if (frame == nullptr) return out;
+        for (int c = 0; c < (int)frame->size(); ++c)
+            if ((*frame)[(size_t)c].activation) out.push_back(c);
+        return out;
+    }
+}
+
+TEST_CASE("TrackResolver - a star power phrase is one band, not one per column",
+          "[track_resolver][phrases]")
+{
+    NoteStateMapArray notes;
+    addNote(notes, 116, 2.0, 6.0);
+
+    auto shared = TrackResolver::extract(notes, PPQ(0.0), PPQ(16.0), PPQ(16.0));
+    auto pw = TrackResolver::resolve(shared, drumsConfig());
+
+    REQUIRE(countPhrases(pw, SustainType::STAR_POWER) == 1);
+    REQUIRE(pw.phraseWindow[0].startPPQ == PPQ(2.0));
+    REQUIRE(pw.phraseWindow[0].endPPQ == PPQ(6.0));
+}
+
+TEST_CASE("TrackResolver - a fill lays a lane on every hand column and none on the kick",
+          "[track_resolver][phrases]")
+{
+    NoteStateMapArray notes;
+    addFill(notes, 2.0, 6.0);
+
+    SECTION("four-lane drums")
+    {
+        auto shared = TrackResolver::extract(notes, PPQ(0.0), PPQ(16.0), PPQ(16.0));
+        auto pw = TrackResolver::resolve(shared, drumsConfig());
+        // A raw parse has no [coda] to read, so 120-124 comes through as a fill. Telling a BRE
+        // apart needs the song's coda, which only the session-backed path has.
+        REQUIRE(countPhrases(pw, SustainType::FILL) == 4);
+        REQUIRE(countPhrases(pw, SustainType::BRE) == 0);
+        for (const auto& p : pw.phraseWindow)
+            REQUIRE(p.gemColumn != (uint)DRUM_KICK_COLUMN);
+    }
+
+    SECTION("five-fret guitar")
+    {
+        auto shared = TrackResolver::extract(notes, PPQ(0.0), PPQ(16.0), PPQ(16.0));
+        auto pw = TrackResolver::resolve(shared, TrackResolver::Config{});
+        REQUIRE(countPhrases(pw, SustainType::FILL) == 5);
+    }
+
+    SECTION("split out as a BRE once the coda says so")
+    {
+        auto shared = TrackResolver::extract(notes, PPQ(0.0), PPQ(16.0), PPQ(16.0));
+        shared.modifiers.bre = shared.modifiers.fill;
+        shared.modifiers.fill.clear();
+
+        auto pw = TrackResolver::resolve(shared, drumsConfig());
+        REQUIRE(countPhrases(pw, SustainType::BRE) == 4);
+        REQUIRE(countPhrases(pw, SustainType::FILL) == 0);
+    }
+}
+
+TEST_CASE("TrackResolver - a drum fill's last note is its activation note",
+          "[track_resolver][phrases]")
+{
+    NoteStateMapArray notes;
+    addFill(notes, 2.0, 6.0);
+    addNote(notes, DRUM_RED, 3.0, 3.1);
+    addNote(notes, DRUM_GREEN, 6.0, 6.1);   // on the marker's note-off, which still counts
+    addNote(notes, DRUM_RED, 7.0, 7.1);     // after the fill
+
+    auto shared = TrackResolver::extract(notes, PPQ(0.0), PPQ(16.0), PPQ(16.0));
+    auto pw = TrackResolver::resolve(shared, drumsConfig());
+
+    REQUIRE(activationAt(pw, 6.0));
+    REQUIRE_FALSE(activationAt(pw, 3.0));
+    REQUIRE_FALSE(activationAt(pw, 7.0));
+}
+
+TEST_CASE("TrackResolver - a chord at the end of a fill activates on one note",
+          "[track_resolver][phrases]")
+{
+    // Green over blue over yellow over red, and a kick only when no hand plays. The game lights
+    // one lane, so a chord must not light several.
+    SECTION("the highest hand column wins")
+    {
+        NoteStateMapArray notes;
+        addFill(notes, 2.0, 6.0);
+        addNote(notes, DRUM_KICK, 6.0, 6.1);
+        addNote(notes, DRUM_RED, 6.0, 6.1);
+        addNote(notes, DRUM_BLUE, 6.0, 6.1);
+
+        auto shared = TrackResolver::extract(notes, PPQ(0.0), PPQ(16.0), PPQ(16.0));
+        auto pw = TrackResolver::resolve(shared, drumsConfig());
+
+        REQUIRE(activationColumnsAt(pw, 6.0) == std::vector<int>{ 3 });   // blue, not red or kick
+    }
+
+    SECTION("green beats blue")
+    {
+        NoteStateMapArray notes;
+        addFill(notes, 2.0, 6.0);
+        addNote(notes, DRUM_YELLOW, 6.0, 6.1);
+        addNote(notes, DRUM_GREEN, 6.0, 6.1);
+
+        auto shared = TrackResolver::extract(notes, PPQ(0.0), PPQ(16.0), PPQ(16.0));
+        auto pw = TrackResolver::resolve(shared, drumsConfig());
+
+        REQUIRE(activationColumnsAt(pw, 6.0) == std::vector<int>{ 4 });
+    }
+
+    SECTION("a kick alone still activates")
+    {
+        NoteStateMapArray notes;
+        addFill(notes, 2.0, 6.0);
+        addNote(notes, DRUM_KICK, 6.0, 6.1);
+
+        auto shared = TrackResolver::extract(notes, PPQ(0.0), PPQ(16.0), PPQ(16.0));
+        auto pw = TrackResolver::resolve(shared, drumsConfig());
+
+        REQUIRE(activationColumnsAt(pw, 6.0) == std::vector<int>{ DRUM_KICK_COLUMN });
+    }
+}
+
+TEST_CASE("TrackResolver - no activation note when the fill runs past the window",
+          "[track_resolver][phrases]")
+{
+    NoteStateMapArray notes;
+    addFill(notes, 2.0, 20.0);
+    addNote(notes, DRUM_RED, 10.0, 10.1);
+
+    auto shared = TrackResolver::extract(notes, PPQ(0.0), PPQ(16.0), PPQ(16.0));
+    auto pw = TrackResolver::resolve(shared, drumsConfig());
+
+    REQUIRE_FALSE(activationAt(pw, 10.0));
+}
+
+TEST_CASE("TrackResolver - a guitar BRE has no activation note",
+          "[track_resolver][phrases]")
+{
+    NoteStateMapArray notes;
+    addFill(notes, 2.0, 6.0);
+    addNote(notes, (uint)MidiPitchDefinitions::Guitar::EXPERT_GREEN, 5.0, 5.1);
+
+    auto shared = TrackResolver::extract(notes, PPQ(0.0), PPQ(16.0), PPQ(16.0));
+    auto pw = TrackResolver::resolve(shared, TrackResolver::Config{});
+
+    REQUIRE_FALSE(activationAt(pw, 5.0));
+}
+
+// ============================================================================
+// Roll lanes: which column a shared marker lands on.
+
+namespace
+{
+    std::vector<uint> laneColumns(const PartWindow& pw)
+    {
+        std::vector<uint> cols;
+        for (const auto& s : pw.forSkill(SkillLevel::EXPERT).sustainWindow)
+            if (s.sustainType == SustainType::LANE) cols.push_back(s.gemColumn);
+        return cols;
+    }
+}
+
+TEST_CASE("TrackResolver - a roll lane never lands on a kick", "[track_resolver][drums]")
+{
+    // "Roll lanes are ... applied dynamically to a lane based on the notes that are present,
+    // excluding kicks" (_refs/midi/drums.md:139). A kick landing first inside the marker used
+    // to take the lane, which drew it as a bar across the whole board.
+    NoteStateMapArray notes;
+    addNote(notes, DRUM_KICK, 1.0, 1.1);    // first note in the range, and a kick
+    addNote(notes, DRUM_RED,  1.5, 1.6);
+    addNote(notes, DRUM_RED,  2.0, 2.1);
+    addNote(notes, (uint)MidiPitchDefinitions::Drums::LANE_1, 0.5, 3.0);
+
+    auto shared = TrackResolver::extract(notes, PPQ(0.0), PPQ(16.0), PPQ(16.0));
+    auto pw = TrackResolver::resolve(shared, drumsConfig());
+
+    const auto cols = laneColumns(pw);
+    REQUIRE(cols.size() == 1);
+    REQUIRE(cols[0] != (uint)DRUM_KICK_COLUMN);
+}
+
+TEST_CASE("TrackResolver - a kick-only roll lane lands nowhere", "[track_resolver][drums]")
+{
+    // With nothing but kicks under it there is no column left for the marker to go to, which
+    // is the format's position: a kick cannot carry one on a 4-lane kit.
+    NoteStateMapArray notes;
+    addNote(notes, DRUM_KICK, 1.0, 1.1);
+    addNote(notes, DRUM_KICK, 1.5, 1.6);
+    addNote(notes, (uint)MidiPitchDefinitions::Drums::LANE_1, 0.5, 3.0);
+
+    auto shared = TrackResolver::extract(notes, PPQ(0.0), PPQ(16.0), PPQ(16.0));
+    auto pw = TrackResolver::resolve(shared, drumsConfig());
+
+    REQUIRE(laneColumns(pw).empty());
+}

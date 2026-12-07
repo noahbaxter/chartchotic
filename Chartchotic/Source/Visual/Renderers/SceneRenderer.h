@@ -39,6 +39,19 @@ class SceneRenderer
 
         void paint(juce::Graphics &g, int viewportWidth, int viewportHeight, const TimeBasedTrackWindow& trackWindow, const TimeBasedSustainWindow& sustainWindow, const TimeBasedGridlineMap& gridlines, const TimeBasedFlipRegions& flipRegions, const TimeBasedEventMarkers& eventMarkers, double windowStartTime, double windowEndTime, bool isPlaying = true);
 
+        // paint() is these two back to back. They are separable because everything that decides
+        // WHAT to draw happens in the first and everything that draws it happens in the second:
+        // populate resolves every image pointer and rect into drawCallMap, and execute only
+        // replays them into a Graphics.
+        //
+        // The split exists so several highways can rasterise at once. populate is the half that
+        // touches shared mutable state (the editor hands every highway one AssetManager, and its
+        // asset and gem caches fill lazily), so it has to stay on the message thread; execute
+        // reads what populate resolved and can run on a worker with its own image. Measured
+        // 3.43x on four threads, see the render harness's --thread-spike.
+        void populate(int viewportWidth, int viewportHeight, const TimeBasedTrackWindow& trackWindow, const TimeBasedSustainWindow& sustainWindow, const TimeBasedGridlineMap& gridlines, const TimeBasedFlipRegions& flipRegions, const TimeBasedEventMarkers& eventMarkers, double windowStartTime, double windowEndTime, bool isPlaying = true);
+        void execute(juce::Graphics& g);
+
         // Pre-scale assets for the current viewport size. Call on window resize.
         void rescaleAssets(int viewportWidth)
         {
@@ -50,10 +63,18 @@ class SceneRenderer
         bool showBars = true;
         bool showSustains = true;
         bool showLanes = true;
+        bool showFills = DEFAULT_SHOW_FILLS;
+        bool showBre = DEFAULT_SHOW_BRE;
+        bool showActivationLane = DEFAULT_SHOW_ACTIVATION;
+        bool showSolos = true;
         bool showGridlines = true;
+        bool showMeasureNumbers = true;
         bool showTrack = true;
         bool showLaneSeparators = true;
         bool showStrikeline = true;
+        // Indexed by GateKind. Disco flips alone by default, which is what drew before gates
+        // had kinds.
+        std::array<bool, GATE_KIND_COUNT> showGate { false, false, false, true };
 
         // Forward write-mode flag to gridline renderer (changes opacities + enables STEP)
         void setWriteMode(bool on) { gridlineRenderer.writeMode = on; }
@@ -85,8 +106,12 @@ class SceneRenderer
 
         std::vector<NoteRenderer::SelectedGem>& getSelectedGems() { return noteRenderer.selectedGems; }
         std::vector<NoteRenderer::SelectedGem>& getEraseTargets() { return noteRenderer.eraseTargets; }
+        std::vector<NoteRenderer::SelectedGem>& getHighlightedGems() { return noteRenderer.highlightedGems; }
         std::vector<SustainRenderer::TintedSustain>& getTintedSustains() { return sustainRenderer.tintedSustains; }
         void setBarModeDim(float dim) { noteRenderer.barModeDim = dim; }
+        void setShowActivation(bool on) { noteRenderer.showActivation = on; }
+        void setPhraseDim(float dim) { noteRenderer.phraseDim = dim; }
+        void setPhraseViewActive(bool on) { phraseViewActive = on; }
         const std::vector<NoteRenderer::NoteHitBox>& getNoteHitBoxes() const { return noteRenderer.getHitBoxes(); }
 
 #ifdef DEBUG
@@ -144,6 +169,9 @@ class SceneRenderer
 
         // Lane shape config (tuneable)
         PositionConstants::LaneShapeConfig laneShape;
+
+        // Set from the editor view: phrases draw stronger where they are the subject.
+        bool phraseViewActive = false;
 
 
         // Far-end fade: farFadeEnd is user-controlled ("highway length")
