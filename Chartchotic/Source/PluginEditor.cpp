@@ -666,6 +666,14 @@ void ChartchoticAudioProcessorEditor::updateMonitor()
     const bool notesOn = (bool)state.getProperty("monitorNotes", false);
     monitor.setClickEnabled(clickOn);
     monitor.setNotesEnabled(notesOn);
+    // Clamped: a project saved under an older range keeps a value this one no longer allows.
+    auto savedLevel = [this](const char* key)
+    {
+        return juce::jlimit(MonitorPlayer::LEVEL_MIN_DB, MonitorPlayer::LEVEL_MAX_DB,
+                            (float)(double)state.getProperty(key, MonitorPlayer::LEVEL_DEFAULT_DB));
+    };
+    monitor.setClickLevelDb(savedLevel("monitorClickDb"));
+    monitor.setNotesLevelDb(savedLevel("monitorNotesDb"));
     if (!clickOn && !notesOn) return;
 
     auto* session = audioProcessor.getInstrumentSession();
