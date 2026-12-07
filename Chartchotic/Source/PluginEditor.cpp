@@ -11,6 +11,7 @@
 #include "Host/ReaperTrackDetector.h"
 #include "DebugTools/Perf.h"
 #include "Midi/Processing/NoteProcessor.h"
+#include "Visual/Utils/WaveformTuning.h"
 #include "Visual/Geometry/PositionMath.h"
 
 // CI injects CHARTCHOTIC_VERSION_STRING with full version (e.g. 0.9.5-dev.20260226.abc1234)
@@ -169,6 +170,9 @@ ChartchoticAudioProcessorEditor::ChartchoticAudioProcessorEditor(ChartchoticAudi
         toolbar.refreshFromWriteController();
     }
     setLookAndFeel(&chartPreviewLnF);
+    // Tooltips draw a rounded card with nothing behind its corners, which an opaque window
+    // would fill with whatever was last there.
+    tooltipWindow.setOpaque(false);
 
     // Set up resize constraints
     constrainer.setMinimumSize(minWidth, minHeight);
@@ -191,7 +195,7 @@ ChartchoticAudioProcessorEditor::ChartchoticAudioProcessorEditor(ChartchoticAudi
     debug.onChartLoaded = [this](const DebugMidiFilePlayer::LoadedChart& chart) {
         rebuildSlots(chart);
     };
-    debug.init(*this, audioProcessor, state, isStandalone);
+    debug.init(audioProcessor, state, isStandalone);
 #endif
 
     assets.init(toolbar, [this](auto fn) { forAllHighways(fn); });
@@ -208,10 +212,6 @@ ChartchoticAudioProcessorEditor::ChartchoticAudioProcessorEditor(ChartchoticAudi
     initToolbarCallbacks();
     toolbar.setLatencyOffsetRange(CALIBRATION_MIN_MS, CALIBRATION_MAX_MS);
 
-#ifdef DEBUG
-    toolbar.getTuningPanel().setAssetManager(assetManager);
-#endif
-
     // Wire and add all pooled highway slots to component tree (hidden by default).
     // In standalone debug mode, rebuildSlots may have already replaced
     // the default slot during init — just re-wire to be safe.
@@ -223,6 +223,7 @@ ChartchoticAudioProcessorEditor::ChartchoticAudioProcessorEditor(ChartchoticAudi
     // Make active slots visible
     for (int i = 0; i < activeSlotCount; i++)
         slots[i].highway->setVisible(true);
+    addAndMakeVisible(sectionBannerOverlay);
     addAndMakeVisible(toolbar);
 
     // Floating write-mode chip — sits over the highway (top-left). Click
@@ -240,6 +241,10 @@ ChartchoticAudioProcessorEditor::ChartchoticAudioProcessorEditor(ChartchoticAudi
     };
     addAndMakeVisible(writeModeIcon);
     addAndMakeVisible(utilityStrip);
+    stripTab.onOpenChanged = [this](bool open) { setUtilityStripVisible(open); };
+    addMouseListener(&partsMenuOutsideClick, true);
+    addMouseListener(&focusOnWheel, true);
+    addAndMakeVisible(stripTab);
     utilityStrip.setTempoMap(&audioProcessor.getTempoTimeSignatureMap());
     utilityStrip.setAssetManager(&assetManager);
     utilityStrip.onSeekTo = [this](double targetQN)
@@ -271,13 +276,6 @@ ChartchoticAudioProcessorEditor::ChartchoticAudioProcessorEditor(ChartchoticAudi
 
     initBottomBar();
 
-#ifdef DEBUG
-    // Ensure debug console renders on top of highways
-    debug.getConsole().toFront(false);
-    debug.getClearButton().toFront(false);
-    debug.getCopyButton().toFront(false);
-#endif
-
     // If REAPER session already exists (editor recreated after track move), rebuild from it
     if (audioProcessor.isReaperHost)
     {
@@ -297,6 +295,8 @@ ChartchoticAudioProcessorEditor::~ChartchoticAudioProcessorEditor()
 {
     // Before anything else: it holds callbacks that capture this.
     exportWindow.reset();
+    removeMouseListener(&partsMenuOutsideClick);
+    removeMouseListener(&focusOnWheel);
 
     // Shut down async bake thread before destroying members it references
     trackImageCache.shutdown();
@@ -371,6 +371,64 @@ void ChartchoticAudioProcessorEditor::updateHoverFocusDwell()
     focusSlot(hoveredSlot);
 }
 
+// The track the waveform reads when nothing is chosen for it: the project is scanned for the
+// track the song is most likely on.
+//
+// The scan is not free (it walks every track's items), so it is cached and only redone every
+// few seconds, and only while the layer is on. Re-running it matters because audio arrives
+// after the fact: a project opened before its song is imported would otherwise stay empty
+// until the plugin reloaded.
+int ChartchoticAudioProcessorEditor::guessWaveformTrack()
+{
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    if (now - lastWaveformScanMs < waveformScanIntervalMs)
+        return cachedWaveformTrack;
+
+    lastWaveformScanMs = now;
+
+    if (audioProcessor.reaperGetFunc == nullptr) return cachedWaveformTrack;
+    auto getFunc = [this](const char* name) { return audioProcessor.reaperGetFunc(name); };
+
+    // Audio is the hard requirement; the name only breaks ties. A track called "song" with no
+    // clip on it is not the song, and the first audio track usually is.
+    int firstWithAudio = WAVEFORM_TRACK_NONE;
+    const int count = ReaperTrackDetector::getTrackCount(getFunc);
+
+    for (int i = 0; i < count; ++i)
+    {
+        if (!ReaperTrackDetector::getTrackContent(getFunc, i).audio) continue;
+
+        if (firstWithAudio < 0) firstWithAudio = i;
+
+        if (PartMapping::isSongTrackName(juce::String(ReaperTrackDetector::getTrackName(getFunc, i))))
+        {
+            cachedWaveformTrack = i;
+            return cachedWaveformTrack;
+        }
+    }
+
+    // Only ever replaced by an answer. A scan that finds nothing leaves the last good track in
+    // place rather than resetting to "no track": the audio does not stop existing because one
+    // scan came back empty, and letting an empty answer through changes the set the pool is
+    // keyed on, which drops the cache and blanks the board until the next scan finds it again.
+    if (firstWithAudio >= 0)
+        cachedWaveformTrack = firstWithAudio;
+
+    return cachedWaveformTrack;
+}
+
+// What one part's waveform reads: the tracks chosen for it, or chosen for everything, or the
+// name guess if nobody has chosen anything. Several tracks are summed into one shape by the
+// provider; the guess is always a single track, since guessing a mix would be guessing twice.
+std::vector<int> ChartchoticAudioProcessorEditor::resolveAudioSources(Part part)
+{
+    auto chosen = audioProcessor.getPartMap().audioSources(part);
+    if (!chosen.empty()) return chosen;
+
+    const int guessed = guessWaveformTrack();
+    return guessed < 0 ? std::vector<int>{} : std::vector<int>{ guessed };
+}
+
 // Read the project's tracks straight from REAPER rather than from discovery, which only
 // reports tracks it already recognised. The whole point of the menu is the ones it did not.
 void ChartchoticAudioProcessorEditor::refreshPartsMenuTracks()
@@ -412,8 +470,15 @@ void ChartchoticAudioProcessorEditor::pollPartsMenuTracks()
 // toggle does, so the panel never needs a button of its own to close.
 void ChartchoticAudioProcessorEditor::togglePartsMenu()
 {
-    if (partsMenu.isVisible()) { partsMenu.setVisible(false); return; }
+    if (partsMenu.isVisible()) { closePartsMenu(); return; }
     openPartsMenu();
+}
+
+void ChartchoticAudioProcessorEditor::closePartsMenu()
+{
+    partsMenu.setVisible(false);
+    toolbar.getMenuGroup().deactivate(&partsMenu);
+    footer.getStatusBar().setActive(false);
 }
 
 // Make the track REAPER does not have yet and point the part straight at it, so the plus is
@@ -598,9 +663,12 @@ void ChartchoticAudioProcessorEditor::deleteTrack(int trackIndex)
 
 void ChartchoticAudioProcessorEditor::openPartsMenu()
 {
+    // One menu open at a time: this closes View, the metronome or Settings if one is up.
+    toolbar.getMenuGroup().activate(&partsMenu);
     refreshPartsMenuTracks();
     layoutPartsMenu();
     partsMenu.setVisible(true);
+    footer.getStatusBar().setActive(true);
     partsMenu.toFront(true);
     partsMenu.grabKeyboardFocus();   // so Escape closes it
 }
@@ -675,6 +743,14 @@ void ChartchoticAudioProcessorEditor::updateMonitor()
     const bool notesOn = (bool)state.getProperty("monitorNotes", false);
     monitor.setClickEnabled(clickOn);
     monitor.setNotesEnabled(notesOn);
+    // Clamped: a project saved under an older range keeps a value this one no longer allows.
+    auto savedLevel = [this](const char* key)
+    {
+        return juce::jlimit(MonitorPlayer::LEVEL_MIN_DB, MonitorPlayer::LEVEL_MAX_DB,
+                            (float)(double)state.getProperty(key, MonitorPlayer::LEVEL_DEFAULT_DB));
+    };
+    monitor.setClickLevelDb(savedLevel("monitorClickDb"));
+    monitor.setNotesLevelDb(savedLevel("monitorNotesDb"));
     if (!clickOn && !notesOn) return;
 
     auto* session = audioProcessor.getInstrumentSession();
@@ -780,6 +856,69 @@ void ChartchoticAudioProcessorEditor::onFrame()
     {
         toolbar.setReaperMode(true);
         toolbar.updateVisibility();
+        resized();
+    }
+    // Checked on its own: the constructor can enter REAPER mode first, which skips the above.
+    if (isReaperMode && !footer.isWaveformAvailable())
+    {
+        toolbar.setWaveformAvailable(true);
+        footer.setWaveformAvailable(true);
+        resized();
+    }
+
+    // The waveform's peak cache fills a slice at a time, here, because REAPER's audio
+    // accessor is main-thread only. The budget is what keeps that legal: a frame gives it a
+    // sliver and the cache finishes over the next second or two, rather than one pass
+    // stalling the frame it starts in.
+    //
+    // It builds only while the layer is on. Building unasked cost every REAPER user a slice of
+    // every frame plus the track scans, per instance, for a layer most never turn on. The
+    // price is that the first time it comes on it fills in over a second or two; the pool
+    // keeps what it built, so turning it off and on again is instant.
+    {
+        auto& pool = audioProcessor.getWaveformPool();
+        const bool waveformOn = isReaperMode && waveformVisible;
+
+        // Each slot's own audio, which is usually the same set for all of them and sometimes a
+        // stem each. Resolved per slot rather than once, because a part can name its own.
+        std::array<std::vector<int>, MAX_HIGHWAY_SLOTS> slotSources;
+
+        if (waveformOn)
+        {
+            pool.initialize(&audioProcessor.getReaperMidiProvider().getAPIs());
+
+            // The focused slot's audio first, so the highway being looked at finishes building
+            // first when several stems are sharing the one budget. Duplicates are dropped: two
+            // parts on the same stem are one entry in the pool and must be one request here.
+            std::vector<WaveformSourcePool::Key> wanted;
+            auto want = [&wanted](const std::vector<int>& key)
+            {
+                if (!key.empty()
+                    && std::find(wanted.begin(), wanted.end(), key) == wanted.end())
+                    wanted.push_back(key);
+            };
+
+            const int focused = effectiveFocusSlot();
+            for (int i = 0; i < activeSlotCount; ++i)
+                slotSources[(size_t)i] = resolveAudioSources(slots[i].part);
+
+            if (focused >= 0 && focused < activeSlotCount)
+                want(slotSources[(size_t)focused]);
+
+            for (int i = 0; i < activeSlotCount; ++i)
+                want(slotSources[(size_t)i]);
+
+            pool.setRequested(std::move(wanted));
+            // So a source opened late in the song reads where you are first, not from the top.
+            pool.setFocusTime(audioProcessor.getReaperMidiProvider().ppqToTime(lastKnownPosition.toDouble()));
+            pool.tick(waveformBuildBudgetMs);
+        }
+
+        // Re-pointed every frame rather than on the toggle: the highways are rebuilt on layout
+        // changes, and a pointer handed over once goes stale with them.
+        for (int i = 0; i < activeSlotCount; ++i)
+            slots[i].highway->setWaveformPeaks(
+                waveformOn ? pool.peaksFor(slotSources[(size_t)i]) : nullptr);
     }
 
     // Per-frame sync — wires MidiWriter, InstrumentSession, playingState,
@@ -826,8 +965,12 @@ void ChartchoticAudioProcessorEditor::onFrame()
     if (auto* playHead = audioProcessor.getPlayHead()) {
         auto positionInfo = playHead->getPosition();
         if (positionInfo.hasValue()) {
-            PPQ currentPosition = PPQ(positionInfo->getPpqPosition().orFallback(0.0));
             bool isCurrentlyPlaying = positionInfo->getIsPlaying();
+            // Stopped, the playhead can be stale while REAPER is in the background; see
+            // stoppedReaperCursorPPQ. Only asked when the playhead says stopped, so playback
+            // keeps its per-block position.
+            const auto cursor = isCurrentlyPlaying ? std::nullopt : stoppedReaperCursorPPQ();
+            PPQ currentPosition = PPQ(cursor.value_or(positionInfo->getPpqPosition().orFallback(0.0)));
 
             lastKnownPosition = currentPosition;
             lastPlayingState = isCurrentlyPlaying;
@@ -864,6 +1007,7 @@ void ChartchoticAudioProcessorEditor::onFrame()
 
     updateMonitor();
     updatePlaybackSpeed();
+    toolbar.refreshSelectionKinds();
 
     // Build frame data and push to each active highway slot
 #ifdef DEBUG
@@ -998,7 +1142,7 @@ void ChartchoticAudioProcessorEditor::onFrame()
         {
             lastBannerSong = song;
             lastBannerSection = section;
-            repaint(sectionBannerBounds());
+            sectionBannerOverlay.repaint(sectionBannerBounds());
         }
     }
 }
@@ -1125,9 +1269,6 @@ void ChartchoticAudioProcessorEditor::initToolbarCallbacks()
         updateDisplaySizeFromSpeedSlider();
 
         forEachHighway([](auto& hw) { hw.onInstrumentChanged(); });
-#ifdef DEBUG
-        toolbar.getTuningPanel().setDrums(isDrumLike(getPartFromState(state)));
-#endif
         propagateToSlots("part", id);
     };
 
@@ -1331,10 +1472,42 @@ void ChartchoticAudioProcessorEditor::initToolbarCallbacks()
     toolbar.getWriteSubToolbar().onHoverHelpClear = [this]() {
         footer.clearHelpText();
     };
+}
 
-#ifdef DEBUG
-    debug.wireCallbacks(toolbar, primaryHighway(), [this]() { repaint(); });
-#endif
+void ChartchoticAudioProcessorEditor::initWaveformGain()
+{
+    auto& waveformGain = footer.getWaveformGain();
+    waveformGain.setRange(WAVEFORM_GAIN_MIN_DB, WAVEFORM_GAIN_MAX_DB, WAVEFORM_GAIN_INTERVAL_DB);
+    waveformGain.setDoubleClickReturnValue(true, WAVEFORM_GAIN_DEFAULT_DB);
+    waveformGain.setTextValueSuffix(" dB");
+    waveformGain.setNumDecimalPlacesToDisplay(WAVEFORM_GAIN_DISPLAY_DECIMALS);
+    // The value floats beside the thumb while dragging, so the slider stays a sliver.
+    waveformGain.setPopupDisplayEnabled(true, true, this);
+    waveformGain.setTooltip("Waveform gain (double-click for 0 dB, or scroll over the waveform button)");
+
+    const double savedDb = state.hasProperty("waveformGainDb") ? (double)state["waveformGainDb"]
+                                                               : (double)WAVEFORM_GAIN_DEFAULT_DB;
+    waveformGain.setValue(savedDb, juce::dontSendNotification);
+    Waveform::tuning().gain = juce::Decibels::decibelsToGain((float)waveformGain.getValue());
+
+    waveformGain.onValueChange = [this, &waveformGain]()
+    {
+        const double db = waveformGain.getValue();
+        state.setProperty("waveformGainDb", db, nullptr);
+        Waveform::tuning().gain = juce::Decibels::decibelsToGain((float)db);
+    };
+}
+
+void ChartchoticAudioProcessorEditor::initWaveformFocus()
+{
+    Waveform::tuning().focus = (bool)state.getProperty("waveformFocus", WAVEFORM_FOCUS_DEFAULT);
+    footer.setWaveformFocus(Waveform::tuning().focus);
+
+    footer.onWaveformFocusChanged = [this](bool on)
+    {
+        state.setProperty("waveformFocus", on, nullptr);
+        Waveform::tuning().focus = on;
+    };
 }
 
 void ChartchoticAudioProcessorEditor::initBottomBar()
@@ -1346,6 +1519,9 @@ void ChartchoticAudioProcessorEditor::initBottomBar()
 #endif
     updateFooterHelpText();
     addAndMakeVisible(footer);
+    footer.onWaveformClicked = [this]() { toggleWaveform(); };
+    initWaveformGain();
+    initWaveformFocus();
 
     // The parts menu is only reachable in REAPER: outside it there is no project to map
     // tracks from, so the readout stays the inert status text it has always been.
@@ -1365,16 +1541,19 @@ void ChartchoticAudioProcessorEditor::initBottomBar()
         partsMenu.onCreateTrackForPart = [this](Part p) { createTrackForPart(p); };
         partsMenu.onDeleteTrack = [this](int index, juce::String name)
                                   { confirmDeleteTrack(index, name); };
-        partsMenu.onPinWaveform   = [this](int track)
-                            { audioProcessor.getPartMap().pinWaveform(track); commitPartPins(); };
-        partsMenu.onUnpinWaveform = [this]()
-                            { audioProcessor.getPartMap().unpinWaveform();    commitPartPins(); };
-        partsMenu.onDismiss  = [this]() { partsMenu.setVisible(false); };
+        partsMenu.onToggleGlobalAudio = [this](int track)
+                            { audioProcessor.getPartMap().toggleGlobalAudioSource(track);
+                              commitPartPins(); };
+        partsMenu.onToggleAudioSource = [this](Part p, int track)
+                            { audioProcessor.getPartMap().toggleAudioSource(p, track);
+                              commitPartPins(); };
+        partsMenu.onDismiss  = [this]() { closePartsMenu(); };
+        toolbar.getMenuGroup().add(&partsMenu, [this]() { closePartsMenu(); });
         partsMenu.onEditColours = [this](Part part)
         {
             // The menu covers the highway, and the highway is what you are picking colours
             // against, so opening the picker puts the menu away.
-            partsMenu.setVisible(false);
+            closePartsMenu();
             palettePicker.open(part, this);
         };
         // Every drag of the wheel repaints the board, so the colours are chosen against the
@@ -1461,12 +1640,6 @@ void ChartchoticAudioProcessorEditor::paint(juce::Graphics& g)
 
     if (assets.isBackgroundVisible())
         g.drawImage(assets.getCurrentBackground(), getLocalBounds().toFloat());
-
-    // DAW icon in footer
-    if (audioProcessor.isReaperHost && audioProcessor.attemptReaperConnection())
-        footer.setDawIcon(assets.getReaperLogo());
-    else
-        footer.setDawIcon(nullptr);
 }
 
 // Dim, high and centred over the highways, so it reads at a glance without competing with
@@ -1516,8 +1689,6 @@ void ChartchoticAudioProcessorEditor::paintOverChildren(juce::Graphics& g)
     // Painted after every child, so toFront does not lift a panel above it. The parts menu is
     // the one thing meant to sit over the scene, so the scene's own labels stand down for it.
     if (partsMenu.isVisible()) return;
-
-    drawSectionBanner(g);
 
     // "Nothing selected" or "no parts detected" placeholder
     if (activeSlotCount == 0)
@@ -1587,6 +1758,7 @@ void ChartchoticAudioProcessorEditor::resized()
     state.setProperty("editorHeight", getHeight(), nullptr);
 
     utilityStripWidth = computeUtilityStripWidth();
+    sectionBannerOverlay.setBounds(getLocalBounds());
 
     // Virtual scene dimensions. The strip is not part of the scene, so it comes off the
     // width before the highway geometry is derived from it.
@@ -1612,8 +1784,6 @@ void ChartchoticAudioProcessorEditor::resized()
         sceneHeight = juce::roundToInt(sceneWidth / sceneAspectRatio);
     }
 
-    const int margin = 10;
-
     // Toolbar at top — scales with editor width. Height includes sub-toolbar
     // row when write mode is active.
     toolbar.setBounds(0, 0, getWidth(), tbHeight);
@@ -1625,6 +1795,8 @@ void ChartchoticAudioProcessorEditor::resized()
         int chipInset = juce::jmax(6, juce::roundToInt(tbStripHeight * 0.22f));
         writeModeIcon.setBounds(chipInset, tbHeight + chipInset, chipSize, chipSize);
         writeModeIcon.toFront(false);
+        // Goes with the strip; W still switches modes while it is closed.
+        writeModeIcon.setVisible(utilityStripVisible);
     }
 
     // Footer bar height
@@ -1648,10 +1820,23 @@ void ChartchoticAudioProcessorEditor::resized()
     {
         // Hung off the top row alone rather than the whole toolbar: the sub-toolbar sits
         // beside the strip now, so counting its height here would give back the squish.
-        utilityStrip.setBounds(utilityStripMargin, tbStripHeight + utilityStripMargin,
+        // Flush with the header above and the footer below; margin only at the sides.
+        utilityStrip.setBounds(utilityStripMargin, tbStripHeight,
                                stripW - utilityStripMargin * 2,
-                               getHeight() - tbStripHeight - footerH - utilityStripMargin * 2);
+                               getHeight() - tbStripHeight - footerH);
         utilityStrip.toFront(false);
+    }
+
+    // The pull tab hangs off the strip's right edge, or the window's left edge when closed,
+    // near the top with a gap under the whole header. The whole header, write row included:
+    // beside the strip that row sits right where the tab would otherwise go.
+    {
+        const int tabW = juce::roundToInt(tbStripHeight * stripTabWidthRatio);
+        const int tabH = juce::roundToInt(tbStripHeight * stripTabHeightRatio);
+        const int tabX = utilityStripVisible ? stripW - utilityStripMargin : 0;
+        const int tabGap = juce::roundToInt(tbStripHeight * stripTabGapRatio);
+        stripTab.setBounds(tabX, tbHeight + tabGap, tabW, tabH);
+        stripTab.toFront(false);
     }
 
     // Layout highway slots below toolbar, above footer
@@ -1781,15 +1966,6 @@ void ChartchoticAudioProcessorEditor::resized()
         requestAsyncRebake();
     }
 
-    #ifdef DEBUG
-    // Debug console floats below the entire toolbar (including the
-    // sub-toolbar row when write mode is active).
-    int debugTop = tbHeight;
-    debug.getClearButton().setBounds(margin, debugTop + 4, 100, 20);
-    debug.getCopyButton().setBounds(margin + 104, debugTop + 4, 60, 20);
-    debug.getConsole().setBounds(margin, debugTop + 28, getWidth() - (2 * margin), getHeight() - debugTop - 38);
-    #endif
-
 }
 
 void ChartchoticAudioProcessorEditor::updateDisplaySizeFromSpeedSlider()
@@ -1849,6 +2025,7 @@ void ChartchoticAudioProcessorEditor::loadState()
     view = ViewOptions::fromState(state);
     utilityStripVisible = !state.hasProperty("showUtilityStrip") || (bool)state["showUtilityStrip"];
     toolbar.setUtilityStripVisible(utilityStripVisible);
+    stripTab.setOpen(utilityStripVisible);
     applyView();
 
     if (state.hasProperty("stripFollow"))
@@ -2146,6 +2323,10 @@ FrameContext ChartchoticAudioProcessorEditor::buildFrameContext()
     wgc.active        = interactionController.writeModeActive() && interactionController.snapEnabled();
     wgc.stepDivision  = interactionController.stepDivision();
     wgc.tuplet        = interactionController.tuplet();
+    // Off the speed alone: the line budget is per 100% of highway, so lengthening the highway
+    // shows more of the same lines rather than thinning them.
+    if (!interactionController.writeModeActive())
+        wgc.minSpacingSeconds = displayWindowTimeSeconds / GRID_VIEW_MAX_LINES;
 
     return FrameContext {
         audioProcessor,

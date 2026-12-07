@@ -38,6 +38,10 @@ constexpr int ELITE_KICK_2X_COLUMN = 9;   // elite: col 6 is a real hand lane (T
 constexpr int ELITE_HIHAT_COLUMN   = 2;   // elite: the yellow cymbal lane, the only lane with open/closed/indifferent state
 constexpr int ELITE_STOMP_COLUMN   = 10;  // elite: virtual lanes for the pedal bars, drawn over the hi-hat zone
 constexpr int ELITE_SPLASH_COLUMN  = 11;
+// 4-lane: yellow, blue and green each have a tom marker, and only those columns can be cymbals.
+constexpr int DRUM_TOM_MARKER_COUNT  = 3;
+constexpr int DRUM_FIRST_CYMBAL_COLUMN = 2;
+constexpr int DRUM_LAST_CYMBAL_COLUMN  = 4;
 
 // `part` is deliberately NOT defaulted. A default of Part::DRUMS silently answers the
 // 4-lane question for elite, where column 6 is Tom 3 rather than the 2x kick, and every

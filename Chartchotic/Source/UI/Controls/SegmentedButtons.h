@@ -21,6 +21,7 @@ public:
     // draws nothing (art not loaded yet) falls back to the label.
     using IconDrawer = std::function<bool(juce::Graphics&, juce::Rectangle<float>)>;
     void setItemIcons(std::vector<IconDrawer> drawers) { icons = std::move(drawers); repaint(); }
+    void setPartialIndices(std::vector<bool> isPartial) { partial = std::move(isPartial); repaint(); }
 
     void setSelectedIndex(int index, juce::NotificationType notification = juce::dontSendNotification)
     {
@@ -96,9 +97,11 @@ public:
             }
             else
             {
-                if (hovering)
+                const bool isPartial = i < (int)partial.size() && partial[(size_t)i];
+                if (hovering || isPartial)
                 {
-                    g.setColour(juce::Colour(Theme::darkBgHover));
+                    g.setColour(isPartial ? accent.withAlpha(PARTIAL_ALPHA)
+                                          : juce::Colour(Theme::darkBgHover));
 
                     juce::Path clip;
                     if (i == 0)
@@ -194,6 +197,10 @@ public:
 
 private:
     static constexpr float ICON_INSET = 0.03f;   // of the height, each side
+    static constexpr float PARTIAL_ALPHA = 0.35f;
+    // Segments that are partly true, like a dynamic some of a selection has: half-lit, so a mix
+    // shows every value in it without claiming any one of them.
+    std::vector<bool> partial;
 
     juce::StringArray items;
     std::vector<IconDrawer> icons;

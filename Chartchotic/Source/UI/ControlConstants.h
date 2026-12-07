@@ -29,13 +29,26 @@ constexpr int    NOTE_SPEED_LOWEST             = NOTE_SPEED_MIN - NOTE_SPEED_OVE
 
 inline bool isOverviewSpeed(int speed) { return speed < NOTE_SPEED_MIN; }
 
-// Seconds of chart on screen at this speed, before the bemani ratio. 7.87 is the default
-// highway length in world units, so at speed N notes take 7.87/N seconds to reach the strikeline.
+// The default highway length in world units, so at speed N notes take this / N seconds to
+// reach the strikeline.
+constexpr double NOTE_SPEED_BASE_SECONDS = 7.87;
+
+// Seconds of chart on screen at this speed, before the bemani ratio.
 inline double noteSpeedWindowSeconds(int speed)
 {
-    if (!isOverviewSpeed(speed)) return 7.87 / (double)speed;
+    if (!isOverviewSpeed(speed)) return NOTE_SPEED_BASE_SECONDS / (double)speed;
     const int level = std::clamp(NOTE_SPEED_MIN - 1 - speed, 0, NOTE_SPEED_OVERVIEW_LEVELS - 1);
     return NOTE_SPEED_OVERVIEW_SECONDS[level];
+}
+
+// The most chart time any speed puts on screen, bemani included, before highway length. The
+// waveform cache is sized from this, so a longer overview level resizes it automatically.
+constexpr double longestNoteSpeedWindowSeconds()
+{
+    double longest = NOTE_SPEED_BASE_SECONDS / NOTE_SPEED_MIN * NOTE_SPEED_BEMANI_RATIO;
+    for (double seconds : NOTE_SPEED_OVERVIEW_SECONDS)
+        longest = std::max(longest, seconds);
+    return longest;
 }
 
 // The stepper shows a speed as its number and an overview level as the span it shows.
@@ -50,6 +63,9 @@ constexpr int GEM_SCALE_MIN_PCT     = 20;
 constexpr int GEM_SCALE_MAX_PCT     = 200;
 constexpr int GEM_SCALE_STEP_PCT    = 5;
 constexpr int GEM_SCALE_DEFAULT_PCT = 100;
+// Elite's nine lanes make its gems small next to every other part's, so it starts this much
+// bigger and the Gem Size setting scales from there.
+constexpr float ELITE_GEM_BASE_SCALE = 1.7f;
 
 // Bar Scale (continuous %) — kicks, opens, etc.
 constexpr int BAR_SCALE_MIN_PCT     = 20;

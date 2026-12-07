@@ -1,6 +1,8 @@
 #include "UtilityStripComponent.h"
 #include "../DebugTools/Perf.h"
 #include "../Midi/Utils/MidiTypes.h"
+#include <algorithm>
+#include <iterator>
 
 namespace
 {
@@ -81,26 +83,47 @@ namespace
     //
     // Elite is not asked: there the lane itself is a cymbal or a drum, and getLaneColour
     // already knows. Guitar has no cymbals at all.
-    bool isCymbalNote(const UtilityStripComponent::NoteSource& src, int column, PPQ at)
+    //
+    // The marker spans are gathered once per source per paint, not searched per note: asking
+    // the whole project for markers for every visible note was what cost the map 100ms a frame
+    // zoomed out.
+    struct TomSpan { PPQ start, end; };
+    using TomSpans = std::array<std::vector<TomSpan>, DRUM_TOM_MARKER_COUNT>;   // yellow, blue, green
+
+    bool hasCymbals(const UtilityStripComponent::NoteSource& src)
     {
-        if (src.notes == nullptr || !isDrumLike(src.part)) return false;
-        if (getRenderType(src.part) == RenderType::ELITE_DRUMS) return false;
+        return src.notes != nullptr && isDrumLike(src.part)
+            && getRenderType(src.part) != RenderType::ELITE_DRUMS;
+    }
+
+    TomSpans gatherTomSpans(const UtilityStripComponent::NoteSource& src)
+    {
+        TomSpans spans;
+        if (!hasCymbals(src)) return spans;
 
         using Drums = MidiPitchDefinitions::Drums;
-        uint marker = 0;
-        switch (column)
-        {
-        case 2: marker = (uint)Drums::TOM_YELLOW; break;
-        case 3: marker = (uint)Drums::TOM_BLUE;   break;
-        case 4: marker = (uint)Drums::TOM_GREEN;  break;
-        default: return false;    // kick and snare are never cymbals
-        }
-
         for (const auto& m : *src.notes)
-            if (m.pitch == marker && m.startPPQ <= at && at < m.endPPQ)
-                return false;     // marked as a tom for this stretch
+        {
+            if      (m.pitch == (uint)Drums::TOM_YELLOW) spans[0].push_back({ m.startPPQ, m.endPPQ });
+            else if (m.pitch == (uint)Drums::TOM_BLUE)   spans[1].push_back({ m.startPPQ, m.endPPQ });
+            else if (m.pitch == (uint)Drums::TOM_GREEN)  spans[2].push_back({ m.startPPQ, m.endPPQ });
+        }
+        return spans;
+    }
 
-        return true;
+    bool isCymbalNote(const UtilityStripComponent::NoteSource& src, const TomSpans& toms,
+                      int column, PPQ at)
+    {
+        if (!hasCymbals(src)) return false;
+        // Kick and snare are never cymbals.
+        if (column < DRUM_FIRST_CYMBAL_COLUMN || column > DRUM_LAST_CYMBAL_COLUMN) return false;
+
+        // Spans come from time-sorted notes, so the one that could cover `at` is the last to
+        // start at or before it.
+        const auto& spans = toms[(size_t)(column - DRUM_FIRST_CYMBAL_COLUMN)];
+        auto after = std::upper_bound(spans.begin(), spans.end(), at,
+                                      [](PPQ t, const TomSpan& s) { return t < s.start; });
+        return after == spans.begin() || !(at < std::prev(after)->end);
     }
 
     // Columns the part actually has, left to right. Gem column indices are neither
@@ -121,7 +144,7 @@ namespace
 
 // The one place that decides what a legal view is. Clamped to the project and to nothing
 // narrower: a chart is a region the window may sit inside, never a cage it sits in.
-double UtilityStripComponent::barQN() const { return barLengthQN(tempoMap, viewStartQN); }
+double UtilityStripComponent::barQN() const { return barLengthQN(tempoMap, 0.0); }
 
 double UtilityStripComponent::minSpanQN() const { return MIN_ZOOM_BARS * barQN(); }
 
@@ -274,11 +297,11 @@ bool UtilityStripComponent::claimNumberRow(juce::Range<int> row) const
     return true;
 }
 
-bool UtilityStripComponent::claimNumber(float y, double qn, NumberWeight weight) const
+bool UtilityStripComponent::claimNumber(float y, double qn) const
 {
     if (!claimNumberRow(numberRowAt(y))) return false;
 
-    numberDraws.push_back({ y, qn, weight });
+    numberDraws.push_back({ y, qn });
     return true;
 }
 
@@ -300,6 +323,20 @@ void UtilityStripComponent::resolveMeasureNumbers(const View& v) const
     auto zoom = zoomBounds();
     claimNumberRow({ zoom.getY() - m.labelMinGap, zoom.getBottom() + m.labelMinGap });
 
+
+    // Zoomed out, the song name tabs run the full width, over where the numbers go.
+    if (songs != nullptr && songOverview())
+    {
+        const auto& list = songs->getSongs();
+        const auto blocks = songChunkBounds(v);
+        for (size_t i = 0; i < list.size(); ++i)
+        {
+            const auto tab = songNamePlate(blocks[i], list[i].name);
+            if (!tab.isEmpty())
+                claimNumberRow({ tab.getY() - m.labelMinGap, tab.getBottom() + m.labelMinGap });
+        }
+    }
+
     float py = (float)yForQN(playheadPPQ.toDouble(), v);
     if (inTrack(py))
     {
@@ -309,78 +346,38 @@ void UtilityStripComponent::resolveMeasureNumbers(const View& v) const
 
     // The bar under the cursor, on the same guards drawHover draws its line by: where that
     // line is suppressed there is no cursor number to place either.
-    if (hoverY >= 0 && !(hoverSection >= 0 && hoverSection == stickyIndex(v)))
+    if (hoverY >= 0 && hoverSection < 0)
     {
         double barQN = snappedBarQN(hoverY, v);
         float y = (float)yForQN(barQN, v);
-        if (inTrack(y)) claimNumber(y, barQN, NumberWeight::Cursor);
+        if (inTrack(y)) claimNumber(y, barQN);
     }
 
-    if (sections != nullptr && !songOverview())
-    {
-        const auto& list = sections->getSections();
-        int sticky = stickyIndex(v);
-
-        // A pinned label sits nowhere near its own line, so the measure it really starts on
-        // hangs off the label instead. Claimed before the ruler so it cannot be crowded out.
-        if (sticky >= 0 && sticky == hoverSection && (size_t)sticky < framePlates.size()
-            && !framePlates[(size_t)sticky].isEmpty())
-        {
-            float ly = std::min((float)framePlates[(size_t)sticky].getBottom()
-                                    + m.stickyHoverLineGap,
-                                top + (float)trackHeight() - m.stickyHoverLineH);
-            claimNumber(ly, list[(size_t)sticky].position.toDouble(), NumberWeight::Cursor);
-        }
-
-        for (size_t i = 0; i < list.size(); ++i)
-        {
-            if (framePlates[i].isEmpty()) continue;
-
-            double qn = list[i].position.toDouble();
-            if (qn < v.startQN || qn > v.endQN) continue;
-
-            float y = (float)yForQN(qn, v);
-            if (inTrack(y)) claimNumber(y, qn, NumberWeight::Section);
-        }
-    }
-
-    // The ruler claims last, as it walks its own lines in drawChunkLines: it is the one
-    // number that is scenery, so it is the one that gives way.
+    // Only the cursor and the playhead carry a bar number. A number on every section start and
+    // grid line read as a second playhead and crowded the names it sat beside.
 }
 
 void UtilityStripComponent::drawMeasureNumbers(juce::Graphics& g) const
 {
     for (const auto& n : numberDraws)
-        drawMeasureNumber(g, n.y, n.qn, n.weight);
+        drawMeasureNumber(g, n.y, n.qn);
 }
 
-void UtilityStripComponent::drawMeasureNumber(juce::Graphics& g, float y, double qn,
-                                              NumberWeight weight) const
+// The bar under the cursor, the one number on the map besides the playhead's tab. On a plate so
+// it reads over the notes wherever it lands; above its line, like every other label here,
+// because time runs upward and a number below its line reads as the bar before.
+void UtilityStripComponent::drawMeasureNumber(juce::Graphics& g, float y, double qn) const
 {
-    g.setFont(weight == NumberWeight::Cursor ? m.measureBold : m.measure);
-    // Above its line, like every other label here: time runs upward, so a number sitting
-    // below its line reads as belonging to the bar before it.
+    g.setFont(m.measureBold);
     auto text = positionLabel(qn);
-    int tw = g.getCurrentFont().getStringWidth(text) + 8;
-    int tx = getWidth() - tw - 3;
+    int tw = g.getCurrentFont().getStringWidth(text) + CURSOR_NUMBER_PAD_X;
+    int tx = getWidth() - tw - CURSOR_NUMBER_INSET_R;
     int ty = (int)y - m.measureDrop;
 
-    // A ruler number is scenery: no plate behind it, and faint enough that it never competes
-    // with a section start or the cursor. Those two keep the plate, which is what makes them
-    // readable over the note map wherever they land.
-    if (weight != NumberWeight::Grid)
-    {
-        g.setColour(UtilityColours::background.withAlpha(0.8f));
-        g.fillRect(tx, ty, tw, 12);
-    }
-
-    g.setColour(weight == NumberWeight::Cursor
-                    ? UtilityColours::uiText
-                    : weight == NumberWeight::Grid
-                        ? UtilityColours::measureText.withAlpha(GRID_NUMBER_ALPHA)
-                        : UtilityColours::measureText);
-
-    g.drawText(text, tx, ty, tw, 12, juce::Justification::centred, false);
+    g.setColour(UtilityColours::background.withAlpha(CURSOR_NUMBER_PLATE_ALPHA));
+    g.fillRect(tx, ty, tw, CURSOR_NUMBER_H);
+    g.setColour(UtilityColours::uiText);
+    g.drawText(text, tx, ty, tw, CURSOR_NUMBER_H, juce::Justification::centred, false);
 }
 
 int UtilityStripComponent::measureAtQN(double qn) const
@@ -475,14 +472,28 @@ double UtilityStripComponent::chunkLineAtOrBefore(double qn, const View& v) cons
 // time the visible span does, so the strip holds roughly the same number of snap points
 // at any zoom instead of thousands of bar lines a pixel apart. Section starts always snap
 // whatever the chunk, since they are the thing you are usually aiming for.
+// The line the pointer lands on: the latest one drawn at or before it. Grid lines where the grid
+// shows, then section starts where their lines do, and chart starts always.
 double UtilityStripComponent::snappedBarQN(int y, const View& v) const
 {
     double qn = std::max(0.0, qnForY(y, v));
-    double snapped = chunkLineAtOrBefore(qn, v);
 
-    if (sections != nullptr)
+    // A grid line counts only where it is drawn: in a section too short for the grid, the
+    // pointer lands on the section's own start instead.
+    double snapped = 0.0;
+    if (gridShown())
+    {
+        const double line = chunkLineAtOrBefore(qn, v);
+        if (gridRoomAt(line, (float)yForQN(line, v), v)) snapped = line;
+    }
+
+    if (sections != nullptr && sectionLinesShown())
         if (const auto* s = sections->sectionAt(PPQ(qn)))
             snapped = std::max(snapped, s->position.toDouble());
+
+    if (songs != nullptr)
+        for (const auto& song : songs->getSongs())
+            if (!GridMath::after(song.startQN, qn)) snapped = std::max(snapped, song.startQN);
 
     return snapped;
 }
@@ -491,10 +502,9 @@ void UtilityStripComponent::drawHover(juce::Graphics& g, const View& v) const
 {
     if (hoverY < 0) return;
 
-    // Over the frozen label, that section's own line and number stand in for this one.
-    // Two numbers a few pixels apart, one for the bar under the cursor and one for the
-    // section it would jump to, reads as a glitch rather than as two facts.
-    if (hoverSection >= 0 && hoverSection == stickyIndex(v)) return;
+    // Over a section's name, that section's own line stands in for this one: one line lit at a
+    // time, never the bar under the pointer and a section somewhere else together.
+    if (hoverSection >= 0) return;
 
     double barQN = snappedBarQN(hoverY, v);
     float y = (float)yForQN(barQN, v);
@@ -503,6 +513,26 @@ void UtilityStripComponent::drawHover(juce::Graphics& g, const View& v) const
     const float w = (float)getWidth();
     g.setColour(UtilityColours::hoverLine);
     g.fillRect(0.0f, y, w, 1.5f);
+}
+
+// A grid line only where its section has room for it: a section too short to hold a few lines
+// gets none, and no line sits close enough to a section's own lines to crowd them. Outside any
+// section the grid draws as it is.
+bool UtilityStripComponent::gridRoomAt(double qn, float y, const View& v) const
+{
+    if (sections == nullptr) return true;
+    const auto* s = sections->sectionAt(PPQ(qn));
+    if (s == nullptr) return true;
+
+    const auto index = (size_t)(s - sections->getSections().data());
+    const float startY = (float)yForQN(s->position.toDouble(), v);
+    const float endY = (float)yForQN(sectionEndQN(index, v), v);
+    if (startY - endY < GRID_MIN_SECTION_PX * m.scale) return false;
+
+    // Time runs up: the section's name sits just above its start line, so the clearance on
+    // that side is the name's own height, not only a gap.
+    const float clearance = GRID_SECTION_CLEARANCE_PX * m.scale;
+    return startY - y >= (float)(m.labelH + m.labelLineGap) + clearance && y - endY >= clearance;
 }
 
 void UtilityStripComponent::drawChunkLines(juce::Graphics& g, const View& v) const
@@ -533,30 +563,27 @@ void UtilityStripComponent::drawChunkLines(juce::Graphics& g, const View& v) con
         // stronger line. Without that separation the eye loses where the bars are entirely.
         if (subBar)
         {
-            g.setColour(UtilityColours::subBarLine);
+            g.setColour(UtilityColours::gridBeat);
             for (double sub = qn + step; GridMath::before(sub, qn + barLen); sub += step)
             {
                 float sy = (float)yForQN(sub, v);
-                if (sy < top || sy > bottom) continue;
+                if (sy < top || sy > bottom || !gridRoomAt(sub, sy, v)) continue;
 
                 g.fillRect(0.0f, sy, w, 1.0f);
             }
         }
         else if (barsIn % chunk != 0) continue;
 
-        if (y < top || y > bottom) continue;
+        if (y < top || y > bottom || !gridRoomAt(qn, y, v)) continue;
 
         // Every fourth chunk is heavier, so the eye can count groups without reading numbers.
         // Below a bar the bar itself is that grouping, so every fourth bar takes the weight.
+        // No numbers: the cursor says which bar you are pointing at.
         int group = subBar ? barsIn : barsIn / chunk;
         bool major = group % 4 == 0;
 
-        g.setColour(major ? UtilityColours::chunkLineBig : UtilityColours::chunkLine);
+        g.setColour(major ? UtilityColours::gridBarMajor : UtilityColours::gridBar);
         g.fillRect(0.0f, y, w, major ? 2.0f : 1.0f);
-
-        // Only the heavy lines get a number, and only faintly. Numbering every chunk was the
-        // obnoxious version; numbering none of them left the ruler with nothing to read off.
-        if (major) claimNumber(y, qn, NumberWeight::Grid);
     }
 }
 
@@ -569,6 +596,12 @@ void UtilityStripComponent::drawNotes(juce::Graphics& g, const View& v) const
     const float markH = 3.0f;
     const float inset = 3.0f;
     const float sourceW = (getWidth() - inset * 2.0f) / (float)noteSources.size();
+
+    // Culled to the clip before the colour lookup, so a partial repaint only pays for the notes
+    // inside it.
+    const auto clip = g.getClipBounds().toFloat();
+    const float clipTop = std::max(top, clip.getY() - markH);
+    const float clipBottom = std::min(bottom, clip.getBottom() + markH);
 
     for (size_t s = 0; s < noteSources.size(); ++s)
     {
@@ -589,10 +622,62 @@ void UtilityStripComponent::drawNotes(juce::Graphics& g, const View& v) const
             g.fillRect(x0, top, 1.0f, bottom - top);
         }
 
-        for (const auto& n : *src.notes)
+        const auto toms = gatherTomSpans(src);
+
+        // At Coarse the notes are texture under the structure, so they step back. The chart you
+        // are in is marked by its lit ground, not by its notes.
+        const bool coarse = zoomLevel() == ZoomLevel::Coarse;
+        const float fade = coarse ? COARSE_NOTE_FADE : 1.0f;
+
+        // Each lane's colour per kind, worked out once rather than per note.
+        std::array<std::array<std::optional<juce::Colour>, 2>, MAX_MAP_LANES> colours;
+        auto colourFor = [&](int lane, int col, bool cymbal)
         {
+            auto& slot = colours[(size_t)lane][cymbal ? 1 : 0];
+            if (!slot)
+                // Muted hard: the map is a glance reference for "oh right, that part", not a
+                // surface you reach for. Full lane colour reads as interactive. No gem here,
+                // only MIDI, so it resolves the tom markers itself and says which kind it means.
+                slot = assetManager != nullptr
+                     ? assetManager->getGlanceColour((uint)col, colourPart,
+                                                     cymbal ? AssetManager::LaneKind::Cymbal
+                                                            : AssetManager::LaneKind::Pad)
+                           .withMultipliedSaturation(NOTE_MAP_SATURATION)
+                           .withAlpha(NOTE_MAP_ALPHA)
+                     : UtilityColours::noteMark.withAlpha(NOTE_MAP_ALPHA);
+            return *slot;
+        };
+
+        /*
+            Zoomed out, marks in a lane touch and overlap into solid bars, so each run of
+            touching marks is drawn as one rect rather than mark by mark. Up close nothing
+            touches and every run is a single mark, the same picture as before. Draws now grow
+            with the gaps on screen, not with the notes.
+        */
+        struct Run { float lo = 0.0f, hi = -1.0f; int col = 0; };
+        std::array<std::array<Run, 2>, MAX_MAP_LANES> runs {};
+        auto flush = [&](int lane, int kind)
+        {
+            auto& run = runs[(size_t)lane][(size_t)kind];
+            if (run.hi < run.lo) return;
+            g.setColour(colourFor(lane, run.col, kind == 1).withMultipliedAlpha(fade));
+            g.fillRect(x0 + lane * laneW + NOTE_MAP_LANE_INSET, run.lo - markH * 0.5f,
+                       std::max(NOTE_MAP_LANE_GAP, laneW - NOTE_MAP_LANE_GAP),
+                       run.hi - run.lo + markH);
+            run.hi = run.lo - 1.0f;
+        };
+
+        // Time-sorted, so the view is found by search and the walk stops at its far end rather
+        // than visiting the whole project every frame.
+        const auto& notes = *src.notes;
+        auto first = std::partition_point(notes.begin(), notes.end(), [&](const auto& n)
+                                          { return n.startPPQ.toDouble() < v.startQN; });
+
+        for (auto it = first; it != notes.end(); ++it)
+        {
+            const auto& n = *it;
             double qn = n.startPPQ.toDouble();
-            if (qn < v.startQN || qn > v.endQN) continue;
+            if (qn > v.endQN) break;
 
             int col = noteColumn(n.pitch, src.part, src.skill);
             if (col < 0) continue;
@@ -600,25 +685,29 @@ void UtilityStripComponent::drawNotes(juce::Graphics& g, const View& v) const
             auto slot = std::find(columns.begin(), columns.end(), col);
             if (slot == columns.end()) continue;
             int lane = (int)std::distance(columns.begin(), slot);
+            if (lane >= MAX_MAP_LANES) continue;
 
             float y = (float)yForQN(qn, v);
-            if (y < top || y > bottom) continue;
+            if (y < clipTop || y > clipBottom) continue;
 
-            // Muted hard: the map is a glance reference for "oh right, that part", not a
-            // surface you reach for. Full lane colour reads as interactive.
-            g.setColour(assetManager != nullptr
-                        // No gem here, only MIDI: the map draws from raw notes, so it resolves
-                        // the tom markers itself and says which kind it means outright.
-                        ? assetManager->getGlanceColour((uint)col, colourPart,
-                                                        isCymbalNote(src, col, n.startPPQ)
-                                                            ? AssetManager::LaneKind::Cymbal
-                                                            : AssetManager::LaneKind::Pad)
-                              .withMultipliedSaturation(NOTE_MAP_SATURATION)
-                              .withAlpha(NOTE_MAP_ALPHA)
-                        : UtilityColours::noteMark);
-            g.fillRoundedRectangle(x0 + lane * laneW + 0.5f, y - markH * 0.5f,
-                                   std::max(1.5f, laneW - 1.5f), markH, 1.2f);
+            const int kind = isCymbalNote(src, toms, col, n.startPPQ) ? 1 : 0;
+            auto& run = runs[(size_t)lane][(size_t)kind];
+
+            // Touching the run, so it grows; otherwise the run is drawn and this starts the next.
+            if (run.hi >= run.lo && y >= run.lo - markH && y <= run.hi + markH)
+            {
+                run.lo = std::min(run.lo, y);
+                run.hi = std::max(run.hi, y);
+                continue;
+            }
+
+            flush(lane, kind);
+            run = { y, y, col };
         }
+
+        for (int lane = 0; lane < MAX_MAP_LANES; ++lane)
+            for (int kind = 0; kind < 2; ++kind)
+                flush(lane, kind);
     }
 }
 
@@ -641,7 +730,7 @@ juce::Rectangle<int> UtilityStripComponent::sectionHeaderBounds(size_t index, co
     // exactly when you cross into that section.
     if (index == (size_t)stickyIndex(v))
     {
-        float bottom = (float)(trackTop() + trackHeight());
+        float bottom = (float)labelFloor();
         float pinned = bottom - m.labelH - m.labelLineGap;
 
         if (index + 1 < list.size())
@@ -743,7 +832,11 @@ int UtilityStripComponent::stickyIndex(const View& v) const
 
 juce::Rectangle<int> UtilityStripComponent::sectionRowBounds(size_t index, const View& v) const
 {
-    auto plate = sectionHeaderBounds(index, v);
+    // Only names that made it onto the map: one that gave way has no row to hit, or hovering
+    // where it would have been lit a section the pointer was not on.
+    juce::ignoreUnused(v);
+    if (index >= framePlates.size()) return {};
+    auto plate = framePlates[index];
     if (plate.isEmpty()) return {};
     // Full width: the whole band at a section's line is that section, so you do not have to
     // hit a short name to act on it.
@@ -752,7 +845,9 @@ juce::Rectangle<int> UtilityStripComponent::sectionRowBounds(size_t index, const
 
 int UtilityStripComponent::sectionHeaderAt(juce::Point<int> p) const
 {
-    if (sections == nullptr) return -1;
+    // Only where names are drawn. Hidden names still had rows to hit, so the pointer lit a
+    // section somewhere other than the line it had snapped to: two lines lit at once.
+    if (sections == nullptr || !sectionNamesShown()) return -1;
     auto v = visibleRange();
     const auto& list = sections->getSections();
 
@@ -763,13 +858,10 @@ int UtilityStripComponent::sectionHeaderAt(juce::Point<int> p) const
     return -1;
 }
 
-// Where each section's name plate goes, empty for the ones that do not get one. Zoomed
-// out far enough, sections are a few pixels apart and every plate lands on the one below
-// it: a column of half-covered names is less readable than no names at all. So a plate is
-// dropped when it would collide with the last one kept, walking up from the bottom of the
-// view. Lines and bands still mark every boundary, and the pinned label always survives,
-// so the structure is intact and the one name you need is always there. Hit testing reads
-// the same list, so a dropped name cannot be clicked where it is not drawn.
+// Where each section's name plate goes, empty for the ones that do not get one. Where sections
+// are too close for every name, a plate that would collide with one already kept is dropped,
+// in priority order, and its line stays. Hit testing reads the same list, so a dropped name
+// cannot be clicked where it is not drawn.
 std::vector<juce::Rectangle<int>> UtilityStripComponent::labelPlates(const View& v) const
 {
     std::vector<juce::Rectangle<int>> plates;
@@ -778,7 +870,7 @@ std::vector<juce::Rectangle<int>> UtilityStripComponent::labelPlates(const View&
     const auto& list = sections->getSections();
     plates.assign(list.size(), juce::Rectangle<int>());
 
-    const int bottom = trackTop() + trackHeight();
+    const int bottom = labelFloor();
 
     auto clear = [&](const juce::Rectangle<int>& plate)
     {
@@ -801,57 +893,34 @@ std::vector<juce::Rectangle<int>> UtilityStripComponent::labelPlates(const View&
         if (plate.isEmpty() || plate.getBottom() > bottom) return;
         if (!claim && !clear(plate)) return;
 
+        // A name at the buttons' height stops short of them rather than running under.
+        const auto buttons = zoomBounds();
+        if (plate.getBottom() > buttons.getY() && plate.getY() < buttons.getBottom())
+            plate.setRight(std::min(plate.getRight(), buttons.getX() - m.labelInsetX));
+
         plates[(size_t)i] = plate;
     };
 
-    // The section the playhead is in claims its name before anything else can crowd it out.
-    // In a cluster too tight for every label, the one you are inside is the one worth
-    // reading, and it is the only one whose absence you would actually notice.
+    // Priority, for when the names will not all fit: the section under the pointer, because you
+    // are asking about it; then the one the playhead is in, the one whose absence you would
+    // notice; then everything else as room allows.
+    if (hoverY >= 0)
+    {
+        const double hoverQN = qnForY(hoverY, v);
+        for (size_t i = 0; i < list.size(); ++i)
+            if (hoverQN >= list[i].position.toDouble() && hoverQN < sectionEndQN(i, v))
+                place((int)i, true);
+    }
     place(litSectionIndex(v), true);
 
     // The pinned label is the same argument once its own line has scrolled below the view,
     // but it yields to the playhead's section on the rare frame where they differ.
     place(stickyIndex(v), false);
 
-    // Everything else, bottom up, first come first served.
+    // Everything else, bottom up, first come first served. Where they are too close for all of
+    // them, some names give way and their lines stay.
     for (int i = 0; i < (int)list.size(); ++i)
         place(i, false);
-
-    // Crowded: some name in view lost the pass. Survivors at that density are a scatter of
-    // names with no telling which line they belong to, so the bands take over (alternating,
-    // see drawSectionBands) and only the names that answer a question stay: the section you
-    // are in, the pinned one, and the one under the cursor.
-    sectionsCrowded = false;
-    const int top = trackTop();
-    for (size_t i = 0; i < list.size() && !sectionsCrowded; ++i)
-    {
-        const double qn = list[i].position.toDouble();
-        if (!plates[i].isEmpty() || qn < v.startQN || qn > v.endQN) continue;
-        const float y = (float)yForQN(qn, v);
-        sectionsCrowded = y >= (float)top && y <= (float)bottom;
-    }
-
-    if (sectionsCrowded)
-    {
-        int hovered = -1;
-        if (hoverY >= 0)
-        {
-            const double hoverQN = qnForY(hoverY, v);
-            for (size_t i = 0; i < list.size(); ++i)
-                if (hoverQN >= list[i].position.toDouble() && hoverQN < sectionEndQN(i, v))
-                    hovered = (int)i;
-        }
-
-        std::vector<juce::Rectangle<int>> kept(list.size());
-        for (int i : { litSectionIndex(v), stickyIndex(v), hovered })
-        {
-            if (i < 0 || i >= (int)list.size()) continue;
-            auto plate = plates[(size_t)i].isEmpty() ? sectionHeaderBounds((size_t)i, v) : plates[(size_t)i];
-            if (!plate.isEmpty() && plate.getBottom() <= bottom && plate.getY() >= top)
-                kept[(size_t)i] = plate;
-        }
-        plates = std::move(kept);
-    }
 
     return plates;
 }
@@ -922,15 +991,6 @@ int UtilityStripComponent::songChunkAt(juce::Point<int> p) const
     return -1;
 }
 
-int UtilityStripComponent::songNameAt(juce::Point<int> p) const
-{
-    int i = songChunkAt(p);
-    if (i < 0) return -1;
-
-    auto r = songChunkBounds(visibleRange())[(size_t)i];
-    return p.y <= r.getY() + m.labelH ? i : -1;
-}
-
 // Laid down before anything else, so every line, band and note is drawn onto it. Clipped to
 // the track rather than the whole component, so a chart never reaches into the footer.
 void UtilityStripComponent::drawChartGround(juce::Graphics& g, const View& v) const
@@ -939,16 +999,133 @@ void UtilityStripComponent::drawChartGround(juce::Graphics& g, const View& v) co
 
     const float top = (float)trackTop();
     const float bottom = top + (float)trackHeight();
+    const float w = (float)getWidth();
 
-    g.setColour(UtilityColours::chartGround);
+    // Off-chart timeline striped across the whole track, then the charts laid over it, so only
+    // the gaps keep the stripes. Upright 1px rects: they cannot be mistaken for bar lines, and
+    // a fillRect is the one cheap thing here. Diagonal hatching, as stroked lines or as an image
+    // pattern, cost 100ms a frame under CoreGraphics.
+    g.setColour(UtilityColours::gapHatch);
+    for (float x = GAP_STRIPE_SPACING * 0.5f; x < w; x += GAP_STRIPE_SPACING)
+        g.fillRect(x, top, 1.0f, bottom - top);
 
+    // Alternating grounds, so back-to-back songs read as two things from inside the box and
+    // not only from the line between them. At Coarse the chart you are in is lit a step, the
+    // way the current section's band is at Fine and the current block is at Project.
+    const auto& list = songs->getSongs();
+    const auto* current = zoomLevel() == ZoomLevel::Coarse ? songAtPlayhead() : nullptr;
+    for (size_t i = 0; i < list.size(); ++i)
+    {
+        float hi = std::max((float)yForQN(list[i].endQN, v), top);
+        float lo = std::min((float)yForQN(list[i].startQN, v), bottom);
+        if (lo <= hi) continue;
+
+        g.setColour(&list[i] == current ? UtilityColours::songGroundCurrent : songGround(i));
+        g.fillRect(0.0f, hi, w, lo - hi);
+    }
+}
+
+// Where each chart starts, as a grey rule across the strip: the one strong line on the map.
+// Drawn over the bands and notes so it never hides under a section's fill. A song's end needs
+// no rule of its own: the next start, the change of ground and the gap's stripes all mark it.
+void UtilityStripComponent::drawSongEdges(juce::Graphics& g, const View& v) const
+{
+    if (songs == nullptr) return;
+
+    const float top = (float)trackTop();
+    const float bottom = top + (float)trackHeight();
+    const float w = (float)getWidth();
+    const float thickness = zoomLevel() == ZoomLevel::Fine ? SONG_START_FINE_H : SONG_START_H;
+
+    g.setColour(UtilityColours::songRule);
     for (const auto& song : songs->getSongs())
     {
-        float hi = std::max((float)yForQN(song.endQN, v), top);
-        float lo = std::min((float)yForQN(song.startQN, v), bottom);
-
-        if (lo > hi) g.fillRect(0.0f, hi, (float)getWidth(), lo - hi);
+        const float y = (float)yForQN(song.startQN, v);
+        if (y >= top && y <= bottom) g.fillRect(0.0f, y - thickness * 0.5f, w, thickness);
     }
+}
+
+// At Coarse, each chart named on the map the way its block is at Project: on its start, as
+// many lines as it wraps to, bright over the faded notes, and only while that start is in view.
+// The footer names the chart you are in.
+void UtilityStripComponent::drawChartNames(juce::Graphics& g, const View& v) const
+{
+    if (songs == nullptr) return;
+
+    const int top = trackTop();
+    const int bottom = top + trackHeight();
+    const auto* current = songAtPlayhead();
+
+    g.setFont(m.sectionLabel);
+    for (const auto& song : songs->getSongs())
+    {
+        const int startY = (int)yForQN(song.startQN, v);
+        const int hi = std::max((int)yForQN(song.endQN, v), top);
+        if (startY > bottom || startY <= hi) continue;
+
+        const auto plate = songNamePlate({ 0, hi, getWidth(), startY - hi }, song.name);
+        if (plate.isEmpty()) continue;
+
+        g.setColour(&song == current ? UtilityColours::chartName : UtilityColours::uiText);
+        drawSongName(g, song.name, plate);
+    }
+}
+
+const std::vector<juce::String>& UtilityStripComponent::songNameRows(const juce::String& name,
+                                                                    int width) const
+{
+    auto key = std::make_pair(name, width);
+    auto it = songNameRowCache.find(key);
+    if (it != songNameRowCache.end()) return it->second;
+
+    juce::StringArray words;
+    words.addTokens(name, " ", "");
+    words.removeEmptyStrings();
+
+    // Greedy from the last word back, so the bottom row is the full one. Same row count as
+    // filling from the top; only which row is short changes. A single word wider than the
+    // plate gets a row of its own and is cut off when drawn.
+    // A pixel of slack, as JUCE's own layout gives: a name half a pixel over its plate still
+    // reads as fitting, and pushing it onto a second row does not.
+    const float fits = (float)width + NAME_WRAP_SLACK;
+
+    std::vector<juce::String> rows;
+    juce::String row;
+    for (int i = words.size() - 1; i >= 0; --i)
+    {
+        const auto longer = row.isEmpty() ? words[i] : words[i] + " " + row;
+        if (row.isEmpty() || m.sectionLabel.getStringWidthFloat(longer) <= fits)
+            row = longer;
+        else
+        {
+            rows.push_back(row);
+            row = words[i];
+        }
+    }
+    if (row.isNotEmpty() || rows.empty()) rows.push_back(row);
+    std::reverse(rows.begin(), rows.end());
+
+    return songNameRowCache.emplace(key, std::move(rows)).first->second;
+}
+
+void UtilityStripComponent::drawSongName(juce::Graphics& g, const juce::String& name,
+                                         juce::Rectangle<int> plate) const
+{
+    const auto text = plate.reduced(m.songChunkInset, 0);
+    const int room = plate.getHeight() / m.labelH;
+    const auto& rows = songNameRows(name, text.getWidth());
+
+    if ((int)rows.size() > room)
+    {
+        g.drawFittedText(name, text, juce::Justification::centredLeft, room, 1.0f);
+        return;
+    }
+
+    // Fitted rather than plain, so a row inside the wrap's slack squeezes by a hair instead of
+    // losing its last letters to an ellipsis.
+    for (size_t k = 0; k < rows.size(); ++k)
+        g.drawFittedText(rows[k], text.getX(), text.getY() + (int)k * m.labelH, text.getWidth(),
+                         m.labelH, juce::Justification::centredLeft, 1, NAME_ROW_MIN_SCALE);
 }
 
 // At Session, zoomed out, the strip stops being one chart's sections and becomes the shelf
@@ -963,24 +1140,39 @@ void UtilityStripComponent::drawSongChunks(juce::Graphics& g, const View& v) con
     // about to go, and they have to be told apart when they are the same block.
     const auto* current = songAtPlayhead();
 
+    // Neutral blocks a step apart in shade with a dark seam between, and the name written
+    // straight onto the block: there are no notes here for it to need a plate against. Shade
+    // and seam say where one song ends; brightness says which one you are in.
+    g.setFont(m.sectionLabel);
     for (size_t i = 0; i < bounds.size(); ++i)
     {
-        auto r = bounds[i].reduced(1, 0);
+        // The seam is the top of each block, so it falls between this song and the next.
+        auto r = bounds[i];
+        g.setColour(UtilityColours::panelFill);
+        g.fillRect(r.withHeight(std::min(SONG_SEAM, r.getHeight())));
+        r = r.withTrimmedTop(SONG_SEAM);
+        if (r.isEmpty()) continue;
         bool isCurrent = current != nullptr && &list[i] == current;
 
-        g.setColour((int)i == hoverSongChunk ? UtilityColours::songChunkHover
-                  : isCurrent                ? UtilityColours::sectionBandCurrent
-                                             : UtilityColours::sectionBand);
+        g.setColour((int)i == hoverSongChunk ? UtilityColours::songGroundHover
+                  : isCurrent                ? UtilityColours::songGroundCurrent
+                                             : songGround(i));
         g.fillRect(r);
-        g.setColour(isCurrent ? UtilityColours::sectionText : UtilityColours::sectionLine);
-        g.drawRect(r, 1);
 
-        g.setColour(UtilityColours::sectionText);
-        g.setFont(m.sectionLabel);
-        g.drawText(list[i].name,
-                   r.reduced(m.songChunkInset, 0).withTop(r.getY() + m.songChunkInset)
-                    .withHeight(m.labelH),
-                   juce::Justification::topLeft, true);
+        // Wrapped onto a second line rather than cut off with an ellipsis, at full size: a
+        // squeezed name is as hard to read as a cut one.
+        const auto plate = songNamePlate(bounds[i], list[i].name);
+        if (!plate.isEmpty())
+        {
+            g.setColour(isCurrent ? UtilityColours::chartName : UtilityColours::label);
+            drawSongName(g, list[i].name, plate);
+        }
+
+        if (isCurrent)
+        {
+            g.setColour(UtilityColours::songRule);
+            g.drawRect(r, 1);
+        }
     }
 }
 
@@ -1009,11 +1201,7 @@ void UtilityStripComponent::drawSectionBands(juce::Graphics& g, const View& v) c
         float bandBottom = juce::jlimit(top, bottom, (float)yForQN(qn, v));
         if (bandBottom <= bandTop) continue;
 
-        // Crowded, every other band steps up a shade, so each section reads as its own block
-        // with the names mostly gone.
-        g.setColour((int)i == lit ? UtilityColours::sectionBandCurrent
-                    : (sectionsCrowded && i % 2 == 1) ? UtilityColours::sectionBandAlt
-                                                      : UtilityColours::sectionBand);
+        g.setColour((int)i == lit ? UtilityColours::sectionBandCurrent : UtilityColours::sectionBand);
         g.fillRect(0.0f, bandTop, w, bandBottom - bandTop);
     }
 }
@@ -1050,7 +1238,7 @@ void UtilityStripComponent::drawClipEdges(juce::Graphics& g, const View& v) cons
 
 void UtilityStripComponent::drawSections(juce::Graphics& g, const View& v) const
 {
-    if (sections == nullptr) return;
+    if (sections == nullptr || !sectionLinesShown()) return;
 
     const float w = (float)getWidth();
     const auto& list = sections->getSections();
@@ -1074,15 +1262,16 @@ void UtilityStripComponent::drawSections(juce::Graphics& g, const View& v) const
         double qn = list[i].position.toDouble();
         if (qn < v.startQN || qn > v.endQN) continue;
 
-        // Crowded, the alternating bands already mark every edge; a line per section on top
-        // of them is the clutter the bands replace.
-        if (sectionsCrowded && !underCursor(i)) continue;
-
         float y = (float)yForQN(qn, v);
+        // Dimmed and a hairline at Coarse, where the sections are structure under the charts
+        // rather than the thing being read.
         if (y >= top && y <= top + trackHeight())
         {
-            g.setColour(underCursor(i) ? UtilityColours::hoverLine : UtilityColours::sectionLine);
-            g.fillRect(0.0f, y, w, m.sectionLineH);
+            const bool coarse = !sectionNamesShown();
+            g.setColour(underCursor(i) ? UtilityColours::hoverLine
+                        : UtilityColours::sectionLine.withAlpha(coarse ? SECTION_LINE_COARSE_ALPHA
+                                                                       : SECTION_LINE_ALPHA));
+            g.fillRect(0.0f, y, w, coarse && !underCursor(i) ? 1.0f : m.sectionLineH);
         }
     }
 
@@ -1099,16 +1288,23 @@ void UtilityStripComponent::drawSections(juce::Graphics& g, const View& v) const
         // in resolveMeasureNumbers and drawn with the rest of them.
         if (plates[i].isEmpty()) continue;
 
+        // Names are Fine's; at Coarse only the one under the pointer says itself.
+        if (!sectionNamesShown() && !underCursor(i)) continue;
+
         g.setFont(m.sectionLabel);
         // Straight from the hit-test bounds, so a pinned label is clickable where it is
         // drawn rather than where its line would have put it.
         auto plate = plates[i];
 
-        g.setColour(UtilityColours::background.withAlpha(0.82f));
-        g.fillRect(plate);
+        // Sitting on the line, no plate: a dark offset copy behind keeps it legible over the
+        // notes without a block hiding them, which at a section every few bars was a wall.
+        const auto text = plate.withTrimmedLeft(SECTION_NAME_INSET_X)
+                               .withTrimmedRight(SECTION_NAME_INSET_X);
+        g.setColour(UtilityColours::background);
+        g.drawText(list[i].name, text.translated(SECTION_NAME_SHADOW_PX, SECTION_NAME_SHADOW_PX),
+                   juce::Justification::bottomLeft, true);
         g.setColour(underCursor(i) ? UtilityColours::uiText : UtilityColours::sectionText);
-        g.drawText(list[i].name, plate.getX() + 3, plate.getY(), plate.getWidth() - 6,
-                   plate.getHeight(), juce::Justification::centredLeft, true);
+        g.drawText(list[i].name, text, juce::Justification::bottomLeft, true);
 
         // A frozen label sits nowhere near its own line, so hovering it underlines the
         // label in the hover's own white and hangs the measure it really starts on off the
@@ -1154,10 +1350,37 @@ UtilityStripComponent::phraseSpans(PhraseMath::Kind kind, const NoteSource& sour
     return PhraseMath::rangesOf(*source.notes, kindPitches.front());
 }
 
-std::optional<double> UtilityStripComponent::codaQN() const
+std::optional<double> UtilityStripComponent::codaQN(double qn) const
 {
     if (sections == nullptr || !sections->hasCoda()) return std::nullopt;
-    return sections->getCodaPPQ().toDouble();
+
+    // Outside any chart, or with no charts known, the project is the one song.
+    const auto* song = songAt(qn);
+    if (song == nullptr) return sections->getCodaPPQ().toDouble();
+
+    const PPQ end(song->endQN);
+    const PPQ coda = sections->codaBetween(PPQ(song->startQN), end);
+    if (coda >= end) return std::nullopt;
+    return coda.toDouble();
+}
+
+std::vector<double> UtilityStripComponent::codasInView(const View& v) const
+{
+    std::vector<double> out;
+    if (sections == nullptr || !sections->hasCoda()) return out;
+
+    if (!hasSongs())
+    {
+        out.push_back(sections->getCodaPPQ().toDouble());
+        return out;
+    }
+
+    for (const auto& song : songs->getSongs())
+    {
+        if (song.endQN < v.startQN || song.startQN > v.endQN) continue;
+        if (auto coda = codaQN(song.startQN)) out.push_back(*coda);
+    }
+    return out;
 }
 
 juce::Colour UtilityStripComponent::phraseColour(PhraseMath::Kind kind,
@@ -1170,12 +1393,10 @@ juce::Colour UtilityStripComponent::phraseColour(PhraseMath::Kind kind,
 
         // Both read off 120, so each has to ignore the spans that belong to the other.
         case PhraseMath::Kind::Fill:
-            if (PhraseMath::isBre(startQN, codaQN())) return UtilityColours::phraseInert;
             return isDrumLike(part) ? UtilityColours::phraseFill : UtilityColours::phraseInert;
 
         case PhraseMath::Kind::Bre:
-            return PhraseMath::isBre(startQN, codaQN()) ? UtilityColours::phraseBre
-                                                        : UtilityColours::phraseInert;
+            return UtilityColours::phraseBre;
     }
     return UtilityColours::phraseInert;
 }
@@ -1197,7 +1418,9 @@ void UtilityStripComponent::drawPhrases(juce::Graphics& g, const View& v) const
     const float kindW = sourceW / (float)kindCount;
     // Room either side of a bar, so neighbouring columns read as separate.
     const float barPad = std::min((float)m.labelInsetX, kindW * 0.2f);
-    const auto coda = codaQN();
+    // Stepped back at Coarse like the notes they replace, or a short phrase squashed to a
+    // couple of pixels reads as a grid line or a second playhead.
+    const float fade = zoomLevel() == ZoomLevel::Coarse ? COARSE_NOTE_FADE : 1.0f;
 
     juce::Graphics::ScopedSaveState clip(g);
     g.reduceClipRegion(0, (int)top, getWidth(), (int)(bottom - top));
@@ -1230,53 +1453,95 @@ void UtilityStripComponent::drawPhrases(juce::Graphics& g, const View& v) const
                 float yStart = (float)yForQN(span.startQN, v);
                 if (yStart < top || yEnd > bottom) continue;
 
-                g.setColour(phraseColour(kind, span.startQN, src.part));
+                // Fill and BRE both read off 120, and the coda decides which one a span is.
+                // Each column draws only its own, rather than a greyed copy of the other's.
+                if (kind == PhraseMath::Kind::Fill || kind == PhraseMath::Kind::Bre)
+                {
+                    const bool bre = PhraseMath::isBre(span.startQN, codaQN(span.startQN));
+                    if (bre != (kind == PhraseMath::Kind::Bre)) continue;
+                }
+
+                g.setColour(phraseColour(kind, span.startQN, src.part).withMultipliedAlpha(fade));
                 g.fillRect(colX + barPad, yEnd, kindW - barPad * 2.0f, yStart - yEnd);
             }
+        }
+    }
 
-            // Named at the foot of the column.
+    // The coda is what makes those markers a BRE, and it says so for the whole chart, not for
+    // one column. Drawn the width of the strip like a section line, in the BRE's own orange.
+    if (std::find(kinds.begin(), kinds.end(), PhraseMath::Kind::Bre) != kinds.end())
+    {
+        g.setColour(UtilityColours::codaLine);
+        for (double coda : codasInView(v))
+        {
+            float y = (float)yForQN(coda, v);
+            if (y >= top && y <= bottom)
+                g.fillRect(0.0f, y, (float)getWidth(), m.sectionLineH);
+        }
+    }
+}
+
+int UtilityStripComponent::phraseLegendHeight() const
+{
+    if (!showsPhrases() || songOverview() || noteSources.empty()) return 0;
+    if (phraseColumns().size() < 2) return 0;
+    return m.measureRowH + m.labelLineGap * 2;
+}
+
+void UtilityStripComponent::drawPhraseLegend(juce::Graphics& g) const
+{
+    const int h = phraseLegendHeight();
+    if (h == 0) return;
+
+    const auto kinds = phraseColumns();
+    const float inset = PHRASE_COLUMN_INSET;
+    const float sourceW = ((float)getWidth() - inset * 2.0f) / (float)noteSources.size();
+    const float kindW = sourceW / (float)kinds.size();
+    const int y = labelFloor();
+
+    g.setColour(UtilityColours::panelFill);
+    g.fillRect(0, y, getWidth(), h);
+    g.setColour(UtilityColours::phraseColumnLine);
+    g.fillRect(0, y, getWidth(), 1);
+
+    g.setColour(UtilityColours::label);
+    g.setFont(m.columnLabel);
+    for (size_t s = 0; s < noteSources.size(); ++s)
+    {
+        for (size_t k = 0; k < kinds.size(); ++k)
+        {
+            const auto kind = kinds[k];
             juce::String name = kind == PhraseMath::Kind::StarPower ? "SP"
                               : kind == PhraseMath::Kind::Solo      ? "solo"
                               : kind == PhraseMath::Kind::Fill      ? "fill"
                                                                     : "BRE";
-            g.setColour(UtilityColours::label);
-            g.setFont(m.columnLabel);
-            g.drawFittedText(name, (int)colX, (int)bottom - m.measureRowH - m.labelLineGap,
-                             (int)kindW, m.measureRowH, juce::Justification::centred, 1, 0.5f);
-
-            // The coda is what makes those markers a BRE, and it says so for the whole song, not
-            // for one column: everything from here on reads as a BRE rather than a fill. Drawn
-            // the width of the strip like a section line, in the BRE's own orange.
-            if (kind == PhraseMath::Kind::Bre && coda.has_value())
-            {
-                float y = (float)yForQN(*coda, v);
-                if (y >= top && y <= bottom)
-                {
-                    g.setColour(UtilityColours::codaLine);
-                    g.fillRect(0.0f, y, (float)getWidth(), m.sectionLineH);
-                }
-            }
+            const float colX = inset + (float)s * sourceW + (float)k * kindW;
+            g.drawFittedText(name, (int)colX, y, (int)kindW, h,
+                             juce::Justification::centred, 1, PHRASE_LEGEND_MIN_SCALE);
         }
     }
 }
 
 // Three states rather than two: off, on and driving the view, and on but taken out of gear by
 // a scroll. The third needs its own colour, or a view that has quietly stopped tracking looks
-// exactly like one that is tracking, which is also why it ignores the idle fade.
-void UtilityStripComponent::drawFollowButton(juce::Graphics& g, float alpha) const
+// exactly like one that is tracking.
+void UtilityStripComponent::drawFollowButton(juce::Graphics& g) const
 {
     auto r = followButtonBounds();
     bool on = followOn();
     bool held = on && !followEngaged;
-    if (held) alpha = 1.0f;
 
-    g.setColour((held ? UtilityColours::followHeldFill
-                      : on ? UtilityColours::sectionBandCurrent
-                           : UtilityColours::panelFill).withMultipliedAlpha(alpha));
+    // The on and held tints are translucent, so they go over a solid base.
+    g.setColour(UtilityColours::panelFill);
     g.fillRect(r);
-    g.setColour((held ? UtilityColours::followHeldLine
-                      : on ? UtilityColours::sectionLine
-                           : UtilityColours::chunkLineBig).withMultipliedAlpha(alpha));
+    if (on)
+    {
+        g.setColour(held ? UtilityColours::followHeldFill : UtilityColours::sectionBandCurrent);
+        g.fillRect(r);
+    }
+    g.setColour(held ? UtilityColours::followHeldLine
+                     : on ? UtilityColours::sectionLine
+                          : UtilityColours::chunkLineBig);
     g.drawRect(r, 1);
 
     // The DAW follow glyph: an arrowhead with a dashed trail running out ahead of it.
@@ -1286,9 +1551,9 @@ void UtilityStripComponent::drawFollowButton(juce::Graphics& g, float alpha) con
     const float headX = glyph.getX() + glyph.getWidth() * 0.45f;
     const float headH = glyph.getHeight() * 0.5f;
 
-    g.setColour((held ? UtilityColours::followHeldText
-                      : on ? UtilityColours::uiText
-                           : UtilityColours::label).withMultipliedAlpha(alpha));
+    g.setColour(held ? UtilityColours::followHeldText
+                     : on ? UtilityColours::uiText
+                          : UtilityColours::label);
     g.fillRect(glyph.getX(), midY - stroke * 0.5f, headX - glyph.getX(), stroke);
 
     juce::Path head;
@@ -1301,26 +1566,22 @@ void UtilityStripComponent::drawFollowButton(juce::Graphics& g, float alpha) con
         g.fillRect(dashStart + dashW * 2.0f * (float)d, midY - stroke * 0.5f, dashW, stroke);
 }
 
-// Alpha is folded into each colour rather than drawn through a transparency layer, which
-// would allocate an image every frame for three buttons.
 void UtilityStripComponent::drawZoomOverlay(juce::Graphics& g) const
 {
-    const float alpha = zoomHovered ? 1.0f : ZOOM_IDLE_ALPHA;
     bool canOut = GridMath::before(viewSpanQN, projectEndQN());
     bool canIn  = GridMath::after(viewSpanQN, minSpanQN());
 
-    drawFollowButton(g, alpha);
+    drawFollowButton(g);
 
     g.setFont(m.footerButton);
     for (auto [r, text, enabled] : { std::tuple{ minusBounds(), "-", canOut },
                                      std::tuple{ plusBounds(),  "+", canIn } })
     {
-        g.setColour(UtilityColours::panelFill.withMultipliedAlpha(alpha));
+        g.setColour(UtilityColours::panelFill);
         g.fillRect(r);
-        g.setColour(UtilityColours::chunkLineBig.withMultipliedAlpha(alpha));
+        g.setColour(UtilityColours::chunkLineBig);
         g.drawRect(r, 1);
-        g.setColour((enabled ? UtilityColours::uiText : UtilityColours::label)
-                        .withMultipliedAlpha(alpha));
+        g.setColour(enabled ? UtilityColours::uiText : UtilityColours::label);
         g.drawText(text, r, juce::Justification::centred, false);
     }
 }
@@ -1328,15 +1589,13 @@ void UtilityStripComponent::drawZoomOverlay(juce::Graphics& g) const
 void UtilityStripComponent::drawSongInfo(juce::Graphics& g) const
 {
     const int top = songInfoTop();
-    const int pad = m.songInfoPad;
-
     g.setColour(UtilityColours::panelFill);
-    g.fillRect(0, top, getWidth(), m.songInfoH);
+    g.fillRect(0, top, getWidth(), footerAreaHeight());
     g.setColour(UtilityColours::border);
     g.fillRect(0, top, getWidth(), 1);
 
-    // Greyed rather than hidden at the ends of the project, so the pair keeps its shape and
-    // you can see there is nothing that way rather than watching a button vanish.
+    // Greyed rather than hidden at the ends, so the pair keeps its shape and you can see
+    // there is nothing that way rather than watching a button vanish.
     double now = playheadPPQ.toDouble();
     bool hasPrev = false, hasNext = false;
     if (songs != nullptr)
@@ -1346,22 +1605,26 @@ void UtilityStripComponent::drawSongInfo(juce::Graphics& g) const
             if (GridMath::after(song.startQN, now))  hasNext = true;
         }
 
-    auto prev = prevChartBounds();
-    auto next = nextChartBounds();
+    // Between two charts there is no name to give, and "nearest" would be a different claim
+    // from "the one you are in", so it says so instead.
+    const auto* inChart = songAt(now);
+    const auto prev = prevChartBounds();
+    const auto next = nextChartBounds();
 
+    // Drawn like the zoom pair: filled, outlined, greyed when there is nothing that way.
     g.setFont(m.footerButton);
     for (auto [r, text, enabled] : { std::tuple{ prev, "<", hasPrev },
                                      std::tuple{ next, ">", hasNext } })
     {
+        g.setColour(UtilityColours::panelFill);
+        g.fillRect(r);
         g.setColour(UtilityColours::chunkLineBig);
         g.drawRect(r, 1);
         g.setColour(enabled ? UtilityColours::uiText : UtilityColours::label);
         g.drawText(text, r, juce::Justification::centred, false);
     }
 
-    // Between two charts there is no name to give, and "nearest" would be a different claim
-    // from "the one you are in", so it says nothing rather than something not quite true.
-    const auto* inChart = songAt(now);
+    const int pad = m.songInfoPad;
     const int nameX = prev.getRight() + pad;
     g.setColour(inChart != nullptr ? UtilityColours::chartName : UtilityColours::label);
     g.setFont(m.songName);
@@ -1417,6 +1680,7 @@ void UtilityStripComponent::rebuildMetrics()
     m.stickyHoverLineH   = STICKY_HOVER_LINE_H * m.scale;
 
     plateWidthCache.clear();
+    songNameRowCache.clear();
 }
 
 // Measured once per name per scale. The plate is the hit test as well as the drawing, so
@@ -1435,6 +1699,19 @@ int UtilityStripComponent::plateTextWidth(const juce::String& name) const
     return w;
 }
 
+UtilityStripComponent::ZoomLevel UtilityStripComponent::zoomLevel() const
+{
+    if (songOverview()) return ZoomLevel::Project;
+
+    // How far in you are, and nothing else: how much height a bar gets. Deciding by whether the
+    // section names on screen fit made the level change as you scrolled at one zoom, notes
+    // fading and names vanishing without a notch turned. Crowding is handled inside a level
+    // instead, by which names give way.
+    const double bars = visibleBars();
+    const double pxPerBar = bars > 0.0 ? (double)trackHeight() / bars : 0.0;
+    return pxPerBar >= FINE_PX_PER_BAR ? ZoomLevel::Fine : ZoomLevel::Coarse;
+}
+
 void UtilityStripComponent::paint(juce::Graphics& g)
 {
     PERF_SCOPE("paint/strip");
@@ -1446,10 +1723,18 @@ void UtilityStripComponent::paint(juce::Graphics& g)
     // paint reads rather than rebuilding.
     resolveMeasureNumbers(v);
 
-    drawChartGround(g, v);
+    {
+        PERF_SCOPE("paint/strip/ground");
+        drawChartGround(g, v);
+    }
 
     using L = ViewLayers::Layer;
-    if (shows(L::BeatLines)) drawChunkLines(g, v);
+    // The grid, and the numbers it carries, are a close-up's detail.
+    if (shows(L::BeatLines) && gridShown())
+    {
+        PERF_SCOPE("paint/strip/lines");
+        drawChunkLines(g, v);
+    }
 
     // One block per song instead of every section in the project, which at this zoom is a
     // wash of names nobody can read. The clip edges are the blocks now, so they go too.
@@ -1459,13 +1744,27 @@ void UtilityStripComponent::paint(juce::Graphics& g)
     }
     else
     {
-        if (shows(L::Sections)) drawSectionBands(g, v);
-        // The phrase views swap the note map for their columns. Tempo has nothing of its own
-        // to draw yet, so it keeps the notes as a reference like Notes and Sections do.
-        if (showsPhrases())      drawPhrases(g, v);
-        else if (shows(L::Gems)) drawNotes(g, v);
-        if (shows(L::Sections)) drawSections(g, v);
+        // Bands only at Fine: at Coarse the chart you are in is lit, and a lit section inside a
+        // lit chart is one highlight too many.
+        const bool sectionsDrawn = shows(L::Sections) && sectionLinesShown();
+        if (sectionsDrawn && sectionNamesShown()) drawSectionBands(g, v);
+        {
+            PERF_SCOPE("paint/strip/notes");
+            // The phrase views swap the note map for their columns. Tempo has nothing of its
+            // own to draw yet, so it keeps the notes as a reference like Notes and Sections do.
+            if (showsPhrases())      drawPhrases(g, v);
+            else if (shows(L::Gems)) drawNotes(g, v);
+        }
+        if (sectionsDrawn)
+        {
+            PERF_SCOPE("paint/strip/sections");
+            drawSections(g, v);
+        }
         drawClipEdges(g, v);
+        PERF_SCOPE("paint/strip/songs");
+        drawSongEdges(g, v);
+        if (chartNamesOnMap()) drawChartNames(g, v);
+        drawPhraseLegend(g);
     }
 
     drawTimeSelection(g);
@@ -1595,14 +1894,18 @@ std::vector<double> UtilityStripComponent::snapPoints() const
 {
     std::vector<double> points { 0.0, projectEndQN() };
 
+    // Stepping stops at what is drawn: chart starts alone at Project, where the charts are the
+    // only thing on the map, and sections only where their lines are.
+    const bool top = zoomLevel() == ZoomLevel::Project;
     if (songs != nullptr)
         for (const auto& song : songs->getSongs())
         {
             points.push_back(song.startQN);
-            points.push_back(song.endQN);
+            if (!top) points.push_back(song.endQN);
         }
+    if (top) return StripViewMath::mergedPoints(std::move(points), GridMath::TICK);
 
-    if (sections != nullptr)
+    if (sections != nullptr && sectionLinesShown())
     {
         const auto& list = sections->getSections();
         for (size_t i = 0; i < list.size(); ++i)
@@ -1842,18 +2145,16 @@ void UtilityStripComponent::mouseDown(const juce::MouseEvent& e)
     if (!inTrackArea(p)) return;
 
     // In the overview the chunks are the only objects there are, so they take the click
-    // before the section mapping sees it. Name renames, body jumps in.
+    // before the section mapping sees it. A right click renames; a left click anywhere on a
+    // block selects it, the name included. Once names filled their blocks, a left click that
+    // renamed on the name and jumped elsewhere renamed far more often than anyone meant to.
     if (songOverview())
     {
-        int songName = songNameAt(p);
-        if (songName >= 0 && !e.mods.isRightButtonDown()) { beginSongRename(songName); return; }
-
-        // A single click only takes you to the song, so the overview stays browsable:
-        // entering one is the double click, the same as opening anything else.
         int chunk = songChunkAt(p);
         if (chunk >= 0)
         {
-            if (onSeekTo) onSeekTo(songs->getSongs()[(size_t)chunk].startQN);
+            if (e.mods.isRightButtonDown()) beginSongRename(chunk);
+            else if (onSeekTo)              onSeekTo(songs->getSongs()[(size_t)chunk].startQN);
             return;
         }
     }
@@ -1891,9 +2192,9 @@ void UtilityStripComponent::mouseDoubleClick(const juce::MouseEvent& e)
     if (!inTrackArea(e.getPosition()) || zoomBounds().contains(e.getPosition())) return;
 
     // Opening a song lands the playhead at its start, because a click is the gesture that
-    // moves the cursor, and frames the whole chart. The name is not part of the target:
-    // double clicking there is two renames, not a way in.
-    if (songOverview() && songNameAt(e.getPosition()) < 0)
+    // moves the cursor, and frames the whole chart. Anywhere on the block, the name included:
+    // renaming is the right click.
+    if (songOverview())
     {
         int chunk = songChunkAt(e.getPosition());
         const auto* song = songs != nullptr ? songs->at(chunk) : nullptr;
@@ -1928,15 +2229,12 @@ void UtilityStripComponent::mouseMove(const juce::MouseEvent& e)
     int y = !onZoom && inTrackArea(e.getPosition()) ? e.getPosition().y : -1;
     int section = y >= 0 ? sectionHeaderAt(e.getPosition()) : -1;
     int chunk = y >= 0 ? songChunkAt(e.getPosition()) : -1;
-    int songName = y >= 0 ? songNameAt(e.getPosition()) : -1;
 
     if (y == hoverY && section == hoverSection && chunk == hoverSongChunk) return;
 
     hoverY = y;
     hoverSection = section;
     hoverSongChunk = chunk;
-    setMouseCursor(songName >= 0 ? juce::MouseCursor::IBeamCursor
-                                 : juce::MouseCursor::NormalCursor);
     repaint();
 }
 

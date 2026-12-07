@@ -19,10 +19,11 @@ namespace
 
 MonitorPlayer::MonitorPlayer()
 {
-    auto load = [this](MonitorSample s, const char* data, int size)
+    auto load = [this](MonitorSample s, const char* data, int size, float trimDb = 0.0f)
     {
         auto& slot = samples[(size_t)s];
         slot.data = decode(data, size, slot.sourceRate);
+        slot.data.applyGain(juce::Decibels::decibelsToGain(trimDb));
     };
 
     load(MonitorSample::Bar,         BinaryData::bar_wav,       BinaryData::bar_wavSize);
@@ -36,7 +37,7 @@ MonitorPlayer::MonitorPlayer()
     load(MonitorSample::Tom2,        BinaryData::TOM2_wav,      BinaryData::TOM2_wavSize);
     load(MonitorSample::Tom3,        BinaryData::TOM3_wav,      BinaryData::TOM3_wavSize);
     load(MonitorSample::Crash,       BinaryData::CRASH2_wav,    BinaryData::CRASH2_wavSize);
-    load(MonitorSample::Ride,        BinaryData::RIDE_wav,      BinaryData::RIDE_wavSize);
+    load(MonitorSample::Ride,        BinaryData::RIDE_wav,      BinaryData::RIDE_wavSize, RIDE_TRIM_DB);
     load(MonitorSample::RideBell,    BinaryData::RIDE_BELL_wav, BinaryData::RIDE_BELL_wavSize);
 }
 
@@ -55,7 +56,7 @@ void MonitorPlayer::publish(std::shared_ptr<const MonitorTriggers> next)
     // `next` now holds the old list and is released here, outside the lock.
 }
 
-void MonitorPlayer::trigger(const MonitorTrigger& t, int offset)
+void MonitorPlayer::trigger(const MonitorTrigger& t, int offset, float level)
 {
     const auto& s = samples[(size_t)t.sample];
     if (s.data.getNumSamples() == 0) return;
@@ -66,12 +67,12 @@ void MonitorPlayer::trigger(const MonitorTrigger& t, int offset)
     v.sample = &s;
     v.position = 0.0;
     v.step = s.sourceRate / outputRate;
-    v.gain = t.gain;
+    v.gain = t.gain * level;
     v.startOffset = offset;
 }
 
 void MonitorPlayer::fire(const std::vector<MonitorTrigger>& list, double from, double ppqEnd,
-                         double ppqStart, double ppqPerSample, int numSamples)
+                         double ppqStart, double ppqPerSample, int numSamples, float level)
 {
     auto it = std::lower_bound(list.begin(), list.end(), from,
                                [](const MonitorTrigger& t, double qn) { return t.qn < qn; });
@@ -79,7 +80,7 @@ void MonitorPlayer::fire(const std::vector<MonitorTrigger>& list, double from, d
     {
         // A hit the last block fell short of lands at this block's first sample.
         const int offset = juce::jlimit(0, numSamples - 1, (int)((it->qn - ppqStart) / ppqPerSample));
-        trigger(*it, offset);
+        trigger(*it, offset, level);
     }
 }
 
@@ -99,8 +100,10 @@ void MonitorPlayer::render(juce::AudioBuffer<float>& buffer, double ppqStart, do
         const juce::SpinLock::ScopedTryLockType lock(triggersLock);
         if (lock.isLocked() && triggers != nullptr)
         {
-            if (clickEnabled.load()) fire(triggers->click, from, ppqEnd, ppqStart, ppqPerSample, numSamples);
-            if (notesEnabled.load()) fire(triggers->notes, from, ppqEnd, ppqStart, ppqPerSample, numSamples);
+            if (clickEnabled.load())
+                fire(triggers->click, from, ppqEnd, ppqStart, ppqPerSample, numSamples, clickLevel.load());
+            if (notesEnabled.load())
+                fire(triggers->notes, from, ppqEnd, ppqStart, ppqPerSample, numSamples, notesLevel.load());
         }
     }
     else

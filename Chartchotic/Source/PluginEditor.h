@@ -26,6 +26,7 @@
 #include "UI/LookAndFeel/ChartchoticLookAndFeel.h"
 #include "UI/ToolbarComponent.h"
 #include "UI/Controls/WriteModeIcon.h"
+#include "UI/Controls/StripTab.h"
 #include "UI/UpdateBannerComponent.h"
 #include "UI/FooterComponent.h"
 #include "UI/PartsMenuComponent.h"
@@ -73,6 +74,7 @@ public:
         switch (Shortcuts::get().resolve(interactionController.writeModeActive(), key))
         {
             case WriteCommand::ToggleUtilityStrip: toggleUtilityStrip(); return true;
+            case WriteCommand::ToggleWaveform:     toggleWaveform();     return true;
             case WriteCommand::ToggleStripZoom:
                 if (!utilityStripVisible) break;
                 utilityStrip.toggleZoom();
@@ -94,7 +96,7 @@ public:
             return true;
 
 #ifdef DEBUG
-        if (debug.keyPressed(key, toolbar))
+        if (debug.keyPressed(key))
             return true;
 #endif
 
@@ -102,6 +104,21 @@ public:
             return true;
 
         return false;
+    }
+
+    /*
+        REAPER's edit cursor in quarter notes, asked of REAPER directly, while its transport is
+        stopped. The host playhead only refreshes when REAPER runs our audio processing, and
+        REAPER closes the audio device when stopped in the background ("Close audio device when
+        stopped and application is inactive", on by default). Read from the playhead, a scroll
+        moved the cursor and the board never followed. Empty while playing, or outside REAPER.
+    */
+    std::optional<double> stoppedReaperCursorPPQ()
+    {
+        auto& provider = audioProcessor.getReaperMidiProvider();
+        if (!audioProcessor.isReaperHost || !provider.isReaperApiAvailable()) return std::nullopt;
+        if (provider.isPlaying()) return std::nullopt;
+        return provider.timeToPpq(provider.getCurrentCursorPosition());
     }
 
     void handleHighwayScroll(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel)
@@ -146,7 +163,10 @@ public:
             auto positionInfo = playHead->getPosition();
             if (positionInfo.hasValue())
             {
-                double currentPPQ = positionInfo->getPpqPosition().orFallback(0.0);
+                // From REAPER itself when stopped, so scrolls in a row each start where the last
+                // one put the cursor, in the background too.
+                double currentPPQ = stoppedReaperCursorPPQ().value_or(
+                                        positionInfo->getPpqPosition().orFallback(0.0));
                 double jumpBeats = event.mods.isShiftDown() ? SCROLL_SHIFT_BEATS : SCROLL_NORMAL_BEATS;
 
                 double wheelDelta = wheel.deltaY != 0.0 ? wheel.deltaY : wheel.deltaX;
@@ -299,6 +319,10 @@ private:
     // rather than reserving space.
     UtilityStripComponent utilityStrip;
     bool utilityStripVisible = true;
+    StripTab stripTab;
+    static constexpr float stripTabWidthRatio = 0.28f;    // of the toolbar strip's height
+    static constexpr float stripTabHeightRatio = 1.1f;
+    static constexpr float stripTabGapRatio = 0.25f;      // space between the header and the tab
     static constexpr int utilityStripMargin = 6;
 
     // The strip is a unit with a shape of its own, not a fixed slab. Width takes a share of
@@ -335,6 +359,7 @@ private:
         utilityStripVisible = on;
         state.setProperty("showUtilityStrip", utilityStripVisible, nullptr);
         toolbar.setUtilityStripVisible(on);
+        stripTab.setOpen(on);
         resized();
     }
 
@@ -357,9 +382,49 @@ private:
         utilityStrip.applyView(view);
         toolbar.setView(view);
 
+        waveformVisible = view.has(L::Waveform, S::Highway);
+        footer.setWaveformOn(waveformVisible);
         sectionBannerVisible = view.has(L::Sections, S::Highway);
         resized();
         repaint();
+    }
+
+    // Mirrors the Waveform layer. Off by default: the peak cache costs real time to build, and
+    // it builds only while the layer is on.
+    bool waveformVisible = false;
+    // Nothing reads the waveform_* properties an old tuning session may have saved: the drawing
+    // comes from the DrawingConstants.h defaults plus the footer's gain.
+
+    // No track to read: either the project has no audio yet, or REAPER is not answering.
+    static constexpr int WAVEFORM_TRACK_NONE = -1;
+
+    // The name-guess fallback, cached because the scan walks every track's items. Separate from
+    // the resolution below so a part that named its own audio never pays for the scan.
+    int guessWaveformTrack();
+    std::vector<int> resolveAudioSources(Part part);
+    int cachedWaveformTrack = WAVEFORM_TRACK_NONE;
+    double lastWaveformScanMs = 0.0;
+    // Long enough that the scan is invisible, short enough that importing the song mid-session
+    // lights the waveform up on its own rather than needing a reload.
+    static constexpr double waveformScanIntervalMs = 3000.0;
+
+    // How much of a frame the peak cache may take while it fills. A frame at 60fps has 16.6ms
+    // and this one is already spending most of it, so the cache gets a sliver and takes a
+    // second or two rather than a stall. Checked between chunks, so a single slow read of the
+    // master can still overrun it.
+    static constexpr double waveformBuildBudgetMs = 1.5;
+
+    // The waveform's gain, in dB off the footer button's wheel, and its focus view. Both saved
+    // per project.
+    void initWaveformGain();
+    void initWaveformFocus();
+
+    void toggleWaveform()
+    {
+        using L = ViewLayers::Layer;
+        using S = ViewLayers::Surface;
+        view.set(L::Waveform, S::Highway, !view.has(L::Waveform, S::Highway));
+        applyView();
     }
 
     // The section the playhead is inside, spelled over the highway the way the games title
@@ -411,6 +476,19 @@ private:
     void drawSectionBanner(juce::Graphics& g);
     int drawBannerLine(juce::Graphics& g, const juce::String& name, float size, int left, int y);
 
+    // A child sitting just above the highways rather than paintOverChildren, so the toolbar's
+    // panels, added to the editor when they open, cover the banner instead of under it.
+    struct SectionBannerOverlay : juce::Component
+    {
+        explicit SectionBannerOverlay(ChartchoticAudioProcessorEditor& e) : editor(e)
+        {
+            setInterceptsMouseClicks(false, false);
+        }
+        void paint(juce::Graphics& g) override { editor.drawSectionBanner(g); }
+        ChartchoticAudioProcessorEditor& editor;
+    };
+    SectionBannerOverlay sectionBannerOverlay { *this };
+
     static constexpr float sectionBannerHeightRatio = 0.034f;
     static constexpr float sectionBannerMinPt = 13.0f;
     static constexpr float sectionBannerTopGap = 0.5f;    // of its own text height
@@ -459,6 +537,46 @@ private:
     void confirmDeleteTrack(int trackIndex, const juce::String& name);
     void deleteTrack(int trackIndex);
     void openPartsMenu();
+    void closePartsMenu();
+
+    // A press anywhere in the editor outside the menu puts it away, like the toolbar's menus.
+    // Its own prompts count as inside, and the readout handles its own click as a toggle.
+    struct PartsMenuOutsideClick : juce::MouseListener
+    {
+        explicit PartsMenuOutsideClick(ChartchoticAudioProcessorEditor& e) : editor(e) {}
+        void mouseDown(const juce::MouseEvent& e) override
+        {
+            if (!editor.partsMenu.isVisible()) return;
+            auto* hit = e.eventComponent;
+            for (juce::Component* inside : { (juce::Component*)&editor.partsMenu,
+                                             (juce::Component*)&editor.confirmPrompt,
+                                             (juce::Component*)&editor.textPrompt,
+                                             (juce::Component*)&editor.palettePicker,
+                                             (juce::Component*)&editor.footer.getStatusBar() })
+                if (hit == inside || inside->isParentOf(hit)) return;
+            editor.closePartsMenu();
+        }
+        ChartchoticAudioProcessorEditor& editor;
+    };
+    PartsMenuOutsideClick partsMenuOutsideClick { *this };
+
+    // Scrolling on the plugin takes keyboard focus within REAPER, so shortcuts work straight
+    // after without a click. Never pulls REAPER forward from another app: scrolling has to work
+    // with REAPER left in the background. Focus inside is left alone, such as a text field's.
+    struct FocusOnWheel : juce::MouseListener
+    {
+        explicit FocusOnWheel(juce::Component& e) : editor(e) {}
+        void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override
+        {
+            if (!juce::Process::isForegroundProcess()) return;
+            if (editor.hasKeyboardFocus(true)) return;
+            if (auto* peer = editor.getPeer(); peer != nullptr && !peer->isFocused())
+                peer->grabFocus();
+            editor.grabKeyboardFocus();
+        }
+        juce::Component& editor;
+    };
+    FocusOnWheel focusOnWheel { *this };
     void layoutPartsMenu();
     void refreshPartsMenuTracks();
     // REAPER changes tracks out from under the open menu, an undo of a delete included, so
@@ -634,12 +752,6 @@ private:
     void printCallback()
     {
         if (!audioProcessor.debugText.isEmpty())
-        {
-#ifdef DEBUG
-            debug.getConsole().moveCaretToEnd();
-            debug.getConsole().insertTextAtCaret(audioProcessor.debugText);
-#endif
             audioProcessor.debugText.clear();
-        }
     }
 };

@@ -508,7 +508,7 @@ namespace PositionConstants
     constexpr ElementScale GUITAR_BAR_SCALE = {1.06f, 1.10f};   // width trimmed so the open bar clears the side rails
     constexpr ElementScale DRUM_GEM_SCALE   = {0.9f, 1.035f};   // matches guitar
     constexpr ElementScale DRUM_BAR_SCALE   = {1.05f, 1.05f};
-    // Legacy single-value aliases (still referenced by SceneRenderer/DebugTuningPanel)
+    // Legacy single-value aliases (still referenced by NoteRenderer)
     constexpr ElementScale GEM_SCALE = GUITAR_GEM_SCALE;
     constexpr ElementScale BAR_SCALE = GUITAR_BAR_SCALE;
 

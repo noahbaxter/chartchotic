@@ -68,8 +68,8 @@ public:
                    juce::Justification::centredLeft, false);
     }
 
-    float logoGapRatio = 0.1f;    // gap between text and dots (debug-tunable)
-    float dotNudge = -0.04f;      // dot cluster X nudge as ratio of fontSize (negative = left)
+    static constexpr float logoGapRatio = 0.1f;    // gap between text and dots
+    static constexpr float dotNudge = -0.04f;      // dot cluster X nudge as ratio of fontSize (negative = left)
 
 private:
     float fontSize = 13.0f;

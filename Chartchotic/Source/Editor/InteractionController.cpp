@@ -278,16 +278,14 @@ void InteractionController::applyModifierSlot(const ModifierSlot& slot)
     {
         case ModifierGroup::Dynamic:
         {
-            auto target = (DrumDynamic)slot.value;
-            auto next = writeController.drumDynamic() == target ? DrumDynamic::Normal
-                                                                : target;
+            auto next = nextDrumDynamic((DrumDynamic)slot.value);
             setDrumDynamic(next);
             if (isEditActive()) applyDrumDynamicToSelection(next);
             break;
         }
         case ModifierGroup::Cymbal:
         {
-            bool next = !writeController.cymbalMode();
+            bool next = nextCymbalMode();
             setCymbalMode(next);
             if (isEditActive()) applyCymbalModeToSelection(next);
             break;

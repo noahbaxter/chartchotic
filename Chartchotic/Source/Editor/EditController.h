@@ -28,6 +28,10 @@ public:
     void applyCymbalModeToSelection(bool cymbal);
     void applyFlamModeToSelection(bool flam);
 
+    // Read off the parsed notes rather than through the writer, which would scan the take once
+    // per selected note.
+    SelectionKinds selectionKinds() const;
+
 private:
     enum class DragMode { Idle, Marquee, Moving };
 

@@ -13,6 +13,9 @@
 #include "Controls/PanelSectionHeader.h"
 #include "Controls/PopupMenuButton.h"
 #include "Controls/WriteSubToolbar.h"
+#include "Controls/MetronomeButton.h"
+#include "Controls/NotchSlider.h"
+#include "Controls/IconMenuButton.h"
 #include "MenuGroup.h"
 #include "ViewMenuPanel.h"
 #include "../Utils/ChartTypes.h"
@@ -22,10 +25,6 @@
 #include "../Host/PlayRateMath.h"
 
 class InteractionController;
-#ifdef DEBUG
-#include "../DebugTools/DebugToolbarPanel.h"
-#include "../DebugTools/DebugTuningPanel.h"
-#endif
 
 class ToolbarComponent : public juce::Component
 {
@@ -38,7 +37,16 @@ public:
     static constexpr int partIconRenderSize = 64;
     static constexpr float stripFraction = 1.0f;
     static constexpr float logoFontRatio = 0.90f;
-
+    static constexpr float logoMinShrink = 0.6f;   // below this share of full size the logo hides
+    static constexpr float logoPadPx = 8.0f;
+    // Metronome menu, in unscaled px. The height is a starting size: the layout sets the real one.
+    static constexpr int metronomePanelW = 240;
+    static constexpr int metronomePanelInitialH = 130;
+    static constexpr float metronomeMarginPx = 12.0f;
+    static constexpr float metronomeRowHPx = 24.0f;
+    static constexpr float metronomeGapPx = 8.0f;
+    static constexpr float metronomeLevelRowShare = 0.75f;   // a level slider's height, of a row
+    static constexpr float selectorPairGapShare = 0.33f;   // instrument-to-difficulty, of the gap
     static constexpr float subToolbarHeightRatio = SUBTOOLBAR_HEIGHT_RATIO;
 
     // Total height the toolbar reports to its parent. Equals baseStripHeight
@@ -159,6 +167,7 @@ public:
     // The editor owns the view; the menu shows it and reports edits back through onViewChanged.
     void setView(const ViewOptions& v) { viewMenu.setView(v); }
     void setUtilityStripVisible(bool on) { viewMenu.setUtilityStripVisible(on); }
+    void setWaveformAvailable(bool on) { viewMenu.setWaveformAvailable(on); }
 
     void setHighwayLengthPct(int pct)
     {
@@ -177,6 +186,10 @@ public:
     }
     int getNoteSpeed() const { return noteSpeed; }
     ChartchoticLogo& getLogo() { return logo; }
+
+    // View, metronome and Settings share it, and the editor adds its own menus so only one of
+    // them is ever open.
+    MenuGroup& getMenuGroup() { return squareMenuGroup; }
     WriteSubToolbar& getWriteSubToolbar() { return writeSubToolbar; }
 
     // Re-read write-mode state from WriteController and refresh the
@@ -185,6 +198,7 @@ public:
     // visibility flipped) so the caller can trigger a parent re-layout to
     // reclaim/yield highway space.
     bool refreshFromWriteController();
+    void refreshSelectionKinds() { writeSubToolbar.refreshSelectionKinds(); }
 
     // Back-compat alias — equivalent to refreshFromWriteController() but
     // discards the height-changed return.
@@ -219,16 +233,18 @@ private:
 
     ViewMenuPanel viewMenu;
 
-    // Audio monitor, on the strip itself so it is one click away while playing
+    // Metronome menu: the audio monitor, then playback speed when the host has one.
+    MetronomeButton metronomeButton;
     PillToggle monitorClickToggle{"Click"};
     PillToggle monitorNotesToggle{"Notes"};
-
-    // Playback speed: the button shows the rate and drops a panel to set it.
-    PopupMenuButton speedButton{"1x"};
-    juce::Slider speedSlider{ juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
+    NotchSlider monitorClickLevel{ juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
+    NotchSlider monitorNotesLevel{ juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
+    PanelSectionHeader speedHeader{"Speed"};
+    NotchSlider speedSlider{ juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
     PillToggle keepPitchToggle{"Keep pitch"};
-    PillToggle speedResetButton{"1x"};
-    void layoutSpeedPanel(juce::Component* panel);
+    bool speedAvailable = false;
+    void layoutMetronomePanel(juce::Component* panel);
+    void refreshMetronomeButton();
 
     PillToggle autoHopoToggle{"Auto HOPO"};
     PillToggle dynamicsToggle{"Dynamics"};
@@ -313,20 +329,10 @@ private:
     //==============================================================================
     // Popup buttons
 
-    PopupMenuButton chartButton{"View"};
+    IconMenuButton chartButton{ BinaryData::icon_eye_svg, BinaryData::icon_eye_svgSize };
     PopupMenuButton settingsButton{juce::CharPointer_UTF8("\xe2\x9a\x99")}; // ⚙
 
     //==============================================================================
-
-#ifdef DEBUG
-    DebugToolbarPanel debugPanel{state};
-    DebugTuningPanel tuningPanel{state};
-public:
-    DebugToolbarPanel& getDebugPanel() { return debugPanel; }
-    DebugTuningPanel& getTuningPanel() { return tuningPanel; }
-    void setDebugPlay(bool playing);
-private:
-#endif
 
     void initTopBar();
     void initManualInstrumentSelector();

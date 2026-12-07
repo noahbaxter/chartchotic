@@ -149,10 +149,6 @@ target_sources(Chartchotic
         Chartchotic/Source/DebugTools/FrameProfileLogger.h
         Chartchotic/Source/DebugTools/DebugMidiFilePlayer.h
         Chartchotic/Source/DebugTools/DebugPlaybackController.h
-        Chartchotic/Source/DebugTools/DebugToolbarPanel.cpp
-        Chartchotic/Source/DebugTools/DebugToolbarPanel.h
-        Chartchotic/Source/DebugTools/DebugTuningPanel.cpp
-        Chartchotic/Source/DebugTools/DebugTuningPanel.h
         Chartchotic/Source/DebugTools/Logger.h
         Chartchotic/Source/DebugTools/DataGenerators.h
         # Midi
@@ -211,8 +207,15 @@ target_sources(Chartchotic
         Chartchotic/Source/Midi/Utils/TempoTimeSignatureEventHelper.h
         Chartchotic/Source/Midi/Utils/TimeConverter.h
         Chartchotic/Source/DebugTools/ClipReadLog.h
+        Chartchotic/Source/Visual/Utils/WaveformTuning.h
         Chartchotic/Source/Visual/ViewLayers.h
         Chartchotic/Source/UI/ViewMenuPanel.h
+        # Audio (waveform view)
+        Chartchotic/Source/Audio/WaveformPeaks.h
+        Chartchotic/Source/Audio/WaveformBands.h
+        Chartchotic/Source/Audio/ReaperWaveformProvider.cpp
+        Chartchotic/Source/Audio/ReaperWaveformProvider.h
+        Chartchotic/Source/Audio/WaveformSourcePool.h
         # Host (REAPER integration)
         Chartchotic/Source/Host/ReaperIntegration.cpp
         Chartchotic/Source/Host/ReaperIntegration.h
@@ -235,6 +238,8 @@ target_sources(Chartchotic
         Chartchotic/Source/Visual/Renderers/GridlineRenderer.h
         Chartchotic/Source/Visual/Renderers/TextEventRenderer.cpp
         Chartchotic/Source/Visual/Renderers/TextEventRenderer.h
+        Chartchotic/Source/Visual/Renderers/WaveformRenderer.cpp
+        Chartchotic/Source/Visual/Renderers/WaveformRenderer.h
         Chartchotic/Source/Visual/Art/TrackRenderer.cpp
 
         Chartchotic/Source/Visual/Art/ProceduralTrackArt.cpp
@@ -284,6 +289,14 @@ target_sources(Chartchotic
         Chartchotic/Source/UI/Controls/ValueStepper.h
         Chartchotic/Source/UI/Controls/WriteModeIcon.h
         Chartchotic/Source/UI/Controls/WriteSubToolbar.h
+        Chartchotic/Source/UI/Controls/TintedIcon.h
+        Chartchotic/Source/UI/Controls/IconToggle.h
+        Chartchotic/Source/UI/Controls/IconMenuButton.h
+        Chartchotic/Source/UI/Controls/MetronomeButton.h
+        Chartchotic/Source/UI/Controls/WheelNotches.h
+        Chartchotic/Source/UI/Controls/NotchSlider.h
+        Chartchotic/Source/UI/Controls/WaveformButton.h
+        Chartchotic/Source/UI/Controls/StripTab.h
         # UI - LookAndFeel
         Chartchotic/Source/UI/LookAndFeel/ChartchoticLookAndFeel.cpp
         Chartchotic/Source/UI/LookAndFeel/ChartchoticLookAndFeel.h
@@ -325,8 +338,13 @@ set(CHARTCHOTIC_ASSETS
         assets/static/icons/icon_drums.png
         assets/static/icons/icon_snap_magnet.svg
         assets/static/icons/icon_cursor.svg
+        assets/static/icons/icon_metronome.svg
+        assets/static/icons/icon_tuning_fork.svg
+        assets/static/icons/icon_waveform.svg
+        assets/static/icons/icon_palette.svg
+        assets/static/icons/icon_chevron_right.svg
+        assets/static/icons/icon_eye.svg
         assets/static/icons/discoball.jpg
-        assets/static/logo-reaper.svg
         # Default highway textures
         assets/static/highways/kanaizo_amber.png
         assets/static/highways/kanaizo_darkwood.png

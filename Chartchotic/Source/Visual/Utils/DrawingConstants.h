@@ -68,6 +68,77 @@ constexpr float GATE_LABEL_MIN_SCALE = 0.7f;
 // Bar mode: how far the lanes that are not bar notes fade back.
 constexpr float BAR_MODE_DIM = 0.3f;
 
+//==============================================================================
+// Waveform layer
+//==============================================================================
+
+// Every default below was dialled in against a real mix rather than reasoned about, so they
+// are what they are because they looked right, not because a number was derived.
+
+// Near solid, the way an editor draws a clip, so the spikes read against the board's texture.
+// The gems draw on top, so they stay readable.
+constexpr float WAVEFORM_OPACITY = 0.85f;
+
+// Hit shaping (WaveformRenderer.cpp explains it). Release: how slowly a hit's decay falls, so
+// it tapers rather than flickers. Bed: how far back the sustained level is looked for; longer
+// strips more of a busy mix, shorter keeps quick repeats apart. Warm-up: releases of history
+// run before the first visible row so the shape is settled when it comes on screen.
+constexpr float WAVEFORM_RELEASE_MS = 60.0f;
+constexpr float WAVEFORM_BED_MS = 150.0f;
+constexpr float WAVEFORM_WARM_RELEASES = 4.0f;
+// What stands out of a full mix is a fraction of its peak, so it is doubled to fill the board
+// at 0 dB. A drum stem, with no bed to take away, clips at the edge instead; the gain slider
+// brings it back.
+constexpr float WAVEFORM_HIT_SCALE = 2.0f;
+
+// Focus view lifts, so each band stands out of its bed about as far as the whole signal does.
+// Measured against the full signal on a drum stem and a full mix and set between the two: the
+// kick band needs 1.27 on a stem but 0.61 on a mix, the snare band 2.68 and 1.30. The cymbal
+// band is held well under its match (1.0 to 1.8) on purpose: at full strength it covered the
+// snare on nearly every hit.
+constexpr float WAVEFORM_BAND_GAIN_LOW  = 0.9f;
+constexpr float WAVEFORM_BAND_GAIN_MID  = 1.9f;
+constexpr float WAVEFORM_BAND_GAIN_HIGH = 0.6f;
+
+// Each band drawn narrower than the one beneath it, so all three stay visible where a hit has
+// all three in it. The cymbals are a thin spine down the middle, there to show where they land
+// without hiding the kick and snare around them.
+constexpr float WAVEFORM_NEST_MID  = 0.8f;
+constexpr float WAVEFORM_NEST_HIGH = 0.35f;
+
+// Whether focus draws the cymbal spine at all, or only the kick and snare.
+constexpr bool WAVEFORM_FOCUS_CYMBALS = true;
+
+// The thin line down the centre, so silence still reads as a lane rather than nothing.
+constexpr float WAVEFORM_ZERO_LINE_OPACITY = 0.35f;
+constexpr float WAVEFORM_ZERO_LINE_WIDTH = 1.0f;
+
+// The full half-board. Anything narrower throws away the resolution that makes a quiet passage
+// legible.
+constexpr float WAVEFORM_WIDTH_FRACTION = 1.0f;
+constexpr float WAVEFORM_MIN_WIDTH_FRACTION = 0.01f;   // floor, so the level scale never divides by zero
+
+// How much time one drawn point covers, in milliseconds. Fine enough that an attack lands on a
+// 4ms boundary rather than being quantised to the width of the envelope around it, coarse enough
+// that a point averages over several cycles of anything above the very bottom of the mix.
+//
+// Finer does nothing below about 2ms: the board needs one row per point, and past MAX_ROWS the
+// renderer coarsens the grouping back up.
+constexpr float WAVEFORM_RESOLUTION_MS = 4.0f;
+
+// The lane's edge is 0dBFS at unity gain. There is deliberately no normalising: it needs the
+// whole source read to find the loudest moment, and it makes a quiet passage draw as loud as a
+// chorus. The footer's gain slider is the control for a quiet mix.
+constexpr float WAVEFORM_GAIN_MIN_DB = -12.0f;
+constexpr float WAVEFORM_GAIN_MAX_DB = 24.0f;
+constexpr float WAVEFORM_GAIN_DEFAULT_DB = 0.0f;
+constexpr float WAVEFORM_GAIN_INTERVAL_DB = 0.5f;
+constexpr int   WAVEFORM_GAIN_DISPLAY_DECIMALS = 1;
+// Scrolling over the waveform button, a shortcut for the footer's gain slider.
+constexpr float WAVEFORM_GAIN_DB_PER_NOTCH = 1.0f;
+// Kick, snare and cymbals drawn as their own shapes, rather than the whole signal in white.
+constexpr bool WAVEFORM_FOCUS_DEFAULT = false;
+
 
 // Phrase view: a phrase is what the view is for, so it draws well up from the faint wash it is
 // in the note views. Multiplied rather than replaced, so each kind keeps its relative weight, and
@@ -96,6 +167,8 @@ constexpr float PHRASE_FILL_DEPTH_PROBE = 0.002f;
 // A fill paints every hand lane solid for its whole length, which buries the notes under it. Off
 // by default: the activation lane and its recoloured gem say where the fill is without that.
 constexpr bool DEFAULT_SHOW_FILLS = false;
+// The strip's phrase view has no notes for a fill to bury, and without fills it loses a column.
+constexpr bool DEFAULT_SHOW_FILLS_STRIP = true;
 constexpr bool DEFAULT_SHOW_BRE = true;
 constexpr bool DEFAULT_SHOW_ACTIVATION = true;
 
@@ -174,6 +247,10 @@ constexpr float WRITE_STEP_OPACITY      = 0.25f;  // baked-in 0.50 -> ~0.13 effe
 // out naturally drops finer divisions. This is a ceiling — fewer render
 // when fewer exist.
 constexpr int MAX_HIGHWAY_GRIDLINES = 150;
+
+// View mode: about how many lines each 100% of highway length may hold before half-beats, then
+// beats, are dropped. Lower thins sooner.
+constexpr double GRID_VIEW_MAX_LINES = 48.0;
 
 
 // Side-of-highway protrusions: flat white tabs at write-mode MEASURE/BEAT
@@ -256,6 +333,10 @@ enum class DrawOrder
     GRID,
     TRACK_SIDEBARS,
     TRACK_LANE_LINES,
+    // Over the board and its gridlines, under everything that is chart. The waveform is
+    // context for the notes, so no note, sustain or bar is ever dimmed by it; the strikeline
+    // stays above it too, since that is the one line you read position against.
+    WAVEFORM,
     TRACK_STRIKELINE,
     SUSTAIN,
     BAR,
@@ -272,7 +353,7 @@ enum class DrawOrder
     TEXT_EVENT,
 };
 
-static constexpr int DRAW_ORDER_COUNT = 15;
+static constexpr int DRAW_ORDER_COUNT = 16;
 
 //==============================================================================
 // Text Event Data

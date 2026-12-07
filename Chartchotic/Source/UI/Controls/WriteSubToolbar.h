@@ -98,7 +98,7 @@ public:
         addHoverZone(tupletDropdown,     {"T", "⇧T"},              "tuplet on/off, shift steps through 3 to 19");
         addHoverZone(guitarForceButtons, {"A", "S", "D", "F"},     "force HOPO, strum, or tap (overrides auto)");
         addHoverZone(drumDynamicButtons, {"A", "S", "D"},          "ghost (soft) or accent (loud) hit");
-        addHoverZone(cymbalToggle,       {"F"},                    "cymbal placement (PRO drums)");
+        addHoverZone(cymbalToggle,       {"F"},                    "switch between tom and cymbal (PRO drums)");
         addHoverZone(flamToggle,         {"F"},                    "flam: grace note before the hit, kicks place 1x + 2x");
     }
 
@@ -137,8 +137,30 @@ public:
                                           guitar(G::TAP_ACCENT) });
         drumDynamicButtons.setItemIcons({ drum(G::HOPO_GHOST), drum(G::NOTE), drum(G::TAP_ACCENT) });
 
+        // Shows what a note is or will be rather than lighting up, since neither tom nor cymbal is
+        // the "on" one. A mixed selection draws each down half of the square.
         cymbalToggle.setArt([this](juce::Graphics& g, juce::Rectangle<float> r) {
-            return !gemIcons->drawImage(g, r, assetManager->getCymYellowImage()).isEmpty();
+            auto tom = [this, &g](juce::Rectangle<float> area) {
+                return gemIcons->drawDrumGem(g, area, Gem::NOTE);
+            };
+            auto cym = [this, &g](juce::Rectangle<float> area) {
+                return !gemIcons->drawImage(g, area, assetManager->getCymYellowImage()).isEmpty();
+            };
+            if (tomCymShown == TomCym::Tom)    return tom(r);
+            if (tomCymShown == TomCym::Cymbal) return cym(r);
+
+            bool drew = false;
+            {
+                juce::Graphics::ScopedSaveState half(g);
+                g.reduceClipRegion(r.withWidth(r.getWidth() * 0.5f).toNearestInt());
+                drew = tom(r);
+            }
+            {
+                juce::Graphics::ScopedSaveState half(g);
+                g.reduceClipRegion(r.withTrimmedLeft(r.getWidth() * 0.5f).toNearestInt());
+                drew = cym(r) || drew;
+            }
+            return drew;
         });
         flamToggle.setArt([this](juce::Graphics& g, juce::Rectangle<float> r) {
             return gemIcons->drawFlam(g, r);
@@ -242,8 +264,9 @@ public:
         };
 
 
+        // The pill's own on/off is not the answer: the icon is, and over a selection the notes are.
         cymbalToggle.onClick = [this]() {
-            if (onCymbalModeChanged) onCymbalModeChanged(cymbalToggle.getToggleState());
+            if (onCymbalModeChanged) onCymbalModeChanged(interactionController.nextCymbalMode());
         };
 
         flamToggle.onClick = [this]() {
@@ -257,12 +280,22 @@ public:
         }
     }
 
+    // An edit lands back from REAPER as a re-read of the notes, which fires no state change, so
+    // the editor asks every frame and the bar only redraws when what the selection is has moved.
+    void refreshSelectionKinds()
+    {
+        if (interactionController.selectionKinds() != shownKinds)
+            refreshFromController();
+    }
+
     void refreshFromController()
     {
         bool drums = isDrumLike(interactionController.focusPart());
         bool drawMode = interactionController.subMode() == SubMode::Draw;
         bool editMode = !drawMode;
         bool hasSel = editMode && interactionController.hasEditSelection();
+        const auto selKinds = interactionController.selectionKinds();
+        shownKinds = selKinds;
         bool notesView = interactionController.view() == EditorView::Notes;
         const bool phraseView = interactionController.view() == EditorView::Phrase;
         const bool sectionsView = interactionController.view() == EditorView::Sections;
@@ -393,15 +426,43 @@ public:
             cymbalToggle.setDisabled(!modifiersEnabled || !plainNotes);
             flamToggle.setDisabled(!modifiersEnabled);
 
+            // Over a selection the bar shows what the notes are: one dynamic lit when they agree,
+            // every one present half-lit when they do not. Otherwise it shows the armed tool.
+            const bool readSelection = selKinds.has_value() && selKinds->dynamicCount() > 0;
+            const bool readTomCym = selKinds.has_value() && (selKinds->tom || selKinds->cymbal);
+
+            drumDynamicButtons.setPartialIndices({});
             if (!noteTypeActive) drumDynamicButtons.setSelectedIndex(-1);
+            else if (readSelection)
+            {
+                const bool present[] = { selKinds->ghost, selKinds->normal, selKinds->accent };
+                if (selKinds->dynamicCount() == 1)
+                {
+                    for (int i = 0; i < (int)std::size(present); ++i)
+                        if (present[i]) drumDynamicButtons.setSelectedIndex(i);
+                }
+                else
+                {
+                    drumDynamicButtons.setSelectedIndex(-1);
+                    drumDynamicButtons.setPartialIndices({ present[0], present[1], present[2] });
+                }
+            }
             else if (modifiersEnabled)
             {
                 auto dyn = interactionController.drumDynamic();
                 for (int i = 0; i < (int)std::size(DYNAMIC_ORDER); ++i)
                     if (DYNAMIC_ORDER[i] == dyn) drumDynamicButtons.setSelectedIndex(i);
-                cymbalToggle.setToggleState(interactionController.cymbalMode());
-                flamToggle.setToggleState(interactionController.flamMode());
             }
+
+            if (readTomCym)
+                tomCymShown = (selKinds->tom && selKinds->cymbal) ? TomCym::Mixed
+                            : selKinds->cymbal                    ? TomCym::Cymbal
+                                                                  : TomCym::Tom;
+            else
+                tomCymShown = interactionController.cymbalMode() ? TomCym::Cymbal : TomCym::Tom;
+            cymbalToggle.setToggleState(false);
+            cymbalToggle.repaint();
+            if (modifiersEnabled) flamToggle.setToggleState(interactionController.flamMode());
         }
         else
         {
@@ -479,9 +540,11 @@ public:
         // A square each for BAR and the two lane buttons, all three being plain pills now.
         // Budgeted for both lanes even on elite, which shows one, so the row does not shift
         // width as the part changes.
-        const float squares = MODE_SQUARES + (float)noteSquares + 3.0f + SNAP_SQUARES;
-        const float gapSquares = SUBTOOLBAR_GROUP_GAP * 3.0f + SUBTOOLBAR_ITEM_GAP * 4.0f
-                               + SUBTOOLBAR_LEFT_MARGIN;
+        const float squares = MODE_SQUARES + (float)noteSquares
+                            + (float)(BAR_SQUARES + laneTypeItems) + SNAP_SQUARES;
+        const float gapSquares = SUBTOOLBAR_GROUP_GAP * (float)GROUP_GAP_COUNT
+                               + SUBTOOLBAR_ITEM_GAP * (float)ITEM_GAP_COUNT
+                               + DYNAMIC_TO_TOM_CYM_GAP + SUBTOOLBAR_LEFT_MARGIN;
 
         // A stepper is two arrow zones that scale with the squares plus room for its value in
         // pixels, so the value text comes off the width first and the squares shrink into what
@@ -504,7 +567,8 @@ public:
         const int itemGap  = juce::jmax(2, juce::roundToInt(side * SUBTOOLBAR_ITEM_GAP));
 
         const int modeW = side * MODE_SQUARES;
-        const int noteSlotW = side * noteSquares + itemGap;
+        const int tomCymGap = juce::roundToInt(side * DYNAMIC_TO_TOM_CYM_GAP);
+        const int noteSlotW = side * noteSquares + tomCymGap;
         const int noteW = noteSlotW + itemGap * 3 + side * 3;
         const int gridW = side * SNAP_SQUARES + itemGap * 2 + divisionW + tupletW;
         const int totalW = modeW + noteW + phraseW + gridW + groupGap * 3;
@@ -533,7 +597,7 @@ public:
         if (drums)
         {
             place(drumDynamicButtons, side * (int)drumDynamicItems);
-            x += itemGap;
+            x += tomCymGap;
             cymbalToggle.setBounds(x, controlY, side, side);
             place(flamToggle, side);
         }
@@ -744,9 +808,21 @@ private:
 
     static constexpr int MODE_SQUARES = 2;
     static constexpr int SNAP_SQUARES = 1;
+    static constexpr int BAR_SQUARES = 1;
+    // Gaps across the row, counted by hand: these have to follow the layout in resized().
+    static constexpr int GROUP_GAP_COUNT = 3;
+    static constexpr int ITEM_GAP_COUNT = 3;
     static constexpr size_t guitarForceItems = 4;
     static constexpr size_t drumDynamicItems = 3;
     static constexpr size_t laneTypeItems    = 2;
+    // Between the dynamics and tom/cym, in squares: two separate choices, not four of one.
+    static constexpr float DYNAMIC_TO_TOM_CYM_GAP = 0.4f;
+
+    enum class TomCym { Tom, Cymbal, Mixed };
+    TomCym tomCymShown = TomCym::Tom;
+    // What the bar last showed of the selection, so a re-read of the notes only redraws it when
+    // they actually changed.
+    std::optional<SelectionKinds> shownKinds;
 
     // Room for the widest value a control can show, whatever is showing now, so it does not
     // change width as the value changes.

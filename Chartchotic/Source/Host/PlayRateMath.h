@@ -9,6 +9,7 @@ namespace PlayRateMath
     constexpr double kMin  = 0.25;
     constexpr double kMax  = 3.0;
     constexpr double kStep = 0.05;
+    constexpr int kDisplayDecimals = 2;   // enough to show a 0.05 step
 
     inline double snap(double rate)
     {
