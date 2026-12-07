@@ -167,6 +167,7 @@ public:
     // The editor owns the view; the menu shows it and reports edits back through onViewChanged.
     void setView(const ViewOptions& v) { viewMenu.setView(v); }
     void setUtilityStripVisible(bool on) { viewMenu.setUtilityStripVisible(on); }
+    void setWaveformAvailable(bool on) { viewMenu.setWaveformAvailable(on); }
 
     void setHighwayLengthPct(int pct)
     {

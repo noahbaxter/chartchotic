@@ -23,6 +23,7 @@ target_sources(render_harness PRIVATE
     ${SOURCE_ROOT}/Visual/Renderers/GridlineRenderer.cpp
     ${SOURCE_ROOT}/Visual/Renderers/AnimationRenderer.cpp
     ${SOURCE_ROOT}/Visual/Renderers/TextEventRenderer.cpp
+    ${SOURCE_ROOT}/Visual/Renderers/WaveformRenderer.cpp
     ${SOURCE_ROOT}/Visual/Art/TrackRenderer.cpp
     ${SOURCE_ROOT}/Visual/Art/ProceduralTrackArt.cpp
     ${SOURCE_ROOT}/Visual/Art/BarGemArt.cpp
@@ -67,7 +68,6 @@ juce_add_binary_data(RenderHarnessData
         ${ASSET_STATIC}/icons/icon_chevron_right.svg
         ${ASSET_STATIC}/icons/icon_eye.svg
         ${ASSET_STATIC}/icons/discoball.jpg
-        ${ASSET_STATIC}/logo-reaper.svg
         # Default highway textures
         ${ASSET_STATIC}/highways/kanaizo_amber.png
         ${ASSET_STATIC}/highways/kanaizo_darkwood.png

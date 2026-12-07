@@ -11,6 +11,7 @@
 #include "Host/ReaperTrackDetector.h"
 #include "DebugTools/Perf.h"
 #include "Midi/Processing/NoteProcessor.h"
+#include "Visual/Utils/WaveformTuning.h"
 #include "Visual/Geometry/PositionMath.h"
 
 // CI injects CHARTCHOTIC_VERSION_STRING with full version (e.g. 0.9.5-dev.20260226.abc1234)
@@ -366,6 +367,64 @@ void ChartchoticAudioProcessorEditor::updateHoverFocusDwell()
 
     hoverDwellStartMs = 0;
     focusSlot(hoveredSlot);
+}
+
+// The track the waveform reads when nothing is chosen for it: the project is scanned for the
+// track the song is most likely on.
+//
+// The scan is not free (it walks every track's items), so it is cached and only redone every
+// few seconds, and only while the layer is on. Re-running it matters because audio arrives
+// after the fact: a project opened before its song is imported would otherwise stay empty
+// until the plugin reloaded.
+int ChartchoticAudioProcessorEditor::guessWaveformTrack()
+{
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    if (now - lastWaveformScanMs < waveformScanIntervalMs)
+        return cachedWaveformTrack;
+
+    lastWaveformScanMs = now;
+
+    if (audioProcessor.reaperGetFunc == nullptr) return cachedWaveformTrack;
+    auto getFunc = [this](const char* name) { return audioProcessor.reaperGetFunc(name); };
+
+    // Audio is the hard requirement; the name only breaks ties. A track called "song" with no
+    // clip on it is not the song, and the first audio track usually is.
+    int firstWithAudio = WAVEFORM_TRACK_NONE;
+    const int count = ReaperTrackDetector::getTrackCount(getFunc);
+
+    for (int i = 0; i < count; ++i)
+    {
+        if (!ReaperTrackDetector::getTrackContent(getFunc, i).audio) continue;
+
+        if (firstWithAudio < 0) firstWithAudio = i;
+
+        if (PartMapping::isSongTrackName(juce::String(ReaperTrackDetector::getTrackName(getFunc, i))))
+        {
+            cachedWaveformTrack = i;
+            return cachedWaveformTrack;
+        }
+    }
+
+    // Only ever replaced by an answer. A scan that finds nothing leaves the last good track in
+    // place rather than resetting to "no track": the audio does not stop existing because one
+    // scan came back empty, and letting an empty answer through changes the set the pool is
+    // keyed on, which drops the cache and blanks the board until the next scan finds it again.
+    if (firstWithAudio >= 0)
+        cachedWaveformTrack = firstWithAudio;
+
+    return cachedWaveformTrack;
+}
+
+// What one part's waveform reads: the tracks chosen for it, or chosen for everything, or the
+// name guess if nobody has chosen anything. Several tracks are summed into one shape by the
+// provider; the guess is always a single track, since guessing a mix would be guessing twice.
+std::vector<int> ChartchoticAudioProcessorEditor::resolveAudioSources(Part part)
+{
+    auto chosen = audioProcessor.getPartMap().audioSources(part);
+    if (!chosen.empty()) return chosen;
+
+    const int guessed = guessWaveformTrack();
+    return guessed < 0 ? std::vector<int>{} : std::vector<int>{ guessed };
 }
 
 // Read the project's tracks straight from REAPER rather than from discovery, which only
@@ -795,6 +854,69 @@ void ChartchoticAudioProcessorEditor::onFrame()
     {
         toolbar.setReaperMode(true);
         toolbar.updateVisibility();
+        resized();
+    }
+    // Checked on its own: the constructor can enter REAPER mode first, which skips the above.
+    if (isReaperMode && !footer.isWaveformAvailable())
+    {
+        toolbar.setWaveformAvailable(true);
+        footer.setWaveformAvailable(true);
+        resized();
+    }
+
+    // The waveform's peak cache fills a slice at a time, here, because REAPER's audio
+    // accessor is main-thread only. The budget is what keeps that legal: a frame gives it a
+    // sliver and the cache finishes over the next second or two, rather than one pass
+    // stalling the frame it starts in.
+    //
+    // It builds only while the layer is on. Building unasked cost every REAPER user a slice of
+    // every frame plus the track scans, per instance, for a layer most never turn on. The
+    // price is that the first time it comes on it fills in over a second or two; the pool
+    // keeps what it built, so turning it off and on again is instant.
+    {
+        auto& pool = audioProcessor.getWaveformPool();
+        const bool waveformOn = isReaperMode && waveformVisible;
+
+        // Each slot's own audio, which is usually the same set for all of them and sometimes a
+        // stem each. Resolved per slot rather than once, because a part can name its own.
+        std::array<std::vector<int>, MAX_HIGHWAY_SLOTS> slotSources;
+
+        if (waveformOn)
+        {
+            pool.initialize(&audioProcessor.getReaperMidiProvider().getAPIs());
+
+            // The focused slot's audio first, so the highway being looked at finishes building
+            // first when several stems are sharing the one budget. Duplicates are dropped: two
+            // parts on the same stem are one entry in the pool and must be one request here.
+            std::vector<WaveformSourcePool::Key> wanted;
+            auto want = [&wanted](const std::vector<int>& key)
+            {
+                if (!key.empty()
+                    && std::find(wanted.begin(), wanted.end(), key) == wanted.end())
+                    wanted.push_back(key);
+            };
+
+            const int focused = effectiveFocusSlot();
+            for (int i = 0; i < activeSlotCount; ++i)
+                slotSources[(size_t)i] = resolveAudioSources(slots[i].part);
+
+            if (focused >= 0 && focused < activeSlotCount)
+                want(slotSources[(size_t)focused]);
+
+            for (int i = 0; i < activeSlotCount; ++i)
+                want(slotSources[(size_t)i]);
+
+            pool.setRequested(std::move(wanted));
+            // So a source opened late in the song reads where you are first, not from the top.
+            pool.setFocusTime(audioProcessor.getReaperMidiProvider().ppqToTime(lastKnownPosition.toDouble()));
+            pool.tick(waveformBuildBudgetMs);
+        }
+
+        // Re-pointed every frame rather than on the toggle: the highways are rebuilt on layout
+        // changes, and a pointer handed over once goes stale with them.
+        for (int i = 0; i < activeSlotCount; ++i)
+            slots[i].highway->setWaveformPeaks(
+                waveformOn ? pool.peaksFor(slotSources[(size_t)i]) : nullptr);
     }
 
     // Per-frame sync — wires MidiWriter, InstrumentSession, playingState,
@@ -1348,7 +1470,42 @@ void ChartchoticAudioProcessorEditor::initToolbarCallbacks()
     toolbar.getWriteSubToolbar().onHoverHelpClear = [this]() {
         footer.clearHelpText();
     };
+}
 
+void ChartchoticAudioProcessorEditor::initWaveformGain()
+{
+    auto& waveformGain = footer.getWaveformGain();
+    waveformGain.setRange(WAVEFORM_GAIN_MIN_DB, WAVEFORM_GAIN_MAX_DB, WAVEFORM_GAIN_INTERVAL_DB);
+    waveformGain.setDoubleClickReturnValue(true, WAVEFORM_GAIN_DEFAULT_DB);
+    waveformGain.setTextValueSuffix(" dB");
+    waveformGain.setNumDecimalPlacesToDisplay(WAVEFORM_GAIN_DISPLAY_DECIMALS);
+    // The value floats beside the thumb while dragging, so the slider stays a sliver.
+    waveformGain.setPopupDisplayEnabled(true, true, this);
+    waveformGain.setTooltip("Waveform gain (double-click for 0 dB, or scroll over the waveform button)");
+
+    const double savedDb = state.hasProperty("waveformGainDb") ? (double)state["waveformGainDb"]
+                                                               : (double)WAVEFORM_GAIN_DEFAULT_DB;
+    waveformGain.setValue(savedDb, juce::dontSendNotification);
+    Waveform::tuning().gain = juce::Decibels::decibelsToGain((float)waveformGain.getValue());
+
+    waveformGain.onValueChange = [this, &waveformGain]()
+    {
+        const double db = waveformGain.getValue();
+        state.setProperty("waveformGainDb", db, nullptr);
+        Waveform::tuning().gain = juce::Decibels::decibelsToGain((float)db);
+    };
+}
+
+void ChartchoticAudioProcessorEditor::initWaveformFocus()
+{
+    Waveform::tuning().focus = (bool)state.getProperty("waveformFocus", WAVEFORM_FOCUS_DEFAULT);
+    footer.setWaveformFocus(Waveform::tuning().focus);
+
+    footer.onWaveformFocusChanged = [this](bool on)
+    {
+        state.setProperty("waveformFocus", on, nullptr);
+        Waveform::tuning().focus = on;
+    };
 }
 
 void ChartchoticAudioProcessorEditor::initBottomBar()
@@ -1360,6 +1517,9 @@ void ChartchoticAudioProcessorEditor::initBottomBar()
 #endif
     updateFooterHelpText();
     addAndMakeVisible(footer);
+    footer.onWaveformClicked = [this]() { toggleWaveform(); };
+    initWaveformGain();
+    initWaveformFocus();
 
     // The parts menu is only reachable in REAPER: outside it there is no project to map
     // tracks from, so the readout stays the inert status text it has always been.
@@ -1478,12 +1638,6 @@ void ChartchoticAudioProcessorEditor::paint(juce::Graphics& g)
 
     if (assets.isBackgroundVisible())
         g.drawImage(assets.getCurrentBackground(), getLocalBounds().toFloat());
-
-    // DAW icon in footer
-    if (audioProcessor.isReaperHost && audioProcessor.attemptReaperConnection())
-        footer.setDawIcon(assets.getReaperLogo());
-    else
-        footer.setDawIcon(nullptr);
 }
 
 // Dim, high and centred over the highways, so it reads at a glance without competing with

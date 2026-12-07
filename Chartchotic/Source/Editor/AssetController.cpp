@@ -10,9 +10,6 @@ void AssetController::init(ToolbarComponent& tb,
         BinaryData::background_png, BinaryData::background_pngSize);
     backgroundImageCurrent = backgroundImageDefault;
 
-    reaperLogo = juce::Drawable::createFromImageData(
-        BinaryData::logoreaper_svg, BinaryData::logoreaper_svgSize);
-
     scanBackgrounds();
     scanHighwayTextures();
 }

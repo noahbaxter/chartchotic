@@ -15,6 +15,7 @@ public:
     {
         trackLabel.setColour(juce::Label::textColourId, restingColour());
         trackLabel.setJustificationType(juce::Justification::centredRight);
+        trackLabel.setBorderSize({});
         trackLabel.setInterceptsMouseClicks(false, false);
         addAndMakeVisible(trackLabel);
     }
@@ -22,16 +23,30 @@ public:
     void setTrackInfo(int trackNumber, const juce::String& trackName)
     {
         juce::String text = juce::String(trackNumber) + ": " + trackName;
+        if (trackLabel.getText() == text) return;
         trackLabel.setText(text, juce::dontSendNotification);
         resized();
         repaint();
+        if (onTextChanged) onTextChanged();
     }
 
     void clearTrackInfo()
     {
+        if (trackLabel.getText().isEmpty()) return;
         trackLabel.setText("", juce::dontSendNotification);
         repaint();
+        if (onTextChanged) onTextChanged();
     }
+
+    // The readout's own width, so the footer can sit things right up against the text.
+    int getTextWidth() const
+    {
+        return juce::roundToInt(std::ceil(Theme::getUIFont(Theme::fontSize)
+                                              .getStringWidthFloat(trackLabel.getText())));
+    }
+
+    // The text's width changes with it, and the footer lays out around that width.
+    std::function<void()> onTextChanged;
 
     void resized() override
     {

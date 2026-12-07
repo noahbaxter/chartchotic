@@ -317,6 +317,7 @@ enum class WriteCommand {
     RecallStamp,
     // Editor-wide, handled by the editor rather than the authoring controllers
     ToggleUtilityStrip,
+    ToggleWaveform,
     ToggleStripZoom,
     PreviousChart,
     NextChart,

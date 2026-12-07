@@ -222,6 +222,17 @@ void SceneRenderer::populate(int viewportWidth, int viewportHeight, const TimeBa
                                       farFadeEnd, farFadeLen, farFadeCurve);
     }
 
+    // Null when the layer is off, which is the whole gate: nothing here runs, and the provider
+    // is not building a cache either.
+    if (waveformPeaks != nullptr)
+    {
+        PERF_SCOPE("paint/highway/scene/waveform");
+        waveformRenderer.activePart = activePart;
+        waveformRenderer.populate(drawCallMap, *waveformPeaks, windowStartTime, windowEndTime,
+                                  waveformOriginTime, width, height, highwayPosEnd,
+                                  farFadeEnd, farFadeLen, farFadeCurve);
+    }
+
     // Gates: disco flips, sections, tempo and time signature changes. A kind takes a lane only
     // if it is switched on and the song has any, counted over the whole marker list rather than
     // what is on screen, so the lanes hold still instead of reshuffling as gates scroll past.

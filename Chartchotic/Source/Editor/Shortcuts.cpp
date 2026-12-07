@@ -82,6 +82,7 @@ const std::vector<Shortcuts::Command>& Shortcuts::commands()
         { "delete-selection",     WriteCommand::DeleteSelection,    "Delete, Backspace", true,  "Delete the selected notes" },
         { "deselect",             WriteCommand::DeselectAll,        "Escape",            true,  "Clear the selection or the stamp" },
         { "toggle-utility-strip", WriteCommand::ToggleUtilityStrip, "U",                 false, "Show and hide the utility strip" },
+        { "toggle-waveform",      WriteCommand::ToggleWaveform,     "Shift+V",           false, "Show and hide the track audio waveform" },
         { "toggle-strip-zoom",    WriteCommand::ToggleStripZoom,    "M",                 false, "Zoom the utility strip" },
         { "previous-chart",       WriteCommand::PreviousChart,      ",",                 false, "Jump to the previous song" },
         { "next-chart",           WriteCommand::NextChart,          ".",                 false, "Jump to the next song" },

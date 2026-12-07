@@ -7,6 +7,10 @@
 #include "HelpTypes.h"
 #include "StatusBarComponent.h"
 #include "UpdateBannerComponent.h"
+#include "Controls/WaveformButton.h"
+#include "Controls/IconToggle.h"
+#include "Controls/NotchSlider.h"
+#include "../Visual/Utils/DrawingConstants.h"
 
 class FooterComponent : public juce::Component
 {
@@ -19,16 +23,59 @@ public:
     {
         addAndMakeVisible(banner);
         addAndMakeVisible(statusBar);
+        statusBar.onTextChanged = [this]() { resized(); };
 
-        versionLabel.setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(0.3f));
+        versionLabel.setColour(juce::Label::textColourId,
+                               juce::Colour(Theme::textWhite).withAlpha(versionTextAlpha));
         versionLabel.setJustificationType(juce::Justification::centredRight);
+        versionLabel.setBorderSize({});
         versionLabel.setInterceptsMouseClicks(false, false);
         addAndMakeVisible(versionLabel);
+
+        waveformButton.setTooltip("Waveform (Shift+V, scroll to change its gain)");
+        waveformButton.onClick = [this]() { if (onWaveformClicked) onWaveformClicked(); };
+        waveformButton.onGainWheel = [this](int steps)
+        {
+            waveformGain.setValue(waveformGain.getValue() + steps * WAVEFORM_GAIN_DB_PER_NOTCH,
+                                  juce::sendNotificationSync);
+        };
+        waveformFocus.setTooltip("Focus: kick red, snare orange, cymbals yellow");
+        waveformFocus.onClick = [this]()
+        {
+            if (onWaveformFocusChanged) onWaveformFocusChanged(waveformFocus.getToggleState());
+        };
+        waveformGain.setWheelStep(WAVEFORM_GAIN_DB_PER_NOTCH);
+        addChildComponent(waveformButton);
+        addChildComponent(waveformFocus);
+        addChildComponent(waveformGain);
     }
+
+    // REAPER only: the audio comes from its accessor, so elsewhere there is nothing to show.
+    void setWaveformAvailable(bool available)
+    {
+        waveformButton.setVisible(available);
+        resized();
+    }
+    // Mirrors the View menu's Waveform layer. Focus and gain sit beside the button only while
+    // the waveform shows, since they change nothing otherwise.
+    void setWaveformOn(bool on)
+    {
+        waveformButton.setToggleState(on, juce::dontSendNotification);
+        resized();
+    }
+    bool isWaveformAvailable() const { return waveformButton.isVisible(); }
+    std::function<void()> onWaveformClicked;
+
+    // The editor sets its range and state and reacts to it. In dB.
+    juce::Slider& getWaveformGain() { return waveformGain; }
+
+    void setWaveformFocus(bool on) { waveformFocus.setToggleState(on, juce::dontSendNotification); }
+    std::function<void(bool on)> onWaveformFocusChanged;
 
     void init(const juce::String& versionText)
     {
         versionLabel.setText(versionText, juce::dontSendNotification);
+        resized();
     }
 
     void setUpdateAvailable()
@@ -37,7 +84,6 @@ public:
         resized();
     }
 
-    void setDawIcon(juce::Drawable* icon) { dawIcon = icon; resized(); repaint(); }
 
     StatusBarComponent& getStatusBar() { return statusBar; }
 
@@ -66,18 +112,52 @@ public:
         int pad = juce::roundToInt(area.getHeight() * paddingRatio);
         int h = area.getHeight();
 
-        int iconRoom = dawIcon ? (h / 2 + pad) : 0;
-        int rightW = juce::jmax(area.getWidth() / 4, 120);
+        // As wide as its longer line of text, so whatever sits left of it is pressed up against
+        // the words rather than against an empty box. Capped so a long track name cannot take
+        // the whole footer.
+        float versionFontSize = juce::jmax(versionFontMin, h * versionFontRatio);
+        const auto versionFont = Theme::getUIFont(versionFontSize);
+        const int textW = juce::jmax(statusBar.getTextWidth(),
+                                     juce::roundToInt(std::ceil(versionFont.getStringWidthFloat(versionLabel.getText()))));
+        int rightW = juce::jmin(textW + statusTextSlackPx,
+                                juce::jmax(juce::roundToInt(area.getWidth() * statusMaxShare), statusMinW));
 
-        helpArea = { pad, 0, area.getWidth() - rightW - iconRoom - pad * 2, h };
+        // Right to left: the status block, the update banner, the waveform button, then focus
+        // right up against it while the waveform shows.
+        int rightX = area.getWidth() - pad - rightW;
+        int x = rightX;
+        if (banner.hasUpdate())
+            x -= pad + juce::roundToInt(h * bannerWidthRatio);
+
+        const bool extrasShown = waveformButton.isVisible() && waveformButton.getToggleState();
+        waveformFocus.setVisible(extrasShown);
+        waveformGain.setVisible(extrasShown);
+        if (waveformButton.isVisible())
+        {
+            const int waveSize = juce::roundToInt(h * waveformButtonRatio);
+            x -= pad + waveSize;
+            waveformButton.setBounds(x, (h - waveSize) / 2, waveSize, waveSize);
+
+            if (extrasShown)
+            {
+                const int focusSize = juce::roundToInt(h * focusButtonRatio);
+                x -= juce::roundToInt(h * focusGapRatio) + focusSize;
+                waveformFocus.setBounds(x, (h - focusSize) / 2, focusSize, focusSize);
+
+                const int gainW = juce::roundToInt(h * gainWidthRatio);
+                const int gainH = juce::roundToInt(h * gainHeightRatio);
+                x -= pad + gainW;
+                waveformGain.setBounds(x, (h - gainH) / 2, gainW, gainH);
+            }
+        }
+
+        helpArea = { pad, 0, x - pad * 2, h };
         helpFontSize = juce::jmax(11.0f, h * 0.45f);
 
-        int rightX = area.getWidth() - rightW - iconRoom;
         int topH = h / 2;
         statusBar.setBounds(rightX, 0, rightW, topH);
 
-        float versionFontSize = juce::jmax(8.0f, h * 0.25f);
-        versionLabel.setFont(Theme::getUIFont(versionFontSize));
+        versionLabel.setFont(versionFont);
         versionLabel.setBounds(rightX, topH, rightW, h - topH);
 
         if (banner.hasUpdate())
@@ -96,17 +176,6 @@ public:
     {
         PERF_SCOPE("paint/footer");
         g.fillAll(juce::Colour(Theme::sceneBg));
-
-        if (dawIcon)
-        {
-            int pad = juce::roundToInt(getHeight() * paddingRatio);
-            int iconSize = juce::roundToInt(getHeight() * 0.5f);
-            int iconX = getWidth() - iconSize - pad;
-            int iconY = (getHeight() - iconSize) / 2;
-            juce::Rectangle<float> iconBounds((float)iconX, (float)iconY,
-                (float)iconSize, (float)iconSize);
-            dawIcon->drawWithin(g, iconBounds, juce::RectanglePlacement::centred, 0.8f);
-        }
 
         const auto& segs = helpOverride.empty() ? helpDefault : helpOverride;
         if (!segs.empty() && helpArea.getWidth() > 0)
@@ -186,7 +255,25 @@ private:
     UpdateBannerComponent& banner;
     StatusBarComponent statusBar;
     juce::Label versionLabel;
-    juce::Drawable* dawIcon = nullptr;
+    IconToggle waveformFocus { BinaryData::icon_palette_svg, BinaryData::icon_palette_svgSize };
+    NotchSlider waveformGain { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
+    WaveformButton waveformButton;
+    // Of the footer's height. The waveform button fills nearly all of it, as the footer's one
+    // control; focus is a step smaller so it reads as belonging to it.
+    static constexpr float waveformButtonRatio = 0.92f;
+    static constexpr float focusButtonRatio    = 0.62f;
+    static constexpr float focusGapRatio       = 0.08f;
+    static constexpr float gainWidthRatio      = 3.5f;
+    static constexpr float gainHeightRatio     = 0.6f;
+    static constexpr float versionFontRatio    = 0.25f;
+    static constexpr float versionFontMin      = 8.0f;
+    static constexpr float versionTextAlpha    = 0.3f;
+    // The status block is as wide as its text, but never more than this share of the footer
+    // unless that share is under statusMinW.
+    static constexpr float statusMaxShare      = 1.0f / 3.0f;
+    static constexpr int   statusMinW          = 120;
+    static constexpr int   statusTextSlackPx   = 2;
+    static constexpr float bannerWidthRatio    = 0.4f;
     HelpText helpDefault;
     HelpText helpOverride;
     juce::Rectangle<int> helpArea;

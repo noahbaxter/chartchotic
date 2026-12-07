@@ -73,6 +73,7 @@ public:
         switch (Shortcuts::get().resolve(interactionController.writeModeActive(), key))
         {
             case WriteCommand::ToggleUtilityStrip: toggleUtilityStrip(); return true;
+            case WriteCommand::ToggleWaveform:     toggleWaveform();     return true;
             case WriteCommand::ToggleStripZoom:
                 if (!utilityStripVisible) break;
                 utilityStrip.toggleZoom();
@@ -375,9 +376,49 @@ private:
         utilityStrip.applyView(view);
         toolbar.setView(view);
 
+        waveformVisible = view.has(L::Waveform, S::Highway);
+        footer.setWaveformOn(waveformVisible);
         sectionBannerVisible = view.has(L::Sections, S::Highway);
         resized();
         repaint();
+    }
+
+    // Mirrors the Waveform layer. Off by default: the peak cache costs real time to build, and
+    // it builds only while the layer is on.
+    bool waveformVisible = false;
+    // Nothing reads the waveform_* properties an old tuning session may have saved: the drawing
+    // comes from the DrawingConstants.h defaults plus the footer's gain.
+
+    // No track to read: either the project has no audio yet, or REAPER is not answering.
+    static constexpr int WAVEFORM_TRACK_NONE = -1;
+
+    // The name-guess fallback, cached because the scan walks every track's items. Separate from
+    // the resolution below so a part that named its own audio never pays for the scan.
+    int guessWaveformTrack();
+    std::vector<int> resolveAudioSources(Part part);
+    int cachedWaveformTrack = WAVEFORM_TRACK_NONE;
+    double lastWaveformScanMs = 0.0;
+    // Long enough that the scan is invisible, short enough that importing the song mid-session
+    // lights the waveform up on its own rather than needing a reload.
+    static constexpr double waveformScanIntervalMs = 3000.0;
+
+    // How much of a frame the peak cache may take while it fills. A frame at 60fps has 16.6ms
+    // and this one is already spending most of it, so the cache gets a sliver and takes a
+    // second or two rather than a stall. Checked between chunks, so a single slow read of the
+    // master can still overrun it.
+    static constexpr double waveformBuildBudgetMs = 1.5;
+
+    // The waveform's gain, in dB off the footer button's wheel, and its focus view. Both saved
+    // per project.
+    void initWaveformGain();
+    void initWaveformFocus();
+
+    void toggleWaveform()
+    {
+        using L = ViewLayers::Layer;
+        using S = ViewLayers::Surface;
+        view.set(L::Waveform, S::Highway, !view.has(L::Waveform, S::Highway));
+        applyView();
     }
 
     // The section the playhead is inside, spelled over the highway the way the games title

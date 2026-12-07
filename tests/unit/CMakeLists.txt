@@ -46,6 +46,7 @@ target_sources(unit_tests PRIVATE
     test_note_speed.cpp
     test_play_rate.cpp
     test_selection_math.cpp
+    test_waveform_peaks.cpp
     ${SOURCE_ROOT}/Editor/AuthoringConfig.cpp
     ${SOURCE_ROOT}/Editor/Shortcuts.cpp
     ${SOURCE_ROOT}/Midi/Utils/GemCalculator.cpp

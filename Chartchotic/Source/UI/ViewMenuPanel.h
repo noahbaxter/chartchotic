@@ -23,6 +23,7 @@ public:
 
     void setView(const ViewOptions& v) { view = v; repaint(); }
     void setUtilityStripVisible(bool on) { stripVisible = on; relayout(); }
+    void setWaveformAvailable(bool on) { waveformAvailable = on; relayout(); }
     // Called from inside the toolbar's panel layout, so it must not ask for another layout.
     void setScale(float s) { if (s != scale) { scale = s; repaint(); } }
 
@@ -129,6 +130,7 @@ private:
 
     ViewOptions view = ViewOptions::defaults();
     bool stripVisible = true;
+    bool waveformAvailable = false;   // REAPER only: the audio comes from its accessor
     bool rulesOpen = false;
     int expanded = -1;
     int hoveredRow = -1;
@@ -151,6 +153,8 @@ private:
     int dividerH() const { return juce::roundToInt(dividerHeightRef * scale); }
     float px(float ref) const { return ref * scale; }
 
+    bool groupAvailable(Group g) const { return g != Group::Waveform || waveformAvailable; }
+
     std::vector<Layer> layersIn(Group g) const
     {
         std::vector<Layer> out;
@@ -170,6 +174,7 @@ private:
         for (int gi = 0; gi < ViewLayers::groupCount; ++gi)
         {
             const auto g = (Group)gi;
+            if (!groupAvailable(g)) continue;
             rows.push_back({ RowKind::Group, g });
             if (expanded != gi) continue;
             if (splitColumns()) rows.push_back({ RowKind::ColumnHeader, g });
