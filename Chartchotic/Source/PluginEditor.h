@@ -219,6 +219,9 @@ public:
     }
 
 private:
+    // tests/render_harness/editor_main.cpp: drives a real editor offscreen for 1:1 renders.
+    friend class EditorRenderHarness;
+
     juce::ValueTree& state;
 
     ChartchoticAudioProcessor& audioProcessor;

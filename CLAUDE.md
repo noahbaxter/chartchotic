@@ -42,6 +42,14 @@ curved gems at roughly their drawn width. Measure with `render_harness --bench N
 per-phase timings plus draw-call count). Note `./test.sh bench` does NOT build: its asset list
 still points at the pre-rename `Chartchotic/Assets/`, which is now empty.
 
+**Window renders**: `editor_render` (in `tests/render_harness/`) builds the real editor from the
+plugin's own sources and assets and saves the whole window as a PNG, so UI work is checked
+against what the plugin actually draws, never a mockup. Build it with
+`cmake --build build-render-harness --config Release --target editor_render`, then e.g.
+`editor_render out.png --chart akroasis --parts Drums --beat 80 --write`. Options are listed at
+the top of `editor_main.cpp`. It runs as the standalone build does, so REAPER-only data (sections,
+songs, the EVENTS track) is absent and the strip shows no chart.
+
 **Chart format specs**: `.mid` note types, modifiers, MIDI mappings live at
 `../_refs/midi/` (quick reference) and `../chart-formats/docs/Chart-File-Formats/mid-format/`
 (full docs). Covers 5-fret guitar, drums, 6-fret, pro guitar, vocals.

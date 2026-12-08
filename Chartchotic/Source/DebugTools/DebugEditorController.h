@@ -79,6 +79,8 @@ public:
     double lockWait_us = 0.0;
 
 private:
+    friend class EditorRenderHarness;
+
     // Standalone opens on the first chart in the MIDI directory rather than on nothing.
     static constexpr bool AUTOLOAD_FIRST_CHART = true;
     static constexpr int FIRST_REAL_CHART_INDEX = 1;   // index 0 is "None"
