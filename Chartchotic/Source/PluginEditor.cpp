@@ -2278,6 +2278,7 @@ void ChartchoticAudioProcessorEditor::rebuildSlots(const DebugMidiFilePlayer::Lo
     if (activeSlotCount > 0)
     {
         interactionController.setActivePart(slots[0].part);
+        interactionController.setFocusPart(slots[0].part);
         toolbar.refreshFromWriteController();
     }
 
