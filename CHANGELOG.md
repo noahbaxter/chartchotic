@@ -1,5 +1,83 @@
 # Changelog
 
+## 1.4.0
+[DRAFT] [TODO: headline line, like 1.3.0's]
+
+### Header
+- **Read / Write / Mark** - One switch for what you're doing: reading the chart, writing notes, or marking phrases, sections and tempo. Each mode keeps its own layers.
+- **Menu** - Layers, Look, Tracks and Settings live in one menu, with Export under them. Every menu grows out of the button that opens it.
+
+### Elite Drums
+- **Elite Drums** - The full 9 lane elite layout, with open, closed and pedal hi-hat art, stomp and splash, kick dynamics and flams. Chart it in write mode just like any other part.
+
+### Editor Views
+- **Views** - Pick what the highway is for: Notes, Star Power, Phrase, Sections or Tempo. Each view brings forward what it edits and gets everything else out of the way.
+- **Phrases** - Star power, solos, drum fills, Big Rock Endings and roll/trill lanes can all be drawn straight onto the highway.
+- **Sections** - Add, rename and move sections, numbered per song.
+- **Layers** - One layered menu for everything the highway and strip can show, set separately for Read, Write and Mark, with whole groups you can switch off without losing your picks inside them.
+
+### Utility Strip
+- **Project Map** - The strip down the side shows your whole project, zoomed from every song at once down to single bars. Click to jump, scroll to move, `M` or the -/+ buttons to zoom.
+- **Songs** - Every chart in the project gets its own block. Double-click one to zoom to it, right-click to rename it, `,` and `.` to step between them.
+- **Star Power & Phrase views** - The strip follows the editor view and shows phrases as columns. Everywhere else, star power, solos, fills and BREs sit behind the notes.
+- **Pull Tab** - Grab the tab on the strip's edge to open or close it.
+
+### Audio
+- **Track Waveform** - See the song's audio on the highway, under the notes (`Shift`+`V` or the waveform button in the footer). Scroll over the button for gain; its panel has gain, opacity and Drum focus, which splits it into kick, snare and cymbals.
+- **Per-Part Audio** - On the menu's Tracks page, pick which tracks each part's waveform reads. Stems welcome.
+- **Metronome Menu** - A metronome click and per-note drum samples so you can hear what you've charted, each with their own level (`K` / `N`).
+- **Playback Speed** - Slow REAPER down or speed it up from the metronome menu, with or without keeping pitch.
+- **Footer Buttons** - The metronome and waveform sit in the footer. The bar under each turns it on or off, the rest opens its settings.
+
+### Parts Menu
+- **Parts Menu** - Parts and difficulties in one grid. `Shift`+click to show several at once, or click a row or column header for a whole part or difficulty. The part rules (dynamics, kick 2x, disco flip, auto HOPO) sit under the grid.
+- **Tracks** - The menu's Tracks page chooses which REAPER track feeds each part, makes a new track for a part, and gives each part its own colours.
+
+### Quality of Life
+- Shortcuts now live in an editable `shortcuts.ini`, so every key can be remapped
+- `V` brings back the last stamp you copied
+- Tuplets now go up through every odd value from 3 to 19
+- Note speeds below 2 zoom out to an overview of the whole song
+- `Shift`+click and drag in edit mode adds or removes notes from the selection
+- `Shift`+drag painting can overwrite existing drum notes with a new dynamic
+- The write bar shows what your selection is: ghost/accent and tom/cymbal light up to match, half-lit when it's mixed
+- Snap lands on every bar line at any grid size, and follows time signature changes
+- Gridlines thin out at high note speeds outside write mode
+- Measure numbers can show in Read too, and step between beats, half bars and bars as you zoom, staying put while the chart scrolls
+- Scrolling the plugin works while REAPER is in the background
+- Every slider and wheel moves one step per scroll notch
+- Hit flashes take on the lane's colour
+- New art for open HOPOs and kick dynamics
+- Elite gems start a size bigger, and gem size scales from there
+- Toolbar buttons are icons now, and the toolbar logo shrinks out of the way when space is tight
+
+### Bug Fixes
+- Highways render noticeably faster, especially with several open
+- A song's coda no longer turns the drum fills in other songs into BREs
+- Writing or deleting a BRE no longer removes the coda from other songs in the project
+- Section banner no longer draws over open menus
+- The parts menu closes when you click anywhere else, and only one menu is ever open at a time
+- Section names on the strip no longer flicker during playback when sections sit close together
+- Adding or removing tracks in REAPER with the plugin open no longer risks a crash
+
+### Shortcuts
+
+New keys since 1.3:
+
+| Key | Action |
+|---|---|
+| `R` | Lane tool, or put a lane on the selection |
+| `G` | Fifth note type on the write bar |
+| `V` | Recall the last stamp |
+| `U` | Show / hide the utility strip |
+| `M` | Zoom the utility strip |
+| `,` `.` | Previous / next song |
+| `Shift`+`V` | Show / hide the track waveform |
+| `K` | Metronome on / off |
+| `N` | Note samples on / off |
+
+Every key can be changed in `shortcuts.ini` (`~/Library/Application Support/Chartchotic/` on macOS).
+
 ## 1.3.0
 Write mode!! - now you can create charts in the same window you're viewing them from
 

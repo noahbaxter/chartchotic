@@ -120,6 +120,8 @@ inline LoadedChart loadMidiFile(const char* data, int dataSize)
         result.foundParts.push_back(Part::KEYS);
     if (findTrackByName(midiFile, "PART DRUMS") >= 0 || findTrackByName(midiFile, "PART DRUM") >= 0)
         result.foundParts.push_back(Part::DRUMS);
+    if (findTrackByName(midiFile, "PART ELITE_DRUMS") >= 0)
+        result.foundParts.push_back(Part::ELITE_DRUMS);
     if (findTrackByName(midiFile, "PART VOCALS") >= 0)
         result.foundParts.push_back(Part::VOCALS);
 

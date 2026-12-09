@@ -57,6 +57,16 @@ private:
     static constexpr float sliderThumbShare = 0.27f;
     static constexpr float sliderTrackMinH  = 3.0f;
     static constexpr float sliderThumbMinR  = 6.0f;
+    static constexpr float sliderTickAlpha  = 0.6f;
+
+public:
+    // Set on a slider's properties to the value its track should mark.
+    static inline const juce::Identifier sliderTickProperty { "tickAt" };
+    // Set to fix the track's thickness and the thumb's diameter in px, instead of sizing off the row.
+    static inline const juce::Identifier sliderTrackPxProperty { "trackPx" };
+    static inline const juce::Identifier sliderThumbPxProperty { "thumbPx" };
+
+private:
 
     // The readout card, matching ValueStepper's TooltipLabel.
     static constexpr float readoutAlpha  = 0.92f;

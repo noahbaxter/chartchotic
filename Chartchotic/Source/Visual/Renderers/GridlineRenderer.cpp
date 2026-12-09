@@ -15,6 +15,7 @@
 #include "../Utils/FrameRenderer.h"
 #include "../../UI/Theme.h"
 #include "../../Midi/Utils/TempoTimeSignatureEventHelper.h"
+#include <limits>
 
 using namespace PositionConstants;
 using namespace Render;
@@ -110,14 +111,9 @@ void GridlineRenderer::populate(DrawCallMap& drawCallMap, const TimeBasedGridlin
     }
 
     // ------------------------------------------------------------------
-    // Pre-pass: build the label set with priority-based density filtering.
-    // MEASUREs always pass; BEATs pass only if far enough from any kept
-    // MEASURE; HALF_BEATs pass only if far enough from any kept MEASURE-or-
-    // BEAT. Threshold compares NORMALIZED HIGHWAY POSITION (linear in
-    // time / scroll speed) — NOT screen Y — so perspective compression at
-    // the back of the highway doesn't aggressively cull labels. The rule
-    // is "labels are at least N measures of music apart" regardless of
-    // where each gridline currently sits on the perspective curve.
+    // Pre-pass: build the label set. Spacing compares NORMALIZED HIGHWAY
+    // POSITION (linear in time / scroll speed), not screen Y, so perspective
+    // compression at the back of the highway doesn't cull labels.
     //
     // Labels are emitted in a separate post-pass below; the main loop
     // below renders gridlines + protrusions only.
@@ -132,7 +128,7 @@ void GridlineRenderer::populate(DrawCallMap& drawCallMap, const TimeBasedGridlin
     std::vector<LabelCandidate> labelCandidates;
     std::map<size_t, juce::String> labelToRender;  // gridlineIdx -> label text
 
-    if (writeMode && showMeasureNumbers && !PositionMath::bemaniMode)
+    if (showMeasureNumbers && !PositionMath::bemaniMode)
     {
         for (size_t i = 0; i < gridlines.size(); ++i)
         {
@@ -149,9 +145,7 @@ void GridlineRenderer::populate(DrawCallMap& drawCallMap, const TimeBasedGridlin
             }
             else if (gl.beatInMeasure > 0.0)
             {
-                // Priority order: BEAT > HALF_BEAT > STEP. Tighter divisions
-                // sit lower in priority so the density filter prefers
-                // structural beats first.
+                // Priority order: BEAT > HALF_BEAT > STEP, coarsest first.
                 if      (gl.type == Gridline::BEAT)      prio = 1;
                 else if (gl.type == Gridline::HALF_BEAT) prio = 2;
                 else if (gl.type == Gridline::STEP)      prio = 3;
@@ -174,35 +168,125 @@ void GridlineRenderer::populate(DrawCallMap& drawCallMap, const TimeBasedGridlin
             labelCandidates.push_back({i, prio, wr, normPos, text});
         }
 
-        // Sort by priority asc (MEASURE=0 first), then by index (time order)
-        // for stable, predictable filtering within a priority class.
-        std::sort(labelCandidates.begin(), labelCandidates.end(),
-                  [](const LabelCandidate& a, const LabelCandidate& b) {
-                      if (a.priority != b.priority) return a.priority < b.priority;
-                      return a.gridlineIdx < b.gridlineIdx;
-                  });
-
-        // Greedy: accept a candidate if its normalizedPosition is at least
-        // `threshold` away from every already-accepted normalizedPosition.
-        // Threshold derives from the single visibility knob — see comment
-        // on WRITE_LABEL_TARGET_COUNT in DrawingConstants.h.
+        // Which labels show is one choice for the whole highway, made from the music, never from
+        // what else is on screen or from each line's own gap. A greedy pass anchored on the
+        // lowest label re-picked as that label scrolled under the strikeline; deciding per line
+        // let a tempo-mapped song, a hair different every bar, label one bar's beats and not
+        // the next. The choice is a rung on a ladder that halves and doubles in quarter notes: a
+        // 32nd, 16th, 8th, quarter, half... while shorter than the bar, then every bar, 2nd bar,
+        // 4th... Quarter notes rather than the time signature's beats, so 8/8, 4/4 and 2/2 label
+        // alike. It is the finest rung whose typical spacing in view clears the threshold, and it
+        // only moves once past a margin, so a spacing sitting on the threshold does not flip it
+        // frame to frame. Labels only ever sit on lines that are drawn, so a rung finer than the
+        // grid labels every line there is.
         const float threshold = 1.0f / std::max(1.0f, WRITE_LABEL_TARGET_COUNT);
-        std::vector<float> keptNorm;
-        keptNorm.reserve(labelCandidates.size());
+
+        auto placed = [](const TimeBasedGridline& gl) {
+            return gl.measureNumber >= 0 && gl.qnInBar >= 0.0;
+        };
+        auto median = [](std::vector<double> v) {
+            if (v.empty()) return 0.0;
+            std::nth_element(v.begin(), v.begin() + (long)v.size() / 2, v.end());
+            return v[v.size() / 2];
+        };
+
+        // Typical bar and quarter note lengths in view, in highway units. A quarter is read off
+        // any two neighbouring lines in one bar, their time apart over their quarters apart, so
+        // it holds whether the grid is beats, half beats or snap steps.
+        std::vector<const TimeBasedGridline*> byTime;
+        for (const auto& gl : gridlines)
+            if (placed(gl)) byTime.push_back(&gl);
+        std::sort(byTime.begin(), byTime.end(),
+                  [](const TimeBasedGridline* a, const TimeBasedGridline* b) { return a->time < b->time; });
+        std::vector<double> barLengths, qnLengths;
+        const TimeBasedGridline* lastBar = nullptr;
+        for (size_t i = 0; i < byTime.size(); ++i)
+        {
+            const auto& gl = *byTime[i];
+            if (gl.type == Gridline::MEASURE)
+            {
+                if (lastBar != nullptr && gl.time - lastBar->time > LABEL_SAME_LINE_SECONDS)
+                    barLengths.push_back(gl.time - lastBar->time);
+                lastBar = &gl;
+            }
+            if (i == 0) continue;
+            const auto& prev = *byTime[i - 1];
+            const double qn = gl.qnInBar - prev.qnInBar;
+            if (prev.measureNumber == gl.measureNumber && qn > 1.0e-6)
+                qnLengths.push_back((gl.time - prev.time) / qn);
+        }
+        const double barGap = median(barLengths) / windowTimeSpan;
+        const double qnGap = median(qnLengths) / windowTimeSpan;
+
+        // A rung of `qn` labels the lines a whole number of them into the bar; a rung of `bars`
+        // labels every that-many-th bar line.
+        struct LabelStep { double qn; int bars; double spacing; };
+        std::vector<LabelStep> ladder;
+        // Note rungs double for as long as they stay shorter than a bar, so a long bar (8/4)
+        // still steps through every whole note on its way to bar lines alone.
+        const double qnPerBar = qnGap <= 0.0 ? 0.0
+                              : barGap > 0.0 ? barGap / qnGap
+                                             : LABEL_QN_WITHOUT_BAR;
+        for (double qn = LABEL_FINEST_QN; qn < qnPerBar - LABEL_ON_RUNG_TOLERANCE; qn *= 2.0)
+            ladder.push_back({ qn, 0, qn * qnGap });
+        for (int bars = 1; bars <= LABEL_MAX_MEASURE_STRIDE; bars *= 2)
+            ladder.push_back({ 0.0, bars, barGap > 0.0 ? bars * barGap : std::numeric_limits<double>::max() });
+
+        auto finestClearing = [&](double t) {
+            for (int i = 0; i < (int)ladder.size(); ++i)
+                if (ladder[(size_t)i].spacing >= t) return i;
+            return (int)ladder.size() - 1;
+        };
+        // The rung last used, found by what it is: the ladder's length follows the meter.
+        int current = -1;
+        for (int i = 0; i < (int)ladder.size(); ++i)
+            if (ladder[(size_t)i].bars == labelBars
+                && std::abs(ladder[(size_t)i].qn - labelQn) < LABEL_ON_RUNG_TOLERANCE)
+                current = i;
+        if (current < 0 || ladder[(size_t)current].spacing < threshold * (1.0 - LABEL_STEP_MARGIN))
+            current = finestClearing(threshold);
+        else
+            current = std::min(current, finestClearing(threshold * (1.0 + LABEL_STEP_MARGIN)));
+        const auto step = ladder[(size_t)current];
+        labelQn = step.qn;
+        labelBars = step.bars;
+
+        // The gap from a line to the nearest bar line, in highway units.
+        std::vector<double> barTimes;
+        for (const auto& gl : gridlines)
+            if (gl.type == Gridline::MEASURE) barTimes.push_back(gl.time);
+        std::sort(barTimes.begin(), barTimes.end());
+        auto gapToBar = [&](size_t idx) {
+            const double at = gridlines[idx].time;
+            double gap = std::numeric_limits<double>::max();
+            const auto next = std::lower_bound(barTimes.begin(), barTimes.end(), at);
+            if (next != barTimes.end())   gap = std::min(gap, *next - at);
+            if (next != barTimes.begin()) gap = std::min(gap, at - *std::prev(next));
+            return gap / windowTimeSpan;
+        };
+
         bool anySubMeasureKept = false;
         for (const auto& c : labelCandidates)
         {
-            bool farEnough = true;
-            for (float kn : keptNorm)
+            const auto& gl = gridlines[c.gridlineIdx];
+            bool keep;
+            if (c.priority == 0)
+                keep = step.bars == 0 || gl.measureNumber % step.bars == 0;
+            else if (step.bars > 0)
+                keep = false;
+            // A label in an odd bar can land right against the next bar line; it gives way.
+            else if (gapToBar(c.gridlineIdx) < step.spacing * LABEL_BAR_CLEARANCE)
+                keep = false;
+            else
             {
-                if (std::abs(c.normalizedPosition - kn) < threshold) { farEnough = false; break; }
+                // Counted from the bar line, so a half-note rung in 4/4 is x.1 and x.3, and in
+                // 8/8 x.1 and x.5: the same place in the bar either way.
+                const double multiples = gl.qnInBar / step.qn;
+                keep = std::abs(multiples - std::round(multiples)) < LABEL_ON_RUNG_TOLERANCE;
             }
-            if (farEnough)
-            {
-                keptNorm.push_back(c.normalizedPosition);
-                labelToRender[c.gridlineIdx] = c.text;
-                if (c.priority > 0) anySubMeasureKept = true;
-            }
+            if (!keep) continue;
+            labelToRender[c.gridlineIdx] = c.text;
+            if (c.priority > 0) anySubMeasureKept = true;
         }
 
         // Precision parity: if any sub-measure label (BEAT/HALF_BEAT/STEP)

@@ -5,49 +5,77 @@
 #include "Theme.h"
 #include "ControlConstants.h"
 #include "HelpTypes.h"
-#include "StatusBarComponent.h"
 #include "UpdateBannerComponent.h"
 #include "Controls/WaveformButton.h"
-#include "Controls/IconToggle.h"
 #include "Controls/NotchSlider.h"
+#include "Controls/SlideToggle.h"
+#include "LookAndFeel/ChartchoticLookAndFeel.h"
 #include "../Visual/Utils/DrawingConstants.h"
 
-class FooterComponent : public juce::Component
+class FooterComponent : public juce::Component,
+                        private juce::Slider::Listener
 {
 public:
-    static constexpr float footerRatio = FOOTER_RATIO;
-    static constexpr int maxFooterHeight = FOOTER_MAX_HEIGHT;
     static constexpr float paddingRatio = 0.15f;
 
     FooterComponent(UpdateBannerComponent& b) : banner(b)
     {
         addAndMakeVisible(banner);
-        addAndMakeVisible(statusBar);
-        statusBar.onTextChanged = [this]() { resized(); };
 
         versionLabel.setColour(juce::Label::textColourId,
                                juce::Colour(Theme::textWhite).withAlpha(versionTextAlpha));
         versionLabel.setJustificationType(juce::Justification::centredRight);
         versionLabel.setBorderSize({});
         versionLabel.setInterceptsMouseClicks(false, false);
-        addAndMakeVisible(versionLabel);
 
-        waveformButton.setTooltip("Waveform (Shift+V, scroll to change its gain)");
-        waveformButton.onClick = [this]() { if (onWaveformClicked) onWaveformClicked(); };
+        waveformButton.setTooltip("Waveform: the bar turns it on or off (Shift+V), the rest opens its "
+                                  "settings. Scroll to change its gain.");
+        waveformButton.onBarClicked = [this]() { if (onWaveformClicked) onWaveformClicked(); };
         waveformButton.onGainWheel = [this](int steps)
         {
             waveformGain.setValue(waveformGain.getValue() + steps * WAVEFORM_GAIN_DB_PER_NOTCH,
                                   juce::sendNotificationSync);
         };
-        waveformFocus.setTooltip("Focus: kick red, snare orange, cymbals yellow");
-        waveformFocus.onClick = [this]()
+        waveformButton.setPanelSize((int)waveformPanelWPx, 200);
+        waveformButton.onLayoutPanel = [this](juce::Component* panel) { layoutWaveformPanel(panel); };
+        waveformButton.onPanelShown = [this](bool) { updateVersionVisibility(); };
+        for (auto* c : std::initializer_list<juce::Component*>{ &gainLabel, &waveformGain, &gainReadout,
+                                                                &opacityLabel, &waveformOpacity, &opacityReadout,
+                                                                &focusToggle })
+            waveformButton.addPanelChild(c);
+
+        focusToggle.setSwitchOnRight(true);
+        focusToggle.setTooltip("Colours the waveform by drum: kick red, snare orange, cymbals yellow");
+        focusToggle.onClick = [this]()
         {
-            if (onWaveformFocusChanged) onWaveformFocusChanged(waveformFocus.getToggleState());
+            if (onWaveformFocusChanged) onWaveformFocusChanged(focusToggle.getToggleState());
         };
         waveformGain.setWheelStep(WAVEFORM_GAIN_DB_PER_NOTCH);
+        waveformGain.addListener(this);
+        waveformOpacity.setWheelStep(WAVEFORM_OPACITY_STEP_PCT);
+        waveformOpacity.addListener(this);
+        for (auto* l : { &gainLabel, &gainReadout, &opacityLabel, &opacityReadout })
+        {
+            l->setBorderSize({});
+            l->setInterceptsMouseClicks(false, false);
+        }
+        for (auto* l : { &gainLabel, &opacityLabel })
+            l->setColour(juce::Label::textColourId, juce::Colour(Theme::menuText));
+        for (auto* l : { &gainReadout, &opacityReadout })
+        {
+            l->setColour(juce::Label::textColourId, juce::Colour(Theme::menuValue));
+            l->setJustificationType(juce::Justification::centredRight);
+        }
         addChildComponent(waveformButton);
-        addChildComponent(waveformFocus);
-        addChildComponent(waveformGain);
+    }
+
+    // The metronome outlives the footer (the editor builds the toolbar first), so it is
+    // unhooked here rather than left calling back into a footer that is gone.
+    ~FooterComponent() override
+    {
+        waveformGain.removeListener(this);
+        waveformOpacity.removeListener(this);
+        if (metronome != nullptr) metronome->onPanelShown = nullptr;
     }
 
     // REAPER only: the audio comes from its accessor, so elsewhere there is nothing to show.
@@ -56,21 +84,41 @@ public:
         waveformButton.setVisible(available);
         resized();
     }
-    // Mirrors the View menu's Waveform layer. Focus and gain sit beside the button only while
-    // the waveform shows, since they change nothing otherwise.
-    void setWaveformOn(bool on)
-    {
-        waveformButton.setToggleState(on, juce::dontSendNotification);
-        resized();
-    }
+    // Mirrors the View menu's Waveform layer, as the button's bar.
+    void setWaveformOn(bool on) { waveformButton.setShowing(on); }
     bool isWaveformAvailable() const { return waveformButton.isVisible(); }
     std::function<void()> onWaveformClicked;
 
     // The editor sets its range and state and reacts to it. In dB.
     juce::Slider& getWaveformGain() { return waveformGain; }
+    // In percent.
+    juce::Slider& getWaveformOpacity() { return waveformOpacity; }
 
-    void setWaveformFocus(bool on) { waveformFocus.setToggleState(on, juce::dontSendNotification); }
+    void setWaveformFocus(bool on) { focusToggle.setToggleState(on, juce::dontSendNotification); }
     std::function<void(bool on)> onWaveformFocusChanged;
+
+    // The header menus' scale and where the window's bars end, so the panels match them and
+    // stay between them.
+    void setPanelFrame(float menuScale, int headerBottom)
+    {
+        waveformButton.setScale(menuScale);
+        waveformButton.setPanelTopMargin(headerBottom);
+        waveformButton.setPanelBottomMargin(getHeight());
+        if (metronome != nullptr) metronome->setPanelBottomMargin(getHeight());
+    }
+
+    // The metronome, owned by the toolbar with its monitor and speed controls, shown here
+    // beside the waveform so the audio controls sit together. One menu open at a time, with
+    // the header's.
+    void setMetronomeButton(PopupMenuButton& button, MenuGroup& menus)
+    {
+        metronome = &button;
+        addAndMakeVisible(button);
+        button.onPanelShown = [this](bool) { updateVersionVisibility(); };
+        waveformButton.setMenuGroup(&menus);
+        menus.add(&waveformButton, [this]() { waveformButton.dismissPanel(); });
+        resized();
+    }
 
     void init(const juce::String& versionText)
     {
@@ -78,14 +126,23 @@ public:
         resized();
     }
 
+    // The version, styled and sized here but parented by the editor, which puts it just above
+    // the footer at the right edge.
+    juce::Label& getVersionLabel() { return versionLabel; }
+    juce::Rectangle<int> versionBoundsAbove() const
+    {
+        const auto font = versionLabel.getFont();
+        const int w = juce::roundToInt(std::ceil(font.getStringWidthFloat(versionLabel.getText()))) + versionTextSlackPx;
+        const int h = juce::roundToInt(std::ceil(font.getHeight()));
+        const int pad = juce::roundToInt(getHeight() * paddingRatio);
+        return { getRight() - pad - w, getY() - h, w, h };
+    }
+
     void setUpdateAvailable()
     {
         banner.setVisible(true);
         resized();
     }
-
-
-    StatusBarComponent& getStatusBar() { return statusBar; }
 
     void setHelpText(const HelpText& segs)
     {
@@ -112,53 +169,30 @@ public:
         int pad = juce::roundToInt(area.getHeight() * paddingRatio);
         int h = area.getHeight();
 
-        // As wide as its longer line of text, so whatever sits left of it is pressed up against
-        // the words rather than against an empty box. Capped so a long track name cannot take
-        // the whole footer.
-        float versionFontSize = juce::jmax(versionFontMin, h * versionFontRatio);
-        const auto versionFont = Theme::getUIFont(versionFontSize);
-        const int textW = juce::jmax(statusBar.getTextWidth(),
-                                     juce::roundToInt(std::ceil(versionFont.getStringWidthFloat(versionLabel.getText()))));
-        int rightW = juce::jmin(textW + statusTextSlackPx,
-                                juce::jmax(juce::roundToInt(area.getWidth() * statusMaxShare), statusMinW));
+        // Sized off the footer, though the editor places it: it sits just above the footer.
+        versionLabel.setFont(Theme::getUIFont(juce::jmax(versionFontMin, h * versionFontRatio)));
 
-        // Right to left: the status block, the update banner, the waveform button, then focus
-        // right up against it while the waveform shows.
-        int rightX = area.getWidth() - pad - rightW;
+        // Right to left: the update banner, then the waveform button.
+        int rightX = area.getWidth();
         int x = rightX;
         if (banner.hasUpdate())
             x -= pad + juce::roundToInt(h * bannerWidthRatio);
 
-        const bool extrasShown = waveformButton.isVisible() && waveformButton.getToggleState();
-        waveformFocus.setVisible(extrasShown);
-        waveformGain.setVisible(extrasShown);
+        // The waveform, then the metronome left of it: the audio pair, one size.
+        const int buttonSize = juce::roundToInt(h * HEADER_BUTTON_RATIO);
         if (waveformButton.isVisible())
         {
-            const int waveSize = juce::roundToInt(h * waveformButtonRatio);
-            x -= pad + waveSize;
-            waveformButton.setBounds(x, (h - waveSize) / 2, waveSize, waveSize);
-
-            if (extrasShown)
-            {
-                const int focusSize = juce::roundToInt(h * focusButtonRatio);
-                x -= juce::roundToInt(h * focusGapRatio) + focusSize;
-                waveformFocus.setBounds(x, (h - focusSize) / 2, focusSize, focusSize);
-
-                const int gainW = juce::roundToInt(h * gainWidthRatio);
-                const int gainH = juce::roundToInt(h * gainHeightRatio);
-                x -= pad + gainW;
-                waveformGain.setBounds(x, (h - gainH) / 2, gainW, gainH);
-            }
+            x -= pad + buttonSize;
+            waveformButton.setBounds(x, (h - buttonSize) / 2, buttonSize, buttonSize);
+        }
+        if (metronome != nullptr)
+        {
+            x -= pad + buttonSize;
+            metronome->setBounds(x, (h - buttonSize) / 2, buttonSize, buttonSize);
         }
 
         helpArea = { pad, 0, x - pad * 2, h };
-        helpFontSize = juce::jmax(11.0f, h * 0.45f);
-
-        int topH = h / 2;
-        statusBar.setBounds(rightX, 0, rightW, topH);
-
-        versionLabel.setFont(versionFont);
-        versionLabel.setBounds(rightX, topH, rightW, h - topH);
+        helpFontSize = juce::jmax(11.0f, h * FOOTER_HELP_FONT_RATIO);
 
         if (banner.hasUpdate())
         {
@@ -186,6 +220,60 @@ public:
     juce::Colour normalColour, hoverColour;
 
 private:
+    friend class EditorRenderHarness;
+
+    void sliderValueChanged(juce::Slider*) override { updateReadouts(); }
+
+    // The version sits where the audio panels' corners land, so it steps aside while one is open.
+    void updateVersionVisibility()
+    {
+        const bool panelOpen = waveformButton.isPanelVisible()
+                            || (metronome != nullptr && metronome->isPanelVisible());
+        versionLabel.setVisible(!panelOpen);
+    }
+
+    void updateReadouts()
+    {
+        const double db = waveformGain.getValue();
+        gainReadout.setText((db > 0.0 ? "+" : "") + juce::String(db, 0) + " dB", juce::dontSendNotification);
+        opacityReadout.setText(juce::String(juce::roundToInt(waveformOpacity.getValue())) + "%",
+                               juce::dontSendNotification);
+    }
+
+    // Gain and opacity in the Monitor rows' layout, then the drum focus switch. Which tracks it
+    // reads is the menu's Tracks page, beside each part's MIDI.
+    void layoutWaveformPanel(juce::Component* panel)
+    {
+        const float s = waveformButton.getScale();
+        auto px = [s](float ref) { return juce::roundToInt(ref * s); };
+        const int margin = px(panelMarginPx);
+        const int w = panel->getWidth() - margin * 2;
+        const int rowH = px(panelRowPx);
+        int y = margin;
+
+        updateReadouts();
+        const int nameW = px(panelNameWPx), readoutW = px(panelReadoutWPx), gap = px(panelGapPx);
+        auto sliderRow = [&](juce::Label& name, juce::Slider& slider, juce::Label& readout)
+        {
+            name.setFont(Theme::menuFont(panelFontPx, s));
+            readout.setFont(Theme::menuFont(panelReadoutFontPx, s));
+            slider.getProperties().set(ChartchoticLookAndFeel::sliderTrackPxProperty, sliderTrackPx * s);
+            slider.getProperties().set(ChartchoticLookAndFeel::sliderThumbPxProperty, sliderThumbPx * s);
+            name.setBounds(margin, y, nameW, rowH);
+            readout.setBounds(margin + w - readoutW, y, readoutW, rowH);
+            slider.setBounds(margin + nameW + gap, y, w - nameW - readoutW - gap * 2, rowH);
+            y += rowH;
+        };
+        sliderRow(gainLabel, waveformGain, gainReadout);
+        sliderRow(opacityLabel, waveformOpacity, opacityReadout);
+
+        focusToggle.setScale(s);
+        focusToggle.setBounds(margin, y, w, rowH);
+        y += rowH;
+
+        panel->setSize(panel->getWidth(), y + margin);
+    }
+
     void paintHelpText(juce::Graphics& g, const HelpText& segs)
     {
         juce::Font normalFont = Theme::getUIFont(helpFontSize);
@@ -216,7 +304,7 @@ private:
         bool wraps = totalW > (float)helpArea.getWidth();
         float x = (float)helpArea.getX();
         float y = wraps ? (float)helpArea.getY()
-                        : (float)(helpArea.getY() + helpArea.getHeight()) - normalFont.getHeight();
+                        : (float)helpArea.getCentreY() - normalFont.getHeight() * 0.5f;
         float maxX = (float)(helpArea.getX() + helpArea.getWidth());
         float lineH = normalFont.getHeight();
 
@@ -253,26 +341,31 @@ private:
     }
 
     UpdateBannerComponent& banner;
-    StatusBarComponent statusBar;
     juce::Label versionLabel;
-    IconToggle waveformFocus { BinaryData::icon_palette_svg, BinaryData::icon_palette_svgSize };
-    NotchSlider waveformGain { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
     WaveformButton waveformButton;
-    // Of the footer's height. The waveform button fills nearly all of it, as the footer's one
-    // control; focus is a step smaller so it reads as belonging to it.
-    static constexpr float waveformButtonRatio = 0.92f;
-    static constexpr float focusButtonRatio    = 0.62f;
-    static constexpr float focusGapRatio       = 0.08f;
-    static constexpr float gainWidthRatio      = 3.5f;
-    static constexpr float gainHeightRatio     = 0.6f;
+    PopupMenuButton* metronome = nullptr;
+    // The waveform panel's contents.
+    juce::Label gainLabel { {}, "Gain" };
+    NotchSlider waveformGain { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
+    juce::Label gainReadout;
+    juce::Label opacityLabel { {}, "Opacity" };
+    NotchSlider waveformOpacity { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
+    juce::Label opacityReadout;
+    SlideToggle focusToggle { "Drum focus" };
+    // The waveform panel, in the header menus' px.
+    static constexpr float waveformPanelWPx = 300.0f;
+    static constexpr float panelMarginPx = 12.0f;
+    static constexpr float panelRowPx = 32.0f;
+    static constexpr float panelGapPx = 8.0f;
+    static constexpr float panelNameWPx = 52.0f;
+    static constexpr float panelReadoutWPx = 48.0f;
+    static constexpr float panelFontPx = 13.0f;
+    static constexpr float panelReadoutFontPx = 12.0f;
+    static constexpr float sliderTrackPx = 3.0f, sliderThumbPx = 12.0f;
     static constexpr float versionFontRatio    = 0.25f;
     static constexpr float versionFontMin      = 8.0f;
     static constexpr float versionTextAlpha    = 0.3f;
-    // The status block is as wide as its text, but never more than this share of the footer
-    // unless that share is under statusMinW.
-    static constexpr float statusMaxShare      = 1.0f / 3.0f;
-    static constexpr int   statusMinW          = 120;
-    static constexpr int   statusTextSlackPx   = 2;
+    static constexpr int   versionTextSlackPx  = 2;
     static constexpr float bannerWidthRatio    = 0.4f;
     HelpText helpDefault;
     HelpText helpOverride;

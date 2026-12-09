@@ -8,15 +8,33 @@
 //   editor_render <out.png> [options]
 //     --size W H          window size in points (default 1200 760)
 //     --scale S           pixels per point (default 2, as on a Retina display)
-//     --chart NAME        file stem in assets/midi (default: the first chart, as standalone opens)
+//     --chart NAME        file stem in assets/midi, or an absolute path to a .mid (default: the
+//                         first chart, as standalone opens)
 //     --parts A,B         only these parts' highways, by display name (Drums, Guitar, Bass...)
+//     --as-part NAME      one highway of a part the chart lacks (E-Drums...), no notes, for its UI
 //     --beat QN           playhead, in quarter notes from the start (default 0)
 //     --write             write mode on
 //     --edit              edit (select) submode instead of draw
-//     --view V            notes | phrase | sections | tempo
+//     --flam              the flam tool armed (elite drums)
+//     --reaper-ui         the REAPER-only UI on (Export, waveform layer and footer button)
+//     --waveform          with --reaper-ui, the footer's waveform on (its focus and gain show)
+//     --mapped A,B        with --reaper-ui, only these parts mapped on the Tracks page; the rest
+//                         are offered to add
+//     --view V           notes | phrase | sections | tempo
 //     --strip 0|1         utility strip shown (default 1)
-//     --set KEY=VALUE     a property on the plugin's state tree before the editor opens (repeatable)
+//     --strip-view S N    the strip's view starting at QN S and spanning N QN, follow off
+//     --set KEY=VALUE     a property on the plugin's state tree before the editor opens (repeatable);
+//                         CHILD/KEY=VALUE sets it on a child tree (view/beatLines.strip=0)
 //     --frames N          frames stepped before the snapshot (default 4)
+//     --picker-parts A,B  the header's part picker in multi-select, as REAPER discovery fills it
+//     --picker-on A,B     which of those are switched on (default: all)
+//     --picker-diffs XH   the difficulty picker in multi-select, these difficulties on
+//     --open WHICH        open a menu: parts, layers, look, tracks, settings, audio
+//                         (layers:GROUP picks a group, e.g. layers:timing), or waveform, the
+//                         footer's panel (needs --reaper-ui). With --reaper-ui the part menu
+//                         and the waveform panel show a sample project's tracks
+//     --speed RATE        REAPER's playrate as the header shows it (REAPER-only, so faked here)
+//     --no-keep-pitch     with --speed, keep pitch off
 
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
@@ -28,13 +46,21 @@ public:
     // Loads as the standalone chart picker does, then keeps only the named parts' highways, in
     // the order given. An empty list keeps every part the file has.
     static void loadChart(ChartchoticAudioProcessorEditor& ed, const juce::String& name,
-                          const juce::StringArray& parts)
+                          const juce::StringArray& parts, const juce::String& asPart)
     {
         auto& d = ed.debug;
+        // A path to a .mid anywhere joins the picker's list, as if it were bundled.
+        juce::String stem = name;
+        if (juce::File::isAbsolutePath(name) && juce::File(name).existsAsFile())
+        {
+            const juce::File file(name);
+            stem = file.getFileNameWithoutExtension();
+            d.chartEntries.push_back({ stem, file });
+        }
         for (int i = 1; i < (int)d.chartEntries.size(); ++i)
         {
             const auto& file = d.chartEntries[(size_t)i].file;
-            if (!file.getFileNameWithoutExtension().equalsIgnoreCase(name)) continue;
+            if (!file.getFileNameWithoutExtension().equalsIgnoreCase(stem)) continue;
 
             d.playbackController.setChartIndex(i);
             d.loadDebugChart(i);
@@ -46,6 +72,22 @@ public:
             juce::StringArray found;
             for (auto p : chart.foundParts) found.add(getPartDisplayName(p));
             std::cout << name << ": parts " << found.joinIntoString(", ") << "\n";
+
+            // A part the chart lacks, as one highway with no notes: the header and write row as
+            // that part gets them.
+            if (!asPart.isEmpty())
+            {
+                for (int p = (int)Part::GUITAR; p <= (int)Part::EVENTS; ++p)
+                    if (getPartDisplayName((Part)p).equalsIgnoreCase(asPart))
+                    {
+                        chart.foundParts = { (Part)p };
+                        ed.state.setProperty("part", p, nullptr);
+                        ed.rebuildSlots(chart);
+                        return;
+                    }
+                std::cerr << "unknown part " << asPart << "\n";
+                std::exit(2);
+            }
 
             if (!parts.isEmpty())
             {
@@ -85,6 +127,136 @@ public:
 
     static void setStrip(ChartchoticAudioProcessorEditor& ed, bool on) { ed.setUtilityStripVisible(on); }
 
+    // Where the strip's view sits and how much it spans, in QN, as scrolling and zooming it
+    // would leave it. A span of 0 leaves the view as it opens.
+    static void setStripView(ChartchoticAudioProcessorEditor& ed, double startQN, double spanQN)
+    {
+        if (spanQN <= 0.0) return;
+        auto& strip = ed.utilityStrip;
+        strip.followSetting = false;
+        strip.viewSpanQN = spanQN;
+        strip.viewStartQN = startQN;
+    }
+
+    // The header's part and difficulty pickers as REAPER mode drives them: what discovery found,
+    // what is switched on. Only the pickers change; the highways stay as loaded.
+    static void setPickers(ChartchoticAudioProcessorEditor& ed, const juce::StringArray& found,
+                           const juce::StringArray& on, const juce::String& diffs)
+    {
+        auto byName = [](const juce::String& n) -> std::optional<Part> {
+            for (int i = (int)Part::GUITAR; i <= (int)Part::EVENTS; ++i)
+                if (getPartDisplayName((Part)i).equalsIgnoreCase(n)) return (Part)i;
+            std::cerr << "unknown part " << n << "\n";
+            std::exit(2);
+        };
+        if (!found.isEmpty())
+        {
+            std::vector<Part> parts;
+            for (const auto& n : found) parts.push_back(*byName(n));
+            ed.toolbar.setDiscoveredParts(parts);
+            std::set<Part> enabled;
+            for (const auto& n : (on.isEmpty() ? found : on)) enabled.insert(*byName(n));
+            ed.toolbar.setEnabledParts(enabled);
+        }
+        if (diffs.isNotEmpty())
+        {
+            std::set<SkillLevel> skills;
+            for (auto c : diffs)
+                skills.insert(c == 'X' ? SkillLevel::EXPERT : c == 'H' ? SkillLevel::HARD
+                            : c == 'M' ? SkillLevel::MEDIUM : SkillLevel::EASY);
+            ed.toolbar.setEnabledDifficulties(skills);
+        }
+    }
+
+    // Opens a header menu, as a click would: layers, look, settings (the menu on that page),
+    // or audio (the metronome button's panel).
+    static void openMenu(ChartchoticAudioProcessorEditor& ed, const juce::String& which)
+    {
+        if (which.isEmpty()) return;
+        auto& tb = ed.toolbar;
+        if (which == "audio") { tb.metronomeButton.showPanel(); return; }
+        if (which == "parts") { tb.partPicker.showPanel(); return; }
+        if (which == "waveform") { ed.footer.waveformButton.showPanel(); return; }
+        const auto page = which == "look" ? MenuRail::Page::Look
+                        : which == "tracks" ? MenuRail::Page::Tracks
+                        : which == "settings" ? MenuRail::Page::Settings : MenuRail::Page::Layers;
+        // layers:GROUP picks that group's layers, by its label.
+        const auto group = which.fromFirstOccurrenceOf(":", false, false);
+        for (int g = 0; g < ViewLayers::groupCount; ++g)
+            if (group.equalsIgnoreCase(ViewLayers::groupLabels[g]))
+                tb.layersPanel.picked = (ViewLayers::Group)g;
+        tb.menuRail.setPage(page);
+        tb.menuButton.showPanel();
+    }
+
+    // REAPER's playrate as the editor would read it back each frame, for the metronome button
+    // and its panel. Applied after the last frame, which in standalone reports no playrate.
+    static void setSpeed(ChartchoticAudioProcessorEditor& ed, double rate, bool keepPitch)
+    {
+        if (rate <= 0.0) return;
+        ed.toolbar.setPlaybackSpeed(rate, keepPitch, true, true);
+    }
+
+    // What the editor turns on once it finds REAPER: Export in the menu, the waveform layer and
+    // the footer's waveform button. The chart still comes from the file, as in standalone.
+    static void setReaperUi(ChartchoticAudioProcessorEditor& ed, bool on, const juce::StringArray& mapped)
+    {
+        if (!on) return;
+        ed.toolbar.setReaperMode(true);
+        ed.toolbar.updateVisibility();
+        ed.toolbar.setWaveformAvailable(true);
+        ed.footer.setWaveformAvailable(true);
+
+        // The part menu's track lines over a REAPER project's tracks as test2 lays them out,
+        // since standalone has no tracks to read: guitar picked by hand, the rest found by name,
+        // and the parts no track claims offered to add.
+        std::vector<ToolbarComponent::TrackChoice> tracks;
+        int i = 0;
+        for (auto* name : { "song", "PART GUITAR", "PART DRUMS", "PART ELITE DRUMS", "PART BASS",
+                            "PART VOCALS", "EVENTS", "VENUE", "drums stem", "bass stem" })
+        {
+            const bool audio = i == 0 || i >= 8;
+            tracks.push_back({ i, name, i == 2, audio });
+            ++i;
+        }
+        std::map<Part, ToolbarComponent::PartSource> sources {
+            { Part::GUITAR,      { 1, "PART GUITAR", false } },
+            { Part::DRUMS,       { 2, "PART DRUMS", true } },
+            { Part::ELITE_DRUMS, { 3, "PART ELITE DRUMS", true } },
+            { Part::BASS,        { 4, "PART BASS", true } },
+            { Part::EVENTS,      { 6, "EVENTS", true } },
+        };
+        if (!mapped.isEmpty())
+            for (auto it = sources.begin(); it != sources.end(); )
+                it = it->first == Part::EVENTS || mapped.contains(getPartDisplayName(it->first), true)
+                   ? std::next(it) : sources.erase(it);
+        std::vector<Part> addable;
+        for (auto p : PartMapping::columnParts())
+            if (!isUtilityPart(p) && sources.count(p) == 0) addable.push_back(p);
+        // The song left to its guess; drums against its stem summed with the song, bass its stem.
+        ToolbarComponent::AudioSources audio;
+        audio.guessed = 0;
+        audio.own[Part::DRUMS] = { 8, 0 };
+        audio.own[Part::BASS] = { 9 };
+        ed.toolbar.setTrackSources(std::move(tracks), std::move(sources), std::move(addable), std::move(audio));
+        ed.resized();
+    }
+
+    // The footer's waveform switched on, so its focus and gain show. Footer only: the harness
+    // has no REAPER audio to draw.
+    static void setWaveformOn(ChartchoticAudioProcessorEditor& ed, bool on)
+    {
+        if (on) ed.footer.setWaveformOn(true);
+    }
+
+    // The flam tool armed, as clicking the write row's Flam key does.
+    static void setFlam(ChartchoticAudioProcessorEditor& ed, bool on)
+    {
+        if (!on) return;
+        ed.interactionController.setFlamMode(true);
+        ed.toolbar.refreshFromWriteController();
+    }
+
     static void step(ChartchoticAudioProcessorEditor& ed, int frames)
     {
         for (int i = 0; i < frames; ++i)
@@ -109,11 +281,14 @@ int main(int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI gui;
 
     juce::String outPath, chart, view = "notes";
-    juce::StringArray parts;
+    juce::StringArray parts, pickerFound, pickerOn, mapped;
+    juce::String pickerDiffs, openWhich, asPart;
+    double speed = 0.0;
+    bool keepPitch = true;
     int w = 1200, h = 760, frames = 4;
     float scale = 2.0f;
-    double beat = 0.0;
-    bool write = false, edit = false, strip = true;
+    double beat = 0.0, stripStart = 0.0, stripSpan = 0.0;
+    bool write = false, edit = false, strip = true, flam = false, reaperUi = false, waveformOn = false;
     std::vector<std::pair<juce::String, juce::String>> sets;
 
     for (int i = 1; i < argc; ++i)
@@ -124,13 +299,24 @@ int main(int argc, char** argv)
         else if (a == "--scale")  scale = next().getFloatValue();
         else if (a == "--chart")  chart = next();
         else if (a == "--parts")  parts.addTokens(next(), ",", "");
+        else if (a == "--as-part") asPart = next();
         else if (a == "--beat")   beat = next().getDoubleValue();
         else if (a == "--write")  write = true;
         else if (a == "--edit")   edit = true;
+        else if (a == "--flam")   flam = true;
+        else if (a == "--reaper-ui") reaperUi = true;
+        else if (a == "--waveform")  waveformOn = true;
+        else if (a == "--mapped")    mapped.addTokens(next(), ",", "");
+        else if (a == "--strip-view") { stripStart = next().getDoubleValue(); stripSpan = next().getDoubleValue(); }
         else if (a == "--view")   view = next();
         else if (a == "--strip")  strip = next().getIntValue() != 0;
         else if (a == "--frames") frames = next().getIntValue();
-        else if (a == "--set")
+        else if (a == "--picker-parts") pickerFound.addTokens(next(), ",", "");
+        else if (a == "--picker-on")    pickerOn.addTokens(next(), ",", "");
+        else if (a == "--picker-diffs") pickerDiffs = next();
+        else if (a == "--open")         openWhich = next();
+        else if (a == "--speed")        speed = next().getDoubleValue();
+        else if (a == "--no-keep-pitch") keepPitch = false;        else if (a == "--set")
         {
             const auto kv = next();
             sets.push_back({ kv.upToFirstOccurrenceOf("=", false, false),
@@ -147,17 +333,34 @@ int main(int argc, char** argv)
 
     auto processor = std::make_unique<ChartchoticAudioProcessor>();
     for (const auto& [k, v] : sets)
-        processor->getState().setProperty(juce::Identifier(k), parseValue(v), nullptr);
+    {
+        auto tree = processor->getState();
+        auto key = k;
+        if (k.contains("/"))
+        {
+            tree = tree.getOrCreateChildWithName(juce::Identifier(k.upToFirstOccurrenceOf("/", false, false)), nullptr);
+            key = k.fromFirstOccurrenceOf("/", false, false);
+        }
+        tree.setProperty(juce::Identifier(key), parseValue(v), nullptr);
+    }
 
     std::unique_ptr<ChartchoticAudioProcessorEditor> editor(
         dynamic_cast<ChartchoticAudioProcessorEditor*>(processor->createEditor()));
     editor->setSize(w, h);
 
-    if (chart.isNotEmpty()) EditorRenderHarness::loadChart(*editor, chart, parts);
+    if (chart.isNotEmpty()) EditorRenderHarness::loadChart(*editor, chart, parts, asPart);
     EditorRenderHarness::setBeat(*editor, beat);
     EditorRenderHarness::setStrip(*editor, strip);
+    EditorRenderHarness::setStripView(*editor, stripStart, stripSpan);
     EditorRenderHarness::setWrite(*editor, write, edit, view);
+    EditorRenderHarness::setPickers(*editor, pickerFound, pickerOn, pickerDiffs);
+    EditorRenderHarness::setFlam(*editor, flam);
+    EditorRenderHarness::setReaperUi(*editor, reaperUi, mapped);
+    EditorRenderHarness::setWaveformOn(*editor, waveformOn);
     EditorRenderHarness::step(*editor, frames);
+    EditorRenderHarness::setSpeed(*editor, speed, keepPitch);
+    EditorRenderHarness::openMenu(*editor, openWhich);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
 
     const auto image = editor->createComponentSnapshot(editor->getLocalBounds(), true, scale);
 

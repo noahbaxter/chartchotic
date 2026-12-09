@@ -29,8 +29,6 @@
 #include "UI/Controls/StripTab.h"
 #include "UI/UpdateBannerComponent.h"
 #include "UI/FooterComponent.h"
-#include "UI/PartsMenuComponent.h"
-#include "UI/ConfirmPrompt.h"
 #include "UI/TextPrompt.h"
 #include "Export/ChartExporter.h"
 #include "Export/ExportWindow.h"
@@ -212,9 +210,13 @@ public:
     }
 
     // The monitor pills own these flags; a shortcut flips the flag and the pill follows.
+    // A monitor sound turned on from the keyboard is meant to be heard, so it brings the
+    // metronome button's master back on too.
     void toggleStateFlag(const juce::Identifier& name)
     {
-        state.setProperty(name, !(bool)state.getProperty(name, false), nullptr);
+        const bool on = !(bool)state.getProperty(name, false);
+        state.setProperty(name, on, nullptr);
+        if (on) state.setProperty("monitorOn", true, nullptr);
         toolbar.syncMonitorToggles();
     }
 
@@ -316,11 +318,6 @@ private:
     // existed to show them. Owned by the editor so every control under it is covered.
     juce::TooltipWindow tooltipWindow { this, TOOLTIP_DELAY_MS };
 
-    // Floating mode chip — owned by the editor so it sits over the highway
-    // (top-left, just below the toolbar). Click toggles write mode; key
-    // shortcuts (W/Q) still work via WriteController.
-    WriteModeIcon writeModeIcon;
-
     // Song-scoped time axis beside the highways. Toggleable, so the grid reflows for it
     // rather than reserving space.
     UtilityStripComponent utilityStrip;
@@ -364,32 +361,44 @@ private:
     {
         utilityStripVisible = on;
         state.setProperty("showUtilityStrip", utilityStripVisible, nullptr);
-        toolbar.setUtilityStripVisible(on);
         stripTab.setOpen(on);
         resized();
     }
 
-    // What every highway and the strip draw. Owned here, edited by the View menu, and handed
-    // to every pooled highway rather than just the visible ones, so a highway that comes into
-    // view later is already showing the right thing.
+    // What every highway and the strip draw: each mode's own layers, and a copy of the one on
+    // screen. Owned here, edited by the menu's Layers page, and handed to every pooled highway
+    // rather than just the visible ones, so a highway that comes into view later is already
+    // showing the right thing.
+    ViewSet views;
+    ViewLayers::Mode viewMode = ViewLayers::Mode::Read;
     ViewOptions view = ViewOptions::defaults();
+
+    // Read with write mode off, Write in the notes view, Mark in any marking view.
+    ViewLayers::Mode currentViewMode() const
+    {
+        if (!interactionController.writeModeActive()) return ViewLayers::Mode::Read;
+        return interactionController.view() == EditorView::Notes ? ViewLayers::Mode::Write
+                                                                 : ViewLayers::Mode::Mark;
+    }
 
     void applyView()
     {
         using L = ViewLayers::Layer;
         using S = ViewLayers::Surface;
 
-        view.writeTo(state);
+        view = views[viewMode];
+        views.writeTo(state, viewMode);
         // The interpreter reads its slot's own copy of state, and star power decides what it
         // resolves.
         propagateToSlots("starPower", view.has(L::StarPower, S::Highway));
 
         forAllHighways([this](auto& hw) { hw.applyView(view); });
         utilityStrip.applyView(view);
-        toolbar.setView(view);
+        toolbar.setViews(views, viewMode);
 
         waveformVisible = view.has(L::Waveform, S::Highway);
         footer.setWaveformOn(waveformVisible);
+        bannerSongVisible = view.has(L::ChartNames, S::Highway);
         sectionBannerVisible = view.has(L::Sections, S::Highway);
         resized();
         repaint();
@@ -434,18 +443,21 @@ private:
         using L = ViewLayers::Layer;
         using S = ViewLayers::Surface;
         // The group too, or a switched-off group keeps it hidden.
-        const bool on = !view.has(L::Waveform, S::Highway);
-        view.set(L::Waveform, S::Highway, on);
-        if (on) view.setGroup(ViewLayers::Group::Waveform, S::Highway, true);
+        auto& v = views[viewMode];
+        const bool on = !v.has(L::Waveform, S::Highway);
+        v.set(L::Waveform, S::Highway, on);
+        if (on) v.setGroup(ViewLayers::Group::Scene, S::Highway, true);
         applyView();
     }
 
-    // The section the playhead is inside, spelled over the highway the way the games title
-    // it. Mirrors the Sections layer on the highway, and rides on the strip: no strip and it
-    // is gone.
+    // The chart and the section the playhead is inside, spelled over the highway the way the
+    // games title it. Each line mirrors its own Scene layer on the highway (Chart name, Section
+    // name), and both ride on the strip: no strip and they are gone.
+    bool bannerSongVisible = true;
     bool sectionBannerVisible = true;
 
-    bool sectionBannerShown() const { return sectionBannerVisible && utilityStripVisible; }
+    bool sectionBannerShown() const
+    { return (bannerSongVisible || sectionBannerVisible) && utilityStripVisible; }
     float sectionBannerSize() const
     { return std::max(sectionBannerMinPt, getHeight() * sectionBannerHeightRatio); }
 
@@ -537,41 +549,10 @@ private:
     UpdateBannerComponent updateBanner;
     FooterComponent footer { updateBanner };
 
-    // The map itself lives on the processor, since discovery reads it and has to keep
-    // working with the window shut. This is only the view on it.
-    PartsMenuComponent partsMenu;
-    ConfirmPrompt confirmPrompt;
     TextPrompt textPrompt;
-    // Opened from the colour strip under a part's icon. Its own window, like the prompt.
+    // Opened from a part's track list in the part menu. Its own window, like the prompt.
     PalettePicker palettePicker;
-    static constexpr int partsMenuMargin = 16;
-    void togglePartsMenu();
     void createTrackForPart(Part part);
-    void confirmDeleteTrack(int trackIndex, const juce::String& name);
-    void deleteTrack(int trackIndex);
-    void openPartsMenu();
-    void closePartsMenu();
-
-    // A press anywhere in the editor outside the menu puts it away, like the toolbar's menus.
-    // Its own prompts count as inside, and the readout handles its own click as a toggle.
-    struct PartsMenuOutsideClick : juce::MouseListener
-    {
-        explicit PartsMenuOutsideClick(ChartchoticAudioProcessorEditor& e) : editor(e) {}
-        void mouseDown(const juce::MouseEvent& e) override
-        {
-            if (!editor.partsMenu.isVisible()) return;
-            auto* hit = e.eventComponent;
-            for (juce::Component* inside : { (juce::Component*)&editor.partsMenu,
-                                             (juce::Component*)&editor.confirmPrompt,
-                                             (juce::Component*)&editor.textPrompt,
-                                             (juce::Component*)&editor.palettePicker,
-                                             (juce::Component*)&editor.footer.getStatusBar() })
-                if (hit == inside || inside->isParentOf(hit)) return;
-            editor.closePartsMenu();
-        }
-        ChartchoticAudioProcessorEditor& editor;
-    };
-    PartsMenuOutsideClick partsMenuOutsideClick { *this };
 
     // Scrolling on the plugin takes keyboard focus within REAPER, so shortcuts work straight
     // after without a click. Never pulls REAPER forward from another app: scrolling has to work
@@ -590,15 +571,17 @@ private:
         juce::Component& editor;
     };
     FocusOnWheel focusOnWheel { *this };
-    void layoutPartsMenu();
-    void refreshPartsMenuTracks();
-    // REAPER changes tracks out from under the open menu, an undo of a delete included, so
-    // the list is re-read while it is on screen rather than only when it opens. Throttled:
-    // reading it walks every track's items, which is far more than a frame's worth of work
-    // for an answer that changes when you go and change it.
-    void pollPartsMenuTracks();
-    static constexpr double partsMenuPollIntervalMs = 250.0;
-    double lastPartsMenuPollMs = 0.0;
+    // Each part's track and the parts the project could add, for the part menu. The map itself
+    // lives on the processor, since discovery reads it and has to keep working with the window
+    // shut; this only shows it.
+    void refreshTrackSources();
+    // REAPER changes tracks out from under the open menu, so the answer is re-read while it is
+    // on screen rather than only when it opens. Throttled: reading it walks every track's
+    // items, far more than a frame's worth of work for an answer that rarely moves.
+    void pollTrackSources();
+    static constexpr double trackSourcePollIntervalMs = 250.0;
+    double lastTrackSourcePollMs = 0.0;
+    juce::String lastTrackSourceSignature;
     void commitPartPins();
     UpdateChecker updateChecker;
 
@@ -607,7 +590,6 @@ private:
     void initToolbarCallbacks();
     void initBottomBar();
     void loadState();
-    void updateTrackInfoDisplay();
     void updateFooterHelpText()
     {
         if (!interactionController.writeModeActive())
@@ -659,6 +641,10 @@ private:
 
         footer.setDefaultHelpText(h);
     }
+    // The loaded chart's notes for the strip, which outside REAPER has no session to read. Only a
+    // debug build loads charts, so a release build keeps this empty, but the strip reads it either way.
+    std::map<juce::String, std::vector<MidiCache::CachedNote>> standaloneTrackNotes;
+    SongSections standaloneSections;   // off the chart's EVENTS track, as the session builds them
 #ifdef DEBUG
     void rebuildSlots(const DebugMidiFilePlayer::LoadedChart& chart);
 #endif
@@ -670,6 +656,7 @@ private:
     void applyLatencySetting(int latencyValue);
 
     FrameContext buildFrameContext();
+    WriteGridConfig buildGridConfig() const;
 
     float computeScrollOffset();
 
@@ -721,10 +708,6 @@ private:
     void updatePlaybackSpeed();
     juce::int64 lastMonitorBuildTicks = 0;
     juce::String lastMonitorKey;
-
-    // Track info display (footer status bar)
-    int lastDisplayedTrackNumber = -1;
-    juce::String lastDisplayedTrackName;
 
     // Scroll wheel timeline control
     static constexpr double SCROLL_NORMAL_BEATS = 2.0;

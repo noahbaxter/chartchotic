@@ -3,50 +3,29 @@
 #include <JuceHeader.h>
 #include "../Theme.h"
 #include "../HelpTypes.h"
-#include "PillToggle.h"
-#include "SegmentedButtons.h"
+#include "RowKeys.h"
+#include "TintedIcon.h"
 #include "DropdownButton.h"
-#include "WriteModeIcon.h"
 #include "../../Editor/InteractionController.h"
 #include "../../Visual/Art/GemIconArt.h"
 
+// The write row, under the header in Write and Mark. Write: Draw / Select, then what a click
+// writes (kick or open only, the note type, tom or cymbal, rolls and trills). Mark: the phrase
+// kinds and sections. Snapping sits at the right end in both. Laid out from the mock in the
+// mock's CSS px, scaled by the row's height.
 class WriteSubToolbar : public juce::Component
 {
 public:
     explicit WriteSubToolbar(InteractionController& ic) : interactionController(ic)
     {
-
-        modeButtons.setItems({"Draw", "Edit"});
-        cursorIcon = juce::Drawable::createFromImageData(
-            BinaryData::icon_cursor_svg, BinaryData::icon_cursor_svgSize);
-        modeButtons.setItemIcons({
-            [this](juce::Graphics& g, juce::Rectangle<float> r) {
-                g.setColour(glyphColour(SubMode::Draw));
-                WriteModeIcon::drawPencil(g, squareIn(r, PENCIL_GLYPH_SCALE));
-                return true;
-            },
-            [this](juce::Graphics& g, juce::Rectangle<float> r) {
-                if (cursorIcon == nullptr) return false;
-                auto tinted = cursorIcon->createCopy();
-                tinted->replaceColour(juce::Colours::black, glyphColour(SubMode::Edit));
-                tinted->drawWithin(g, squareIn(r, POINTER_GLYPH_SCALE), juce::RectanglePlacement::centred, 1.0f);
-                return true;
-            },
-        });
+        modeButtons.setItems({ "Draw", "Select" });
+        modeButtons.setLabelsShown(false);
+        modeButtons.setItemIcons({ glyph(pencilIcon, MODE_GLYPH_SHARE), glyph(pointerIcon, MODE_GLYPH_SHARE) });
         addAndMakeVisible(modeButtons);
 
-        barToggle.setToggleState(false, juce::dontSendNotification);
-        addAndMakeVisible(barToggle);
-
-        laneOneToggle.setToggleState(false, juce::dontSendNotification);
-        addAndMakeVisible(laneOneToggle);
-
-        laneTwoToggle.setToggleState(false, juce::dontSendNotification);
-        addChildComponent(laneTwoToggle);
-
-        snapToggle.setToggleState(ic.snapEnabled(), juce::dontSendNotification);
-        snapToggle.setIcon(juce::Drawable::createFromImageData(
-            BinaryData::icon_snap_magnet_svg, BinaryData::icon_snap_magnet_svgSize));
+        snapToggle.setToggleState(ic.snapEnabled());
+        snapToggle.setLabelShown(false);
+        snapToggle.setArt(glyph(magnetIcon, MAGNET_SHARE));
         addAndMakeVisible(snapToggle);
 
         juce::StringArray divisionLabels;
@@ -55,41 +34,27 @@ public:
         addAndMakeVisible(divisionDropdown);
 
         juce::StringArray tupletLabels;
-        for (int t : TUPLETS) tupletLabels.add(t == 0 ? "Off" : juce::String(t));
+        for (int t : TUPLETS) tupletLabels.add(t == 0 ? juce::String("Tuplet") : juce::String(juce::CharPointer_UTF8("\xc3\x97")) + juce::String(t));
         tupletDropdown.setItems(tupletLabels);
         addAndMakeVisible(tupletDropdown);
 
-        guitarForceButtons.setItems({"Auto", "HOPO", "Strum", "Tap"});
-        addChildComponent(guitarForceButtons);
+        for (auto* d : { &divisionDropdown, &tupletDropdown })
+            d->setArrowVisible(false);
 
+        guitarForceButtons.setItems({ "Auto", "HOPO", "Strum", "Tap" });
+        drumDynamicButtons.setItems({ "Ghost", "Normal", "Accent" });
+        tomCymButtons.setItems({ "Tom", "Cymbal" });
+        tomCymButtons.setItemIcons({ tomGlyph(), cymbalGlyph() });
+        for (auto* c : std::initializer_list<juce::Component*>{ &guitarForceButtons, &drumDynamicButtons,
+                                                                &tomCymButtons, &flamToggle, &laneTwoToggle })
+            addChildComponent(c);
+        for (auto* c : std::initializer_list<juce::Component*>{ &barToggle, &laneOneToggle, &phraseKindButtons })
+            addAndMakeVisible(c);
 
-        drumDynamicButtons.setItems({"Ghost", "Normal", "Accent"});
-        addChildComponent(drumDynamicButtons);
-
-
-        cymbalToggle.setToggleState(false, juce::dontSendNotification);
-        addChildComponent(cymbalToggle);
-
-        flamToggle.setToggleState(false, juce::dontSendNotification);
-        addChildComponent(flamToggle);
-
-        addAndMakeVisible(phraseKindButtons);
-
-        for (auto* seg : { &modeButtons, &guitarForceButtons, &drumDynamicButtons,
-                           &phraseKindButtons })
-            seg->setCornerRadius(3.0f);
-        for (auto* pill : { &snapToggle, &barToggle, &laneOneToggle, &laneTwoToggle,
-                            &cymbalToggle, &flamToggle })
-            pill->setCornerRadius(3.0f);
-        divisionDropdown.setCornerRadius(3.0f);
-        tupletDropdown.setCornerRadius(3.0f);
-        divisionDropdown.setArrowVisible(false);
-        tupletDropdown.setArrowVisible(false);
-
-        addHoverZone(modeButtons,        {"Q"},      "draw places notes, edit selects & modifies");
-        addHoverZone(phraseKindButtons,  {"A", "S", "D", "F"}, "which phrase a drag writes, sect: click to add, rename or right click to delete a section");
-        // Modifier hints run in the same order as the segments they sit under,
-        // matching the home-row slots in ModifierSlots.h.
+        addHoverZone(modeButtons,        {"Q"},      "draw places notes, select picks & modifies");
+        addHoverZone(phraseKindButtons,  {"A", "S", "D", "F"}, "which phrase a drag writes, section: click to add, rename or right click to delete a section");
+        // Modifier hints run in the same order as the keys they sit under, matching the home-row
+        // slots in ModifierSlots.h.
         barHelpZone = addHoverZone(barToggle, {"B"}, "only interact with open notes");
         addHoverZone(laneOneToggle, {"R", "A"}, "drag writes a roll on one lane");
         addHoverZone(laneTwoToggle, {"S"},      "drag writes a roll alternating between two lanes");
@@ -98,82 +63,84 @@ public:
         addHoverZone(tupletDropdown,     {"T", "⇧T"},              "tuplet on/off, shift steps through 3 to 19");
         addHoverZone(guitarForceButtons, {"A", "S", "D", "F"},     "force HOPO, strum, or tap (overrides auto)");
         addHoverZone(drumDynamicButtons, {"A", "S", "D"},          "ghost (soft) or accent (loud) hit");
-        addHoverZone(cymbalToggle,       {"F"},                    "switch between tom and cymbal (PRO drums)");
+        addHoverZone(tomCymButtons,      {"F"},                    "tom or cymbal (PRO drums)");
         addHoverZone(flamToggle,         {"F"},                    "flam: grace note before the hit, kicks place 1x + 2x");
     }
 
-    // Note types, open/kick and cymbal are drawn with the chart's own gem art, so the button
-    // looks like the note it places. Until art is loaded they fall back to their words.
+    // Note types, open/kick, lanes and flams are drawn with the chart's own gem art, so the key
+    // looks like the note it places. Until art is loaded they show only their words.
     void setAssetManager(AssetManager* am)
     {
         if (am == nullptr) return;
         assetManager = am;
         gemIcons = std::make_unique<GemIconArt>(*am);
         // One colour across the row. The gems' own greens and blues are about where a note sits
-        // on the board, which says nothing about what the button does.
+        // on the board, which says nothing about what the key does.
         gemIcons->tint = juce::Colour(Theme::controlLaneArt);
 
         using G = Gem;
         auto guitar = [this](G gem) {
-            return [this, gem](juce::Graphics& g, juce::Rectangle<float> r) {
-                return gemIcons->drawGuitarGem(g, r, gem);
+            return [this, gem](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour) {
+                return gemIcons->drawGuitarGem(g, gemBox(r), gem);
             };
         };
-        // Auto has no gem of its own, and half of one reads as neither, so it is a letter in
-        // the segment's own text colour.
-        auto autoForce = [](juce::Graphics& g, juce::Rectangle<float> r) {
-            g.setFont(Theme::getUIFont(r.getHeight() * AUTO_GLYPH_SCALE).boldened());
+        // Auto has no gem of its own, and half of one reads as neither, so it is a letter.
+        auto autoForce = [](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour ink) {
+            g.setColour(ink);
+            g.setFont(Theme::menuFont(AUTO_FONT_REF, r.getHeight() / RowKey::artRef).boldened());
             g.drawText("A", r, juce::Justification::centred, false);
             return true;
         };
+        guitarForceButtons.setItemIcons({ autoForce, guitar(G::HOPO_GHOST), guitar(G::NOTE), guitar(G::TAP_ACCENT) });
 
-        guitarForceButtons.setItemIcons({ autoForce, guitar(G::HOPO_GHOST), guitar(G::NOTE),
-                                          guitar(G::TAP_ACCENT) });
-        // Cymbal art whenever the bar shows cymbals, armed or selected.
+        // Cymbal art whenever the row shows cymbals, armed or selected; both, split, when a
+        // selection holds both.
         auto dynamic = [this](G tomGem, G cymGem) {
-            return [this, tomGem, cymGem](juce::Graphics& g, juce::Rectangle<float> r) {
-                return tomCymShown == TomCym::Cymbal ? gemIcons->drawDrumCymbal(g, r, cymGem)
-                                                     : gemIcons->drawDrumGem(g, r, tomGem);
+            return [this, tomGem, cymGem](juce::Graphics& g, juce::Rectangle<float> area, juce::Colour) {
+                const auto r = gemBox(area);
+                if (tomCymShown == TomCym::Tom)    return gemIcons->drawDrumGem(g, r, tomGem);
+                if (tomCymShown == TomCym::Cymbal) return gemIcons->drawDrumCymbal(g, r, cymGem);
+                bool drew = false;
+                {
+                    juce::Graphics::ScopedSaveState half(g);
+                    juce::Path upper;
+                    upper.addTriangle(r.getX(), r.getY(), r.getRight(), r.getY(), r.getX(), r.getBottom());
+                    g.reduceClipRegion(upper);
+                    drew = gemIcons->drawDrumGem(g, r, tomGem);
+                }
+                {
+                    juce::Graphics::ScopedSaveState half(g);
+                    juce::Path lower;
+                    lower.addTriangle(r.getRight(), r.getY(), r.getRight(), r.getBottom(), r.getX(), r.getBottom());
+                    g.reduceClipRegion(lower);
+                    drew = gemIcons->drawDrumCymbal(g, r, cymGem) || drew;
+                }
+                return drew;
             };
         };
         drumDynamicButtons.setItemIcons({ dynamic(G::HOPO_GHOST, G::CYM_GHOST),
                                           dynamic(G::NOTE,       G::CYM),
                                           dynamic(G::TAP_ACCENT, G::CYM_ACCENT) });
 
-        // Shows what a note is or will be rather than lighting up, since neither tom nor cymbal is
-        // the "on" one. A mixed selection draws each down half of the square.
-        cymbalToggle.setArt([this](juce::Graphics& g, juce::Rectangle<float> r) {
-            auto tom = [this, &g](juce::Rectangle<float> area) {
-                return gemIcons->drawDrumGem(g, area, Gem::NOTE);
-            };
-            auto cym = [this, &g](juce::Rectangle<float> area) {
-                return !gemIcons->drawImage(g, area, assetManager->getCymYellowImage()).isEmpty();
-            };
-            if (tomCymShown == TomCym::Tom)    return tom(r);
-            if (tomCymShown == TomCym::Cymbal) return cym(r);
-
-            bool drew = false;
-            {
-                juce::Graphics::ScopedSaveState half(g);
-                g.reduceClipRegion(r.withWidth(r.getWidth() * 0.5f).toNearestInt());
-                drew = tom(r);
-            }
-            {
-                juce::Graphics::ScopedSaveState half(g);
-                g.reduceClipRegion(r.withTrimmedLeft(r.getWidth() * 0.5f).toNearestInt());
-                drew = cym(r) || drew;
-            }
-            return drew;
+        barToggle.setArt([this](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour) {
+            const auto part = interactionController.focusPart();
+            auto* bar = part == Part::ELITE_DRUMS ? assetManager->getBarKickEliteImage()
+                      : isDrumLike(part)          ? assetManager->getBarKickImage()
+                                                  : assetManager->getBarOpenImage();
+            // Stretched, not fitted: the bar art is so wide that fitting it leaves a hairline.
+            if (bar == nullptr || !bar->isValid()) return false;
+            const float u = r.getHeight() / RowKey::artRef;
+            g.drawImage(*bar, r.withSizeKeepingCentre(BAR_W_REF * u, BAR_H_REF * u), juce::RectanglePlacement::stretchToFit);
+            return true;
         });
-        flamToggle.setArt([this](juce::Graphics& g, juce::Rectangle<float> r) {
-            return gemIcons->drawFlam(g, r);
+        flamToggle.setArt([this](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour) {
+            return gemIcons->drawFlam(g, gemBox(r));
         });
-        laneOneToggle.setArt([this](juce::Graphics& g, juce::Rectangle<float> r) {
-            return gemIcons->drawLane(g, r, juce::Colour(Theme::controlLaneArt), 1,
-                                      hasTwoLaneKinds());
+        laneOneToggle.setArt([this](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour) {
+            return gemIcons->drawLane(g, laneBox(r), juce::Colour(Theme::controlLaneArt), 1, hasTwoLaneKinds());
         });
-        laneTwoToggle.setArt([this](juce::Graphics& g, juce::Rectangle<float> r) {
-            return gemIcons->drawLane(g, r, juce::Colour(Theme::controlLaneArt), 2);
+        laneTwoToggle.setArt([this](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour) {
+            return gemIcons->drawLane(g, laneBox(r), juce::Colour(Theme::controlLaneArt), 2);
         });
     }
 
@@ -184,7 +151,7 @@ public:
     // The chosen value, not a delta: the dropdown already knows which one was picked, so the
     // handler no longer has to find the current value in a table before it can move off it.
     std::function<void(bool)> onLaneToolChanged;
-    // A lane button was pressed. Which kind it was; what that does is the handler's call.
+    // A lane key was pressed. Which kind it was; what that does is the handler's call.
     std::function<void(PhraseTarget)> onLaneKindClicked;
     std::function<void(int division)> onStepDivisionChanged;
     std::function<void(int tuplet)> onTupletChanged;
@@ -199,15 +166,14 @@ public:
 
     void wireCallbacks()
     {
-        // Picking what to write is what chooses the view. Both sets of types sit on the bar at
-        // once, so reaching for a phrase kind says "phrase" as plainly as a view control would,
-        // and there is no state where the thing you clicked is not the thing you are writing.
+        // Picking what to write is what chooses the view: a phrase kind writes phrases, the last
+        // key writes sections.
         phraseKindButtons.onSelectionChanged = [this](int idx) {
             auto kinds = PhraseMath::kindsFor(interactionController.focusPart());
             if (onLaneToolChanged) onLaneToolChanged(false);
 
-            // The last segment is sections: song-wide marks rather than a phrase on this part.
-            if (idx == (int)kinds.size())
+            // Section starts the song-wide marks, after the part's phrases and disco flip.
+            if (idx == sectionIndex(kinds))
             {
                 selectView(EditorView::Sections);
                 return;
@@ -241,7 +207,7 @@ public:
             if (onBarModeChanged) onBarModeChanged(barToggle.getToggleState());
         };
 
-        // Each button is a lane in its own right, so it reports which kind it is and the handler
+        // Each key is a lane in its own right, so it reports which kind it is and the handler
         // decides what that means: arm the tool with it, or put it on the selection.
         laneOneToggle.onClick = [this]() {
             if (onLaneKindClicked) onLaneKindClicked(PhraseTarget::Lane1);
@@ -266,10 +232,8 @@ public:
             selectView(EditorView::Notes);
         };
 
-
-        // The pill's own on/off is not the answer: the icon is, and over a selection the notes are.
-        cymbalToggle.onClick = [this]() {
-            if (onCymbalModeChanged) onCymbalModeChanged(interactionController.nextCymbalMode());
+        tomCymButtons.onSelectionChanged = [this](int idx) {
+            if (onCymbalModeChanged) onCymbalModeChanged(idx == 1);
         };
 
         flamToggle.onClick = [this]() {
@@ -284,7 +248,7 @@ public:
     }
 
     // An edit lands back from REAPER as a re-read of the notes, which fires no state change, so
-    // the editor asks every frame and the bar only redraws when what the selection is has moved.
+    // the editor asks every frame and the row only redraws when what the selection is has moved.
     void refreshSelectionKinds()
     {
         if (interactionController.selectionKinds() != shownKinds)
@@ -299,46 +263,19 @@ public:
         bool hasSel = editMode && interactionController.hasEditSelection();
         const auto selKinds = interactionController.selectionKinds();
         shownKinds = selKinds;
-        bool notesView = interactionController.view() == EditorView::Notes;
         const bool phraseView = interactionController.view() == EditorView::Phrase;
         const bool sectionsView = interactionController.view() == EditorView::Sections;
         // Lanes are written on the note highway, so the view alone cannot say whether a note type
         // or the lane tool holds the turn.
         const bool laneMode = interactionController.laneTool();
-        const bool noteTypeActive = notesView && !laneMode;
-        // One neutral for both sub-modes. Draw and Edit are told apart by which segment is lit,
-        // not by the bar changing colour under you.
-        juce::Colour modeAccent = juce::Colour(Theme::controlSelected);
+        const bool noteTypeActive = !markMode() && !laneMode;
 
-        // Open/kick filtering only means anything while gems are what a click writes, so it greys
-        // in a phrase view rather than vanishing: the bar keeps one shape whatever is selected.
-
+        barToggle.setLabel(drums ? "Kick only" : "Open only");
         if (barHelpZone)
             barHelpZone->setDescription({"B"}, drums ? "only interact with kick notes"
                                                      : "only interact with open notes");
 
-        modeButtons.setAccentColour(modeAccent);
-        snapToggle.setAccentColour(modeAccent);
-        divisionDropdown.setAccentColour(modeAccent);
-        tupletDropdown.setAccentColour(modeAccent);
-        barToggle.setAccentColour(modeAccent);
-        laneOneToggle.setAccentColour(modeAccent);
-        laneTwoToggle.setAccentColour(modeAccent);
-        guitarForceButtons.setAccentColour(modeAccent);
-        drumDynamicButtons.setAccentColour(modeAccent);
-        cymbalToggle.setAccentColour(modeAccent);
-        flamToggle.setAccentColour(modeAccent);
-
-        int modeIdx = drawMode ? 0 : 1;
-        modeButtons.setSelectedIndex(modeIdx);
-
-        // A phrase is a range, not a note: there is nothing there for edit mode to select, and
-        // every click in a phrase view goes to the write controller whatever this says. Greyed
-        // rather than hidden, so the bar keeps one shape as you step through the views.
-        const bool phraseKindView = phraseView || sectionsView
-                                 || interactionController.view() == EditorView::StarPower;
-        modeButtons.setAlpha(phraseKindView ? 0.35f : 1.0f);
-        modeButtons.setInterceptsMouseClicks(!phraseKindView, !phraseKindView);
+        modeButtons.setSelectedIndex(drawMode ? 0 : 1);
 
         bool snapOn = interactionController.snapEnabled();
         snapToggle.setToggleState(snapOn);
@@ -347,59 +284,69 @@ public:
         // is selected rather than the nearest being shown as exact.
         int div = interactionController.stepDivision();
         divisionDropdown.setSelectedIndex(indexOf(STEP_DIVISIONS, div));
-        divisionDropdown.setAlpha(snapOn ? 1.0f : 0.35f);
+        divisionDropdown.setAlpha(snapOn ? 1.0f : DISABLED_ALPHA);
         divisionDropdown.setInterceptsMouseClicks(snapOn, snapOn);
 
         int tuplet = interactionController.tuplet();
         tupletDropdown.setSelectedIndex(indexOf(TUPLETS, tuplet));
-        tupletDropdown.setAlpha(snapOn ? 1.0f : 0.35f);
+        tupletDropdown.setLit(tuplet != 0);
+        tupletDropdown.setAlpha(snapOn ? 1.0f : DISABLED_ALPHA);
         tupletDropdown.setInterceptsMouseClicks(snapOn, snapOn);
 
-        // One word whatever the instrument. The bar art it used to carry was a board-wide
-        // rectangle that said nothing at button size, and which note it means is what the hover
-        // help is for.
         barToggle.setToggleState(interactionController.barMode());
 
-        // Cym and Flam share one pill slot; no kit has both.
+        // Tom / Cymbal and Flam share one slot; no kit has both.
         const auto* cfg = getAuthoringConfig(interactionController.focusPart());
-        bool showCym  = drums && cfg && cfg->hasCymbalToggle;
-        bool showFlam = drums && cfg && cfg->hasFlamToggle;
+        const bool showCym  = drums && cfg && cfg->hasCymbalToggle;
+        const bool showFlam = drums && cfg && cfg->hasFlamToggle;
 
-        // The Phrase view writes phrases, so its slot picks which one rather than a note type.
+        // Mark: the part's phrase kinds and disco flip, then the song-wide marks apart from them.
+        // Disco flip, tempo, time signature and events have their keys before they can be
+        // written, faded until they can.
         auto kinds = PhraseMath::kindsFor(interactionController.focusPart());
         juce::StringArray kindLabels;
-        for (auto k : kinds) kindLabels.add(PhraseMath::phraseShortLabel(k));
-        kindLabels.add(SECTION_LABEL);
+        std::vector<RowKey::Art> kindArt;
+        std::vector<bool> notYet;
+        auto addKey = [&](const char* label, TintedIcon& icon, bool works) {
+            kindLabels.add(label);
+            kindArt.push_back(glyph(icon));
+            notYet.push_back(!works);
+        };
+        for (auto k : kinds) addKey(phraseKeyLabel(k), phraseIcon(k), true);
+        addKey("Disco flip", discoFlipIcon, false);
+        addKey("Section", sectionIcon, true);
+        addKey("Tempo", tempoIcon, false);
+        addKey("Time sig", timeSigIcon, false);
+        addKey("Event", eventIcon, false);
         phraseKindButtons.setItems(kindLabels);
-        phraseKindButtons.setAccentColour(modeAccent);
-        // Note types and phrase kinds are one exclusive choice spread over two groups: whichever
-        // is selected is what a drag writes, and the view follows it. The other group clears its
-        // selection rather than greying out, so both stay one click away.
+        phraseKindButtons.setItemIcons(kindArt);
+        phraseKindButtons.setDisabledIndices(notYet);
+        phraseKindButtons.setGapBefore(sectionIndex(kinds));
         if (phraseView)
         {
+            phraseKindButtons.setSelectedIndex(-1);
             for (int i = 0; i < (int)kinds.size(); ++i)
                 if (kinds[(size_t)i] == interactionController.phraseKind())
                     phraseKindButtons.setSelectedIndex(i);
         }
         else if (sectionsView)
-        {
-            phraseKindButtons.setSelectedIndex((int)kinds.size());
-        }
+            phraseKindButtons.setSelectedIndex(sectionIndex(kinds));
         else
-        {
             phraseKindButtons.setSelectedIndex(-1);
-        }
 
-        // Both kinds of type sit on the bar at once: clicking one is what picks the view, so
-        // hiding the other would leave no way back to it.
-        phraseKindButtons.setVisible(true);
-        laneTwoToggle.setVisible(hasTwoLaneKinds());
-        guitarForceButtons.setVisible(!drums);
-        drumDynamicButtons.setVisible(drums);
-        cymbalToggle.setVisible(showCym);
-        flamToggle.setVisible(showFlam);
+        // Write's tools or Mark's, never both: the header's switch says which you are doing.
+        const bool mark = markMode();
+        modeButtons.setVisible(!mark);
+        barToggle.setVisible(!mark);
+        laneOneToggle.setVisible(!mark);
+        laneTwoToggle.setVisible(!mark && hasTwoLaneKinds());
+        guitarForceButtons.setVisible(!mark && !drums);
+        drumDynamicButtons.setVisible(!mark && drums);
+        tomCymButtons.setVisible(!mark && showCym);
+        flamToggle.setVisible(!mark && showFlam);
+        phraseKindButtons.setVisible(mark);
 
-        // Each button lights for its own kind. Over a selection that means the kind actually on
+        // Each lane key lights for its own kind. Over a selection that means the kind actually on
         // those notes, so clicking the lit one is visibly how it comes off; otherwise it is
         // whichever kind the tool is armed with.
         const auto onSelection = (editMode && hasSel)
@@ -415,21 +362,22 @@ public:
         laneOneToggle.setToggleState(lit(PhraseTarget::Lane1));
         laneTwoToggle.setToggleState(lit(PhraseTarget::Lane2));
 
-        // Selectable whatever the view is: clicking one is how you get back to the note view,
-        // so they stay live and simply show nothing selected while a phrase kind holds the turn.
         bool modifiersEnabled = drawMode || hasSel;
+        auto enable = [](juce::Component& c, bool on) {
+            c.setAlpha(on ? 1.0f : DISABLED_ALPHA);
+            c.setInterceptsMouseClicks(on, on);
+        };
 
         if (drums)
         {
-            drumDynamicButtons.setAlpha(modifiersEnabled ? 1.0f : 0.35f);
-            drumDynamicButtons.setInterceptsMouseClicks(modifiersEnabled, modifiersEnabled);
+            enable(drumDynamicButtons, modifiersEnabled);
             // Cymbal is only drawable on a plain drum note, so it greys anywhere a click writes
             // something else. Without this it would be settable in a mode that drops it again.
             const bool plainNotes = noteTypeActive && !interactionController.barMode();
-            cymbalToggle.setDisabled(!modifiersEnabled || !plainNotes);
+            enable(tomCymButtons, modifiersEnabled && plainNotes);
             flamToggle.setDisabled(!modifiersEnabled);
 
-            // Over a selection the bar shows what the notes are: one dynamic lit when they agree,
+            // Over a selection the row shows what the notes are: one key lit when they agree,
             // every one present half-lit when they do not. Otherwise it shows the armed tool.
             const bool readSelection = selKinds.has_value() && selKinds->dynamicCount() > 0;
             const bool readTomCym = selKinds.has_value() && (selKinds->tom || selKinds->cymbal);
@@ -463,15 +411,15 @@ public:
                                                                   : TomCym::Tom;
             else
                 tomCymShown = interactionController.cymbalMode() ? TomCym::Cymbal : TomCym::Tom;
-            cymbalToggle.setToggleState(false);
-            cymbalToggle.repaint();
+            tomCymButtons.setPartialIndices(tomCymShown == TomCym::Mixed ? std::vector<bool>{ true, true }
+                                                                         : std::vector<bool>{});
+            tomCymButtons.setSelectedIndex(tomCymShown == TomCym::Mixed ? -1 : tomCymShown == TomCym::Cymbal ? 1 : 0);
             drumDynamicButtons.repaint();
             if (modifiersEnabled) flamToggle.setToggleState(interactionController.flamMode());
         }
         else
         {
-            guitarForceButtons.setAlpha(modifiersEnabled ? 1.0f : 0.35f);
-            guitarForceButtons.setInterceptsMouseClicks(modifiersEnabled, modifiersEnabled);
+            enable(guitarForceButtons, modifiersEnabled);
 
             if (!noteTypeActive) guitarForceButtons.setSelectedIndex(-1);
             else if (modifiersEnabled)
@@ -491,164 +439,215 @@ public:
 
     void paint(juce::Graphics& g) override
     {
-        // Neutral like the strip's ground: the selected buttons already say which mode is on,
-        // and a tinted bar just competes with them.
-        g.setColour(juce::Colour(Theme::panelNeutralBg));
+        // Neutral like the strip's ground: the lit keys already say what is armed.
+        g.setColour(juce::Colour(Theme::panelGroupBg));
         g.fillRect(getLocalBounds());
 
         g.setColour(juce::Colour(Theme::panelNeutralLine));
         g.drawHorizontalLine(0, 0.0f, (float)getWidth());
 
-        if (SUBTOOLBAR_SHOW_LABELS && labelH > 0)
-        {
-            float fs = juce::jmax(7.0f, (float)labelH * 0.55f);
-            juce::Font labelFont = Theme::getUIFont(fs)
-                .withHorizontalScale(1.25f)
-                .withExtraKerningFactor(0.12f);
-            g.setFont(labelFont);
-            g.setColour(juce::Colours::white.withAlpha(0.25f));
-
-            auto draw = [&](const char* text, juce::Rectangle<int> r) {
-                g.drawText(text, r.getX(), 0, r.getWidth(), labelH,
-                           juce::Justification::centred, false);
-            };
-            draw("MODE",      labelGroupMode);
-            draw("NOTE TYPE", labelGroupNote);
-            draw("PHRASE",    labelGroupPhrase);
-            draw("GRID",      labelGroupGrid);
-            // No VIEW label: the stepper's value is the view's name, so a label over it would
-            // only say the same word twice.
-        }
+        // A line between the zones; fainter, shorter ones between the feature groups.
+        const float h = (float)getHeight();
+        g.setColour(juce::Colour(Theme::rowZoneLine));
+        for (int x : zoneLines)
+            g.fillRect((float)x, zoneLineInsetPx, 1.0f, h - zoneLineInsetPx * 2.0f);
+        g.setColour(juce::Colour(Theme::rowGroupLine));
+        for (int x : groupLines)
+            g.fillRect((float)x, (h - groupLineHPx) * 0.5f, 1.0f, groupLineHPx);
     }
 
     void resized() override
     {
-        int h = getHeight();
+        const int h = getHeight();
         if (h <= 0) return;
 
-        bool drums = isDrumLike(interactionController.focusPart());
+        // The mock's px at its 62px row; shrunk further if the row does not fit the width.
+        float s = (float)h / ROW_REF;
+        const float need = rowWidthRef();
+        if (need * s > (float)getWidth()) s = (float)getWidth() / need;
+        auto px = [s](float ref) { return juce::roundToInt(ref * s); };
 
-        labelH = SUBTOOLBAR_SHOW_LABELS ? juce::jmax(10, juce::roundToInt(h * 0.3f)) : 0;
-        int controlArea = h - labelH;
-        int padTop = juce::roundToInt(controlArea * SUBTOOLBAR_PAD_TOP);
-        int padBot = juce::roundToInt(controlArea * SUBTOOLBAR_PAD_BOTTOM);
-        int available = controlArea - padTop - padBot;
+        for (auto* t : { &modeButtons, &phraseKindButtons, &guitarForceButtons, &drumDynamicButtons, &tomCymButtons })
+            t->setScale(s);
+        for (auto* t : { &barToggle, &laneOneToggle, &laneTwoToggle, &flamToggle, &snapToggle })
+            t->setScale(s);
+        for (auto* d : { &divisionDropdown, &tupletDropdown })
+            d->setKeyStyle(s);
 
-        // Every button is a square of one size, so the row reads as a set rather than a pile
-        // of widths. Cym and Flam share a square (no kit has both), open/kick takes two for
-        // its bar art. Steppers and the view picker hold text, so they are the exceptions.
-        // The note-type slot is the same width on every instrument: guitar's four gems, or
-        // drums' three plus Cym. Switching parts swaps what is inside it and nothing else
-        // on the row moves.
-        const int noteSquares = juce::jmax((int)guitarForceItems, (int)drumDynamicItems + 1);
-        // A square each for BAR and the two lane buttons, all three being plain pills now.
-        // Budgeted for both lanes even on elite, which shows one, so the row does not shift
-        // width as the part changes.
-        const float squares = MODE_SQUARES + (float)noteSquares
-                            + (float)(BAR_SQUARES + laneTypeItems) + SNAP_SQUARES;
-        const float gapSquares = SUBTOOLBAR_GROUP_GAP * (float)GROUP_GAP_COUNT
-                               + SUBTOOLBAR_ITEM_GAP * (float)ITEM_GAP_COUNT
-                               + DYNAMIC_TO_TOM_CYM_GAP + SUBTOOLBAR_LEFT_MARGIN;
+        zoneLines.clear();
+        groupLines.clear();
+        zoneLineInsetPx = ZONE_LINE_INSET_REF * s;
+        groupLineHPx = GROUP_LINE_REF * s;
 
-        // A stepper is two arrow zones that scale with the squares plus room for its value in
-        // pixels, so the value text comes off the width first and the squares shrink into what
-        // is left. A tall row in a narrow window would otherwise run off both ends.
-        // Text-sized controls take their pixels off the width first, then the squares divide what
-        // is left. One chevron per dropdown, not the two arrow zones a stepper needed.
-        const int phraseW = PHRASE_MAX_KINDS * phraseItemWidth();
-        // No chevron on these: they are clicked or scrolled, so the whole width is the value.
-        const float chevronSquares = 0.0f;
-        const float fixedPx = (float)(divisionTextWidth() + tupletTextWidth() + phraseW);
-        const float fitSide = ((float)getWidth() * SUBTOOLBAR_FIT_FRACTION - fixedPx)
-                            / (squares + gapSquares + chevronSquares);
-        const int side = juce::jmax(8, juce::jmin(juce::roundToInt(available * SUBTOOLBAR_HEIGHT_SCALE),
-                                                  (int)fitSide));
+        const int trackH = px(TRACK_KEY_REF), toggleH = px(TOGGLE_KEY_REF);
+        auto place = [&](juce::Component& c, int x, int w, int keyH) { c.setBounds(x, (h - keyH) / 2, w, keyH); };
 
-        const int divisionW = divisionTextWidth();
-        const int tupletW   = tupletTextWidth();
+        // Snapping, at the right end.
+        const int snapW = px(SNAP_KEY_REF), zonePad = px(ZONE_PAD_REF), zoneGap = px(ZONE_GAP_REF);
+        int x = getWidth() - zonePad - snapW;
+        place(tupletDropdown, x, snapW, toggleH);
+        x -= zoneGap + snapW;
+        place(divisionDropdown, x, snapW, toggleH);
+        x -= zoneGap + snapW;
+        place(snapToggle, x, snapW, toggleH);
+        const int snapZoneLeft = x - zonePad;
+        zoneLines.push_back(snapZoneLeft);
 
-        const int groupGap = juce::roundToInt(side * SUBTOOLBAR_GROUP_GAP);
-        const int itemGap  = juce::jmax(2, juce::roundToInt(side * SUBTOOLBAR_ITEM_GAP));
-
-        const int modeW = side * MODE_SQUARES;
-        const int tomCymGap = juce::roundToInt(side * DYNAMIC_TO_TOM_CYM_GAP);
-        const int noteSlotW = side * noteSquares + tomCymGap;
-        const int noteW = noteSlotW + itemGap * 3 + side * 3;
-        const int gridW = side * SNAP_SQUARES + itemGap * 2 + divisionW + tupletW;
-        const int totalW = modeW + noteW + phraseW + gridW + groupGap * 3;
-
-        const int controlY = labelH + padTop + (available - side) / 2;
-        // Left-aligned, but never off the end: a narrow window falls back to centring what fits.
-        int x = juce::roundToInt(side * SUBTOOLBAR_LEFT_MARGIN);
-        if (x + totalW > getWidth()) x = juce::jmax(0, (getWidth() - totalW) / 2);
-
-        auto place = [&](juce::Component& c, int w) {
-            c.setBounds(x, controlY, w, side);
-            x += w;
-        };
-
-        labelGroupMode = { x, 0, modeW, labelH };
-        place(modeButtons, modeW);
-        x += groupGap;
-
-        labelGroupNote = { x, 0, noteW, labelH };
-        // Ahead of the note types, because it decides WHICH notes a click can reach before any
-        // question of what kind they are.
-        place(barToggle, side);
-        x += itemGap;
-
-        const int noteSlotEnd = x + noteSlotW;
-        if (drums)
+        // Draw / Select, at the left end, in Write.
+        int featuresLeft = 0;
+        if (modeButtons.isVisible())
         {
-            place(drumDynamicButtons, side * (int)drumDynamicItems);
-            x += tomCymGap;
-            cymbalToggle.setBounds(x, controlY, side, side);
-            place(flamToggle, side);
+            const int modeW = modeButtons.widthFor(px(MODE_KEY_REF));
+            place(modeButtons, zonePad, modeW, trackH);
+            featuresLeft = zonePad + modeW + zonePad;
+            zoneLines.push_back(featuresLeft);
         }
+
+        // The features, centred between the two, a faint line between each group.
+        const int keyW = px(KEY_REF), groupGap = px(GROUP_GAP_REF), laneGap = px(LANE_GAP_REF);
+        struct Item { juce::Component* c; int w; int keyH; };
+        std::vector<std::vector<Item>> groups;
+        if (phraseKindButtons.isVisible())
+            groups.push_back({ { &phraseKindButtons, phraseKindButtons.widthFor(keyW), trackH } });
         else
         {
-            // Centred in the slot, so the spare gap splits either side of the gems.
-            x += (noteSlotW - side * (int)guitarForceItems) / 2;
-            place(guitarForceButtons, side * (int)guitarForceItems);
+            groups.push_back({ { &barToggle, keyW * BAR_KEYS, toggleH } });
+            if (guitarForceButtons.isVisible())
+                groups.push_back({ { &guitarForceButtons, guitarForceButtons.widthFor(keyW), trackH } });
+            if (drumDynamicButtons.isVisible())
+                groups.push_back({ { &drumDynamicButtons, drumDynamicButtons.widthFor(keyW), trackH } });
+            if (tomCymButtons.isVisible())
+                groups.push_back({ { &tomCymButtons, tomCymButtons.widthFor(keyW), trackH } });
+            if (flamToggle.isVisible())
+                groups.push_back({ { &flamToggle, keyW, toggleH } });
+            std::vector<Item> lanes { { &laneOneToggle, keyW, toggleH } };
+            if (laneTwoToggle.isVisible()) lanes.push_back({ &laneTwoToggle, keyW, toggleH });
+            groups.push_back(lanes);
         }
-        x = noteSlotEnd + itemGap;
-        // A square each: their art is one lane up a column, not a board-wide bar.
-        place(laneOneToggle, side);
-        if (laneTwoToggle.isVisible())
+
+        int total = 0;
+        for (size_t gi = 0; gi < groups.size(); ++gi)
         {
-            x += itemGap;
-            place(laneTwoToggle, side);
+            for (size_t i = 0; i < groups[gi].size(); ++i)
+                total += groups[gi][i].w + (i > 0 ? laneGap : 0);
+            if (gi > 0) total += groupGap * 2 + 1;
         }
-        x += groupGap;
-
-        // Centred in a slot sized for the most kinds any instrument has, so the segments keep one
-        // width everywhere and only the spare gap either side changes with the part.
-        labelGroupPhrase = { x, 0, phraseW, labelH };
-        const int phraseSlotEnd = x + phraseW;
-        const int phraseItems = (int)PhraseMath::kindsFor(interactionController.focusPart()).size() + 1;
-        x += (phraseW - phraseItems * phraseItemWidth()) / 2;
-        place(phraseKindButtons, phraseItems * phraseItemWidth());
-        x = phraseSlotEnd + groupGap;
-
-        labelGroupGrid = { x, 0, gridW, labelH };
-        place(snapToggle, side * SNAP_SQUARES);
-        x += itemGap;
-        place(divisionDropdown, divisionW);
-        x += itemGap;
-        place(tupletDropdown, tupletW);
-        x += groupGap;
-
+        x = juce::jmax(featuresLeft + zonePad, (featuresLeft + snapZoneLeft - total) / 2);
+        for (size_t gi = 0; gi < groups.size(); ++gi)
+        {
+            if (gi > 0)
+            {
+                groupLines.push_back(x + groupGap);
+                x += groupGap * 2 + 1;
+            }
+            for (size_t i = 0; i < groups[gi].size(); ++i)
+            {
+                if (i > 0) x += laneGap;
+                place(*groups[gi][i].c, x, groups[gi][i].w, groups[gi][i].keyH);
+                x += groups[gi][i].w;
+            }
+        }
     }
 
 private:
+    // Mark is the header's flag: phrases and sections. Write is the notes.
+    bool markMode() const
+    {
+        const auto v = interactionController.view();
+        return v == EditorView::Phrase || v == EditorView::Sections || v == EditorView::StarPower;
+    }
+
     // Whether the kit's lanes come in a 1-vs-2 pair. Elite has one roll-lane pitch per pad and
-    // no variant, so the columns a drag reaches are the whole answer: the second button would
+    // no variant, so the columns a drag reaches are the whole answer: the second key would
     // mean nothing, and neither would a count on the first.
     bool hasTwoLaneKinds() const
     {
         const auto* cfg = getAuthoringConfig(interactionController.focusPart());
         return cfg && cfg->phrasePitch
             && cfg->phrasePitch(PhraseTarget::Lane2, SkillLevel::EXPERT, 0) >= 0;
+    }
+
+    // The widest the row gets, in the mock's px: Draw / Select, drums' five feature groups and
+    // the snapping zone. Below this the whole row scales down rather than running off the end.
+    static float rowWidthRef()
+    {
+        const float mode = ZONE_PAD_REF * 2.0f + MODE_KEY_REF * 2.0f;
+        const float features = KEY_REF * (7.0f + (float)BAR_KEYS) + LANE_GAP_REF + (GROUP_GAP_REF * 2.0f + 1.0f) * 3.0f + ZONE_PAD_REF * 2.0f;
+        const float snap = ZONE_PAD_REF * 2.0f + SNAP_KEY_REF * 3.0f + ZONE_GAP_REF * 2.0f;
+        return mode + features + snap;
+    }
+
+    // The mock's boxes for art, inside a key's art area (RowKey::artRef tall): gems and bars sit
+    // in a box narrower than the key, lanes in a square.
+    static juce::Rectangle<float> gemBox(juce::Rectangle<float> r)
+    {
+        return r.withSizeKeepingCentre(GEM_W_REF * r.getHeight() / RowKey::artRef, r.getHeight());
+    }
+    static juce::Rectangle<float> laneBox(juce::Rectangle<float> r)
+    {
+        const float side = LANE_BOX_REF * r.getHeight() / RowKey::artRef;
+        return r.withSizeKeepingCentre(side, side);
+    }
+
+    // A line glyph from the icon set, in the key's ink, at the mock's 24px in its 26px art area.
+    static RowKey::Art glyph(TintedIcon& icon, float share = GLYPH_SHARE)
+    {
+        return [&icon, share](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour ink) {
+            const float side = juce::jmin(r.getWidth(), r.getHeight()) * share;
+            icon.draw(g, r.withSizeKeepingCentre(side, side), ink);
+            return true;
+        };
+    }
+
+    // Tom is a flat bar, cymbal a flat cone: the two shapes the board draws, in the key's ink.
+    static RowKey::Art tomGlyph()
+    {
+        return [](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour ink) {
+            const float u = r.getHeight() / GLYPH_BOX_REF;
+            g.setColour(ink);
+            g.fillRoundedRectangle(juce::Rectangle<float>(26.0f * u, 8.0f * u).withCentre(r.getCentre()), 2.0f * u);
+            return true;
+        };
+    }
+
+    static RowKey::Art cymbalGlyph()
+    {
+        return [](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour ink) {
+            const float u = r.getHeight() / GLYPH_BOX_REF;
+            const auto c = r.getCentre();
+            juce::Path cone;
+            cone.addTriangle(c.x - 15.0f * u, c.y + 5.0f * u, c.x, c.y - 5.0f * u, c.x + 15.0f * u, c.y + 5.0f * u);
+            g.setColour(ink);
+            g.fillPath(cone);
+            return true;
+        };
+    }
+
+    // Section's key: after the part's phrase kinds and disco flip.
+    static int sectionIndex(const std::vector<PhraseMath::Kind>& kinds) { return (int)kinds.size() + 1; }
+
+    TintedIcon& phraseIcon(PhraseMath::Kind k)
+    {
+        switch (k)
+        {
+            case PhraseMath::Kind::StarPower: return starPowerIcon;
+            case PhraseMath::Kind::Solo:      return soloIcon;
+            case PhraseMath::Kind::Fill:      return fillIcon;
+            case PhraseMath::Kind::Bre:       return breIcon;
+        }
+        return starPowerIcon;
+    }
+
+    static const char* phraseKeyLabel(PhraseMath::Kind k)
+    {
+        switch (k)
+        {
+            case PhraseMath::Kind::StarPower: return "Star power";
+            case PhraseMath::Kind::Solo:      return "Solo";
+            case PhraseMath::Kind::Fill:      return "Fill";
+            case PhraseMath::Kind::Bre:       return "BRE";
+        }
+        return "";
     }
 
     struct HoverHelpZone : public juce::MouseListener
@@ -694,9 +693,7 @@ private:
         auto* ptr = zone.get();
         hoverZones.push_back(std::move(zone));
 
-        // The same words the help strip gets, as a tooltip on the control itself. With the group
-        // headers gone the strip is the only thing naming these, and it only reads if you know
-        // to look at it.
+        // The same words the help strip gets, as a tooltip on the control itself.
         if (auto* client = dynamic_cast<juce::SettableTooltipClient*>(&target))
         {
             juce::StringArray shortcuts;
@@ -710,32 +707,22 @@ private:
     InteractionController& interactionController;
     AssetManager* assetManager = nullptr;
     std::unique_ptr<GemIconArt> gemIcons;
-    std::unique_ptr<juce::Drawable> cursorIcon;
 
-    // The pencil and pointer are line glyphs, so they read at a smaller size than the gem art
-    // and would look oversized filling their squares.
-    static juce::Rectangle<float> squareIn(juce::Rectangle<float> r, float scale)
-    {
-        float side = juce::jmin(r.getWidth(), r.getHeight()) * scale;
-        return juce::Rectangle<float>(side, side).withCentre(r.getCentre());
-    }
-    // The pointer's art fills its box edge to edge where the pencil runs diagonally inside
-    // its own, so it gets the smaller box to read the same weight.
-    static constexpr float PENCIL_GLYPH_SCALE = 0.68f;
-    static constexpr float POINTER_GLYPH_SCALE = 0.5f;
+    TintedIcon pencilIcon    { BinaryData::icon_mode_write_svg, BinaryData::icon_mode_write_svgSize };
+    TintedIcon pointerIcon   { BinaryData::icon_select_svg,     BinaryData::icon_select_svgSize };
+    TintedIcon magnetIcon    { BinaryData::icon_snap_magnet_svg, BinaryData::icon_snap_magnet_svgSize };
+    TintedIcon starPowerIcon { BinaryData::icon_star_power_svg, BinaryData::icon_star_power_svgSize };
+    TintedIcon soloIcon      { BinaryData::icon_solo_svg,       BinaryData::icon_solo_svgSize };
+    TintedIcon fillIcon      { BinaryData::icon_fill_svg,       BinaryData::icon_fill_svgSize };
+    TintedIcon breIcon       { BinaryData::icon_bre_svg,        BinaryData::icon_bre_svgSize };
+    TintedIcon sectionIcon   { BinaryData::icon_mode_mark_svg,  BinaryData::icon_mode_mark_svgSize };
+    TintedIcon discoFlipIcon { BinaryData::icon_disco_flip_svg, BinaryData::icon_disco_flip_svgSize };
+    TintedIcon tempoIcon     { BinaryData::icon_metronome_svg,  BinaryData::icon_metronome_svgSize };
+    TintedIcon timeSigIcon   { BinaryData::icon_time_sig_svg,   BinaryData::icon_time_sig_svgSize };
+    TintedIcon eventIcon     { BinaryData::icon_event_svg,      BinaryData::icon_event_svgSize };
 
-    // White on the selected segment, dim on the other, like the words were.
-    juce::Colour glyphColour(SubMode forMode) const
-    {
-        return interactionController.subMode() == forMode ? juce::Colour(Theme::textWhite)
-                                                          : juce::Colour(Theme::textDim);
-    }
-
-    // No separate SP view: Phrase shows and writes star power, solo and fill as three lanes, so
-    // an SP-only view was one more place to be in for no extra reach.
-    // Order is the step order. enabledByDefault is what the stepper walks: a view listed but off
-    // still holds its place here, so turning it on is this flag rather than working out where in
-    // the order it belonged. Sections and Tempo are both listed and both waiting on their views.
+    // No separate SP view: Phrase shows and writes star power, solo and fill as three lanes.
+    // enabledByDefault is whether a key may switch to that view.
     struct ViewItem { EditorView view; const char* label; bool enabledByDefault; };
     static constexpr ViewItem VIEWS[] = {
         { EditorView::Notes,     "Notes",    true  },
@@ -750,9 +737,6 @@ private:
         return a;
     }();
 
-    // Index of the step `delta` away from the current view, skipping the disabled ones and
-    // stopping at the ends rather than wrapping: with two views enabled, wrapping would make
-    // both arrows do the same thing.
     // Switch views, but only when that view is enabled and is not already the one showing.
     void selectView(EditorView v)
     {
@@ -763,24 +747,20 @@ private:
             onViewChanged(v);
     }
 
-    SegmentedButtons modeButtons;
-    SegmentedButtons phraseKindButtons;
-    PillToggle       barToggle      {"BAR"};
-    // Drawing lanes is a third thing a drag can write, alongside notes and phrases, so it sits
-    // with the note types rather than among the phrase kinds.
-    // Two lanes, two buttons, because they are two different things to place and not two
-    // settings of one. Elite shows only the first: it has one roll-lane pitch per pad and no
-    // 1-vs-2 variant to choose between.
-    PillToggle       laneOneToggle  {"LANE"};
-    PillToggle       laneTwoToggle  {"TRILL"};
+    KeyTrack  modeButtons;
+    KeyTrack  phraseKindButtons;
+    KeyToggle barToggle      {"Kick only"};
+    // Two lanes, two keys, because they are two different things to place and not two settings
+    // of one. Elite shows only the first: it has one roll-lane pitch per pad.
+    KeyToggle laneOneToggle  {"Roll"};
+    KeyToggle laneTwoToggle  {"Trill"};
 
-    PillToggle       snapToggle     {"Snap"};
-    DropdownButton   divisionDropdown;
-    DropdownButton   tupletDropdown;
+    KeyToggle      snapToggle {"Snap"};
+    DropdownButton divisionDropdown;
+    DropdownButton tupletDropdown;
 
     // Values and labels from one table each, so a dropdown's index cannot mean one division here
-    // and another where it is applied. These used to live in ToolbarComponent's handlers, which
-    // is why stepping had to search for the current value before it could move off it.
+    // and another where it is applied.
     static constexpr int STEP_DIVISIONS[] = { 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64 };
     // Off, then kTuplets.
     static constexpr int TUPLETS[] = { 0, 3, 5, 7, 9, 11, 13, 15, 17, 19 };
@@ -793,84 +773,51 @@ private:
         return -1;
     }
 
-    SegmentedButtons guitarForceButtons;
-    SegmentedButtons drumDynamicButtons;
-    SegmentedButtons laneTypeButtons;
-    PillToggle       cymbalToggle   {"Cym"};
-    PillToggle       flamToggle     {"Flam"};
+    KeyTrack  guitarForceButtons;
+    KeyTrack  drumDynamicButtons;
+    KeyTrack  tomCymButtons;
+    KeyToggle flamToggle {"Flam"};
 
     std::vector<std::unique_ptr<HoverHelpZone>> hoverZones;
     HoverHelpZone* barHelpZone = nullptr;
 
-    int labelH = 0;
-    juce::Rectangle<int> labelGroupMode, labelGroupNote, labelGroupPhrase, labelGroupGrid;
+    std::vector<int> zoneLines, groupLines;
+    float zoneLineInsetPx = 0.0f, groupLineHPx = 0.0f;
 
     // Soft to loud, the same order as the home-row slots in ModifierSlots.h.
     static constexpr DrumDynamic DYNAMIC_ORDER[] = { DrumDynamic::Ghost, DrumDynamic::Normal,
                                                      DrumDynamic::Accent };
-    static constexpr float AUTO_GLYPH_SCALE = 0.62f;   // of the segment height
 
-    static constexpr int MODE_SQUARES = 2;
-    static constexpr int SNAP_SQUARES = 1;
-    static constexpr int BAR_SQUARES = 1;
-    // Gaps across the row, counted by hand: these have to follow the layout in resized().
-    static constexpr int GROUP_GAP_COUNT = 3;
-    static constexpr int ITEM_GAP_COUNT = 3;
-    static constexpr size_t guitarForceItems = 4;
-    static constexpr size_t drumDynamicItems = 3;
-    static constexpr size_t laneTypeItems    = 2;
-    // Between the dynamics and tom/cym, in squares: two separate choices, not four of one.
-    static constexpr float DYNAMIC_TO_TOM_CYM_GAP = 0.4f;
+    // The mock's CSS px (its row is 62px tall).
+    static constexpr float ROW_REF = 62.0f;
+    static constexpr float KEY_REF = 56.0f;              // a feature key's width
+    static constexpr float MODE_KEY_REF = 42.0f;         // Draw and Select
+    static constexpr float SNAP_KEY_REF = 50.0f;
+    static constexpr float TRACK_KEY_REF = 50.0f;        // a key's height in a track
+    static constexpr float TOGGLE_KEY_REF = 52.0f;       // a standalone key's height
+    static constexpr float ZONE_PAD_REF = 12.0f;
+    static constexpr float ZONE_GAP_REF = 10.0f;         // between keys in the snapping zone
+    static constexpr float GROUP_GAP_REF = 14.0f;        // either side of a group's line
+    static constexpr float LANE_GAP_REF = 4.0f;          // Roll to Trill
+    static constexpr float ZONE_LINE_INSET_REF = 12.0f;
+    static constexpr float GROUP_LINE_REF = 26.0f;
+    static constexpr float GLYPH_BOX_REF = 26.0f;        // the tom and cymbal glyphs' art box
+    static constexpr float GLYPH_SHARE = 24.0f / 26.0f;  // a line icon, of the art area
+    static constexpr float MODE_GLYPH_SHARE = 20.0f / 26.0f;
+    static constexpr float MAGNET_SHARE = 20.0f / 26.0f;
+    static constexpr float GEM_W_REF = 32.0f;            // a gem's or bar's box
+    static constexpr float BAR_W_REF = 92.0f;            // the kick / open bar, across its two keys
+    static constexpr float BAR_H_REF = 12.0f;
+    static constexpr int BAR_KEYS = 2;                   // Kick / Open only is two keys wide, like the bar it is
+    static constexpr float LANE_BOX_REF = 24.0f;
+    static constexpr float AUTO_FONT_REF = 17.0f;
+    static constexpr float DISABLED_ALPHA = 0.35f;
 
     enum class TomCym { Tom, Cymbal, Mixed };
     TomCym tomCymShown = TomCym::Tom;
-    // What the bar last showed of the selection, so a re-read of the notes only redraws it when
+    // What the row last showed of the selection, so a re-read of the notes only redraws it when
     // they actually changed.
     std::optional<SelectionKinds> shownKinds;
-
-    // Room for the widest value a control can show, whatever is showing now, so it does not
-    // change width as the value changes.
-    static int textWidthFor(const juce::StringArray& values)
-    {
-        float w = 0.0f;
-        for (const auto& s : values) w = juce::jmax(w, Theme::controlFont.getStringWidthFloat(s));
-        return juce::roundToInt(w + Theme::controlFont.getHeight() * STEPPER_TEXT_PAD);
-    }
-
-    static int divisionTextWidth()
-    {
-        juce::StringArray v;
-        for (int d : STEP_DIVISIONS) v.add("1/" + juce::String(d));
-        return textWidthFor(v);
-    }
-
-    static int tupletTextWidth()
-    {
-        juce::StringArray v;
-        for (int t : TUPLETS) v.add(t == 0 ? "Off" : juce::String(t));
-        return textWidthFor(v);
-    }
-
-    // One phrase segment, wide enough for the longest label any instrument uses. Measured across
-    // every kind rather than the current part's, so a segment is the same width on all of them:
-    // sizing to the part meant the labels squeezed and the whole group's width moved with it.
-    static int phraseItemWidth()
-    {
-        juce::StringArray v;
-        for (auto k : { PhraseMath::Kind::StarPower, PhraseMath::Kind::Solo,
-                        PhraseMath::Kind::Fill, PhraseMath::Kind::Bre })
-            v.add(PhraseMath::phraseShortLabel(k));
-        v.add(SECTION_LABEL);
-        return textWidthFor(v);
-    }
-
-    // The phrase slot holds the most kinds any instrument has plus sections, so switching parts
-    // changes which segments are in it and nothing after it on the row moves. Same trick the
-    // note slot uses.
-    static constexpr const char* SECTION_LABEL = "sect";
-    static constexpr int PHRASE_MAX_KINDS = 5;
-    static constexpr float STEPPER_TEXT_PAD = 0.3f;        // of the font height
-    static constexpr float STEPPER_ARROW_SQUARES = 0.6f;   // each arrow zone, in squares
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(WriteSubToolbar)
 };

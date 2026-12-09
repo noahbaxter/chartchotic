@@ -78,6 +78,9 @@ constexpr float BAR_MODE_DIM = 0.3f;
 // Near solid, the way an editor draws a clip, so the spikes read against the board's texture.
 // The gems draw on top, so they stay readable.
 constexpr float WAVEFORM_OPACITY = 0.85f;
+// The footer's opacity slider, in percent: never down to nothing, since the layer switch is that.
+constexpr double WAVEFORM_OPACITY_MIN_PCT = 10.0;
+constexpr double WAVEFORM_OPACITY_STEP_PCT = 5.0;
 
 // Hit shaping (WaveformRenderer.cpp explains it). Release: how slowly a hit's decay falls, so
 // it tapers rather than flickers. Bed: how far back the sustained level is looked for; longer
@@ -252,7 +255,6 @@ constexpr int MAX_HIGHWAY_GRIDLINES = 150;
 // beats, are dropped. Lower thins sooner.
 constexpr double GRID_VIEW_MAX_LINES = 48.0;
 
-
 // Side-of-highway protrusions: flat white tabs at write-mode MEASURE/BEAT
 // gridlines, sticking horizontally outward from each highway edge. STEP
 // gets no protrusion. The protrusion is THE structural anchor indicator —
@@ -292,6 +294,20 @@ constexpr float WRITE_MEASURE_LABEL_MIN_FONT_PX    = 9.0f;   // screen-pixel rea
 //
 // Priority order when filtering: MEASURE > BEAT > HALF_BEAT > STEP.
 constexpr float WRITE_LABEL_TARGET_COUNT = 3.0f;
+// Lines closer than this are one line twice (a step on a beat), not a gap.
+constexpr double LABEL_SAME_LINE_SECONDS = 1.0e-4;
+// The label ladder, in quarter notes: every 32nd, doubling while shorter than a bar, then every
+// bar, 2nd bar... up to every 64th bar. With no whole bar in view to measure, it doubles up to
+// a whole note.
+constexpr double LABEL_FINEST_QN = 1.0 / 8.0;
+constexpr double LABEL_QN_WITHOUT_BAR = 4.0;
+constexpr int LABEL_MAX_MEASURE_STRIDE = 64;
+// How close a line must sit to a rung's multiple, in multiples, to count as on it.
+constexpr double LABEL_ON_RUNG_TOLERANCE = 1.0e-3;
+// How far past the threshold the label spacing must go before the step changes, either way.
+constexpr double LABEL_STEP_MARGIN = 0.1;
+// A sub-bar label needs at least this share of its step's spacing to the nearest bar line.
+constexpr double LABEL_BAR_CLEARANCE = 0.75;
 
 // Highway texture
 constexpr float TEXTURE_OPACITY_DEFAULT = 1.0f;  // Default highway texture opacity

@@ -277,6 +277,24 @@ TEST_CASE("PartMapping - a pin to a track that is gone resolves to nothing", "[p
                         [](const auto& a) { return a.part == Part::RHYTHM; }));
 }
 
+// The other side of keeping that pin: a brand new track landing on index 9 is not Rhythm's,
+// and making one for Bass used to light Rhythm up on it too.
+TEST_CASE("PartMapping - a new track takes no pins left at its index", "[partmapping]")
+{
+    PartMapping::Map map;
+    map.pin(Part::RHYTHM, 9);
+    map.toggleGlobalAudioSource(9);
+    map.toggleAudioSource(Part::DRUMS, 9);
+
+    map.releaseTrack(9);
+    map.pin(Part::BASS, 9);
+
+    REQUIRE_FALSE(map.pinnedTrack(Part::RHYTHM).has_value());
+    REQUIRE(map.pinnedTrack(Part::BASS) == 9);
+    REQUIRE(map.globalAudioSources().empty());
+    REQUIRE_FALSE(map.hasOwnAudioSet(Part::DRUMS));
+}
+
 // The regression this guards: discovery became a projection of this mapping, and the mapping
 // dropped EVENTS twice over (isUtilityTrackName by name, then isMappable). Sections and the
 // song list are built from that track alone, so both silently went empty.

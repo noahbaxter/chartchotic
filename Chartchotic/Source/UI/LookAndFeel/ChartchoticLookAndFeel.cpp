@@ -105,7 +105,9 @@ void ChartchoticLookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y,
     else if (style == juce::Slider::LinearHorizontal)
     {
         // Sized off the row so the track scales with the panel it sits in.
-        auto trackH = juce::jmax(sliderTrackMinH, (float)height * sliderTrackShare);
+        const auto& props = slider.getProperties();
+        auto trackH = props.contains(sliderTrackPxProperty) ? (float)props[sliderTrackPxProperty]
+                                                            : juce::jmax(sliderTrackMinH, (float)height * sliderTrackShare);
         auto trackY = (float)y + (float)height * 0.5f - trackH * 0.5f;
         auto trackR = trackH * 0.5f;
 
@@ -117,9 +119,18 @@ void ChartchoticLookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y,
         g.setColour(slider.findColour(juce::Slider::thumbColourId));
         g.fillRoundedRectangle((float)x, trackY, sliderPos - (float)x, trackH, trackR);
 
+        // A slider can mark one value on its track (1x on speed, 0 dB on a level), behind the thumb.
+        auto thumbR = props.contains(sliderThumbPxProperty) ? (float)props[sliderThumbPxProperty] * 0.5f
+                                                            : juce::jmax(sliderThumbMinR, (float)height * sliderThumbShare);
+        if (const auto* tick = slider.getProperties().getVarPointer(sliderTickProperty))
+        {
+            const float tx = (float)x + (float)width * (float)slider.valueToProportionOfLength((double)*tick);
+            g.setColour(juce::Colour(Theme::textDim).withAlpha(sliderTickAlpha));
+            g.fillRect(juce::Rectangle<float>(1.0f, thumbR * 2.0f).withCentre({ tx, (float)y + (float)height * 0.5f }));
+        }
+
         // Thumb
-        auto thumbR = juce::jmax(sliderThumbMinR, (float)height * sliderThumbShare);
-        g.setColour(slider.findColour(juce::Slider::thumbColourId));
+        g.setColour(juce::Colour(Theme::textWhite));
         g.fillEllipse(sliderPos - thumbR,
                       (float)y + (float)height * 0.5f - thumbR,
                       thumbR * 2.0f, thumbR * 2.0f);

@@ -198,6 +198,24 @@ namespace PartMapping
 
         void unpin(Part part) { pins.erase(part); }
 
+        // A track just made belongs to nothing yet. Pins and audio picks are held by index and
+        // kept while their track is gone, so one left at this index by a track removed earlier
+        // would otherwise wake up on the new one and claim it for some other part.
+        void releaseTrack(int sourceTrackIndex)
+        {
+            for (auto it = pins.begin(); it != pins.end(); )
+                it = it->second == sourceTrackIndex ? pins.erase(it) : std::next(it);
+
+            auto drop = [sourceTrackIndex](std::vector<int>& set)
+            { set.erase(std::remove(set.begin(), set.end(), sourceTrackIndex), set.end()); };
+            drop(globalAudio);
+            for (auto it = audioPins.begin(); it != audioPins.end(); )
+            {
+                drop(it->second);
+                it = it->second.empty() ? audioPins.erase(it) : std::next(it);
+            }
+        }
+
         // "This part has no track", said out loud. Unpinning alone is not enough: the name
         // guess that the pin was covering would just take over again, so a part turned off
         // by hand has to stay off until it is picked again.

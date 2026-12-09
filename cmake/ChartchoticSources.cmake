@@ -122,7 +122,7 @@ set(CHARTCHOTIC_SOURCES
         Chartchotic/Source/DebugTools/ClipReadLog.h
         Chartchotic/Source/Visual/Utils/WaveformTuning.h
         Chartchotic/Source/Visual/ViewLayers.h
-        Chartchotic/Source/UI/ViewMenuPanel.h
+        Chartchotic/Source/UI/LayersPanel.h
         # Audio (waveform view)
         Chartchotic/Source/Audio/WaveformPeaks.h
         Chartchotic/Source/Audio/WaveformBands.h
@@ -197,18 +197,23 @@ set(CHARTCHOTIC_SOURCES
         Chartchotic/Source/UI/Controls/PanelSectionHeader.h
         Chartchotic/Source/UI/Controls/PillToggle.h
         Chartchotic/Source/UI/Controls/PopupMenuButton.h
-        Chartchotic/Source/UI/Controls/CircleIconSelector.h
+        Chartchotic/Source/UI/Controls/PartPickerButton.h
+        Chartchotic/Source/UI/PartMenuGrid.h
         Chartchotic/Source/UI/Controls/SegmentedButtons.h
         Chartchotic/Source/UI/Controls/ValueStepper.h
         Chartchotic/Source/UI/Controls/WriteModeIcon.h
         Chartchotic/Source/UI/Controls/WriteSubToolbar.h
         Chartchotic/Source/UI/Controls/TintedIcon.h
-        Chartchotic/Source/UI/Controls/IconToggle.h
         Chartchotic/Source/UI/Controls/IconMenuButton.h
         Chartchotic/Source/UI/Controls/MetronomeButton.h
+        Chartchotic/Source/UI/Controls/ModeSwitch.h
+        Chartchotic/Source/UI/Controls/MenuRail.h
+        Chartchotic/Source/UI/Controls/IconLabel.h
+        Chartchotic/Source/UI/Controls/LevelScale.h
         Chartchotic/Source/UI/Controls/WheelNotches.h
         Chartchotic/Source/UI/Controls/NotchSlider.h
         Chartchotic/Source/UI/Controls/WaveformButton.h
+        Chartchotic/Source/UI/Controls/WaveformTrackList.h
         Chartchotic/Source/UI/Controls/StripTab.h
         # UI - LookAndFeel
         Chartchotic/Source/UI/LookAndFeel/ChartchoticLookAndFeel.cpp
@@ -220,7 +225,6 @@ set(CHARTCHOTIC_SOURCES
         Chartchotic/Source/UI/SectionHeader.h
         Chartchotic/Source/UI/ControlConstants.h
         Chartchotic/Source/UI/FooterComponent.h
-        Chartchotic/Source/UI/StatusBarComponent.h
         Chartchotic/Source/UI/TooltipStrings.h
         Chartchotic/Source/UI/ToolbarComponent.cpp
         Chartchotic/Source/UI/ToolbarComponent.h
@@ -254,10 +258,28 @@ set(CHARTCHOTIC_ASSETS
         assets/static/icons/icon_cursor.svg
         assets/static/icons/icon_metronome.svg
         assets/static/icons/icon_tuning_fork.svg
+        assets/static/icons/icon_tracks.svg
         assets/static/icons/icon_waveform.svg
-        assets/static/icons/icon_palette.svg
         assets/static/icons/icon_chevron_right.svg
         assets/static/icons/icon_eye.svg
+        assets/static/icons/icon_mode_read.svg
+        assets/static/icons/icon_mode_write.svg
+        assets/static/icons/icon_mode_mark.svg
+        assets/static/icons/icon_menu.svg
+        assets/static/icons/icon_layers.svg
+        assets/static/icons/icon_look.svg
+        assets/static/icons/icon_settings.svg
+        assets/static/icons/icon_export.svg
+        assets/static/icons/icon_note_sounds.svg
+        assets/static/icons/icon_select.svg
+        assets/static/icons/icon_star_power.svg
+        assets/static/icons/icon_solo.svg
+        assets/static/icons/icon_fill.svg
+        assets/static/icons/icon_bre.svg
+        assets/static/icons/icon_disco_flip.svg
+        assets/static/icons/icon_event.svg
+        assets/static/icons/icon_time_sig.svg
+        assets/static/icons/icon_folder.svg
         assets/static/icons/discoball.jpg
         # Default highway textures
         assets/static/highways/kanaizo_amber.png

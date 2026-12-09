@@ -135,9 +135,6 @@ void SessionController::updateSessionData(InstrumentSession& session)
         }
     }
 
-    // Enable multi-select mode for difficulty in any session mode
-    toolbar->enableMultiDifficultyMode(true);
-
     toolbar->setDiscoveredParts(discoveredParts);
     toolbar->setEnabledParts(enabledParts);
     toolbar->setEnabledDifficulties(enabledDifficulties);

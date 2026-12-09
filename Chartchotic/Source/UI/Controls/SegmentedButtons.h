@@ -39,6 +39,16 @@ public:
     std::function<void(int index)> onSelectionChanged;
 
     void setAccentColour(juce::Colour c) { accent = c; repaint(); }
+
+    // A menu's segment: lit grey rather than coral, a faint edge, text at the mock's CSS size.
+    void setMenuStyle(float fontPx, float scale, float cornerPx)
+    {
+        accent = juce::Colour(Theme::menuSegOn);
+        outline = juce::Colour(Theme::textDim).withAlpha(menuOutlineAlpha);
+        font = Theme::menuFont(fontPx, scale);
+        cornerRadius = cornerPx * scale;
+        repaint();
+    }
     void setCornerRadius(float r) { cornerRadius = r; repaint(); }
 
     void paint(juce::Graphics& g) override
@@ -133,7 +143,7 @@ public:
 
             if (!drewIcon)
             {
-                g.setFont(Theme::controlFont);
+                g.setFont(font.has_value() ? *font : Theme::controlFont);
                 g.drawText(items[i], segBounds.toNearestInt(), juce::Justification::centred);
             }
 
@@ -147,7 +157,7 @@ public:
         }
 
         // Overall outline
-        g.setColour(accent.withAlpha(0.5f));
+        g.setColour(outline.value_or(accent.withAlpha(0.5f)));
         g.drawRoundedRectangle(bounds, cornerSize, 1.0f);
     }
 
@@ -208,5 +218,8 @@ private:
     int selectedIndex = 0;
     int hoverIndex = -1;
     juce::Colour accent { Theme::coral };
+    std::optional<juce::Colour> outline;
+    std::optional<juce::Font> font;
+    static constexpr float menuOutlineAlpha = 0.3f;
     float cornerRadius = -1.0f;
 };

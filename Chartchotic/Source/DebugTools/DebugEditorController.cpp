@@ -105,7 +105,8 @@ void DebugEditorController::buildStandaloneFrameData(HighwayFrameData& out,
                                              SceneRenderer& sceneRenderer,
                                              MidiInterpreter& midiInterpreter,
                                              double displaySizeInPPQ,
-                                             double displayWindowTimeSeconds)
+                                             double displayWindowTimeSeconds,
+                                             const WriteGridConfig& gridConfig)
 {
     if (!standalone || !playbackController.isNotesActive()) return;
 
@@ -137,11 +138,17 @@ void DebugEditorController::buildStandaloneFrameData(HighwayFrameData& out,
     TimeBasedTrackWindow timeTrackWindow = TimeConverter::convertTrackWindow(ppqTrackWindow, cursorPPQ, ppqToTime);
     TimeBasedSustainWindow timeSustainWindow = TimeConverter::convertSustainWindow(ppqSustainWindow, cursorPPQ, ppqToTime);
     TimeBasedGridlineMap timeGridlineMap = GridlineGenerator::generateGridlines(
-        tempoTimeSigMap, extendedStart, trackWindowEndPPQ, cursorPPQ, ppqToTime);
+        tempoTimeSigMap, extendedStart, trackWindowEndPPQ, cursorPPQ, ppqToTime, gridConfig);
+
+    // The part's phrases plus this difficulty's activation bands, as FrameDataBuilder joins them.
+    SustainWindow phrases = partWindow.phraseWindow;
+    phrases.insert(phrases.end(), diffWindow.phraseWindow.begin(), diffWindow.phraseWindow.end());
 
     out.trackWindow = timeTrackWindow;
     out.sustainWindow = timeSustainWindow;
+    out.phraseWindow = TimeConverter::convertSustainWindow(phrases, cursorPPQ, ppqToTime);
     out.gridlines = timeGridlineMap;
+    out.eventMarkers = TempoTimeSignatureEventHelper::buildTempoEventMarkers(tempoTimeSigMap, cursorPPQ, ppqToTime);
     out.windowStartTime = 0.0;
     out.windowEndTime = displayWindowTimeSeconds;
     out.isPlaying = playbackController.isPlaying();

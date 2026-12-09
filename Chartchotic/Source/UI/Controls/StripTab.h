@@ -71,7 +71,7 @@ private:
 
     static constexpr int   dragThreshold = 6;     // px before a press counts as a pull
     static constexpr float cornerShare = 0.5f;    // of the tab's width
-    static constexpr float chevronShare = 0.9f;   // of the tab's width
+    static constexpr float chevronShare = 1.8f;   // of the tab's width: the ink is half the icon's frame
     static constexpr float edgeAlpha = 0.35f;
     static constexpr float edgeStrokePx = 1.0f;
 };

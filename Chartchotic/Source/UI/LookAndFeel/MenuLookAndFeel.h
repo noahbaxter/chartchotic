@@ -51,7 +51,10 @@ public:
 
         const auto font = getPopupMenuFont();
         idealHeight = juce::jmax(standardMenuItemHeight, itemHeight);
-        idealWidth = juce::roundToInt(font.getStringWidthFloat(text)) + itemHeight * 2;
+        const bool numbered = text.containsChar('\t');
+        const auto label = numbered ? text.fromFirstOccurrenceOf("\t", false, false) : text;
+        idealWidth = juce::roundToInt(font.getStringWidthFloat(label)) + itemHeight * 2
+                   + (numbered ? numberColumn : 0);
     }
 
     void drawPopupMenuItem(juce::Graphics& g, const juce::Rectangle<int>& area,
@@ -98,10 +101,21 @@ public:
                                                     juce::PathStrokeType::rounded));
         }
 
+        g.setFont(getPopupMenuFont());
+
+        // "3\tPART DRUMS": a number in its own dim column, so the names line up past 9.
+        auto label = text;
+        if (text.containsChar('\t'))
+        {
+            g.setColour(juce::Colour(Theme::textDim));
+            g.drawText(text.upToFirstOccurrenceOf("\t", false, false), row.removeFromLeft(numberColumn),
+                       juce::Justification::centredLeft, false);
+            label = text.fromFirstOccurrenceOf("\t", false, false);
+        }
+
         g.setColour(juce::Colour(isActive ? Theme::textWhite : Theme::textDim)
                         .withMultipliedAlpha(isActive ? 1.0f : 0.4f));
-        g.setFont(getPopupMenuFont());
-        g.drawText(text, row, juce::Justification::centredLeft, true);
+        g.drawText(label, row, juce::Justification::centredLeft, true);
     }
 
     void drawPopupMenuSectionHeader(juce::Graphics& g, const juce::Rectangle<int>& area,
@@ -121,6 +135,7 @@ private:
     static constexpr int   itemHeight      = 24;
     static constexpr int   separatorHeight = 9;
     static constexpr int   padding         = 4;
+    static constexpr int   numberColumn    = 28;   // a "3\tNAME" item's number
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MenuLookAndFeel)
 };
