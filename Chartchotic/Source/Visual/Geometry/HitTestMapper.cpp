@@ -53,11 +53,11 @@ HitTestResult HitTestMapper::hitTest(float screenX, float screenY,
 // Bemani mode Y inversion (linear)
 // =============================================================================
 
-static float invertYBemani(float screenY, uint viewportHeight, float farFadeEnd)
+static float invertYBemani(float screenY, uint viewportHeight, float bemaniHwyScale)
 {
     float strikePixelY = (float)viewportHeight * bemaniConfig.strikelinePos;
     float pixelsPerUnit = REFERENCE_HEIGHT * bemaniConfig.strikelinePos
-                        / std::max(0.1f, farFadeEnd);
+                        / std::max(0.1f, bemaniHwyScale);
 
     // Forward: yPos = strikePixelY - position * pixelsPerUnit
     // Inverse: position = (strikePixelY - yPos) / pixelsPerUnit
@@ -147,7 +147,7 @@ float HitTestMapper::invertYToPosition(float screenY, uint viewportWidth, uint v
                                        Part activePart, const ViewGeometry& view, float farFadeEnd) const
 {
     if (view.bemani)
-        return invertYBemani(screenY, viewportHeight, farFadeEnd);
+        return invertYBemani(screenY, viewportHeight, view.bemaniHwyScale);
     else
         return invertYPerspective(screenY, viewportWidth, viewportHeight, activePart, farFadeEnd);
 }

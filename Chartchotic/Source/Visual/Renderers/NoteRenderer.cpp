@@ -999,7 +999,7 @@ const NoteRenderer::CurvedImageEntry& NoteRenderer::getCurvedImage(
     const auto vis = visibleBoundsOf(src);
     const float visWFrac = (float)vis.getWidth() / (float)src->getWidth();
     int bucket = curveSizeBucket(drawnWidthPx * visWFrac, vis.getWidth());
-    CurveKey key{src, column, isDrums, (int)std::lround(curv * 10000.0f), bucket};
+    CurveKey key{src->getPixelData().get(), column, isDrums, (int)std::lround(curv * 10000.0f), bucket};
     auto it = curvedCache.find(key);
     if (it != curvedCache.end())
         return it->second;
@@ -1126,6 +1126,7 @@ const NoteRenderer::CurvedImageEntry& NoteRenderer::getCurvedImage(
 
     CurvedImageEntry entry;
     entry.image = std::move(dest);
+    entry.source = src->getPixelData();
     entry.wFraction = (float)srcW / canvasWpx;
     entry.hFraction = (float)destH / canvasHpx;
     entry.xOffsetFraction = (visXpx + (float)srcW * 0.5f - canvasWpx * 0.5f) / canvasWpx;

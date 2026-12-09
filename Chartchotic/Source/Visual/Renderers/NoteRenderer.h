@@ -217,17 +217,20 @@ private:
     struct CurvedImageEntry
     {
         juce::Image image;
+        // Pins the source pixels so their address, the cache key, cannot be reused while cached.
+        juce::ImagePixelData::Ptr source;
         float wFraction = 1.0f;        // baked width  / full canvas width
         float hFraction = 1.0f;        // baked height / full canvas height
         float xOffsetFraction = 0.0f;  // bake centre - canvas centre, over canvas width
         float yOffsetFraction = 0.0f;  // bake centre - canvas centre, over canvas height
     };
 
-    // Cache key includes curvature (quantized to 1e-4) so dragging the curvature
-    // slider between two values doesn't thrash the cache on every change.
+    // Keyed by pixel data, not the juce::Image*: highways share one AssetManager, and another
+    // highway's rescale can free and reuse an image node this cache still holds.
+    // Curvature is quantized to 1e-4 so dragging the slider doesn't thrash the cache.
     struct CurveKey
     {
-        juce::Image* src;
+        const juce::ImagePixelData* src;
         int column;
         bool isDrums;
         int curvatureQ;   // curvature * 10000, rounded

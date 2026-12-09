@@ -92,6 +92,19 @@ private:
     // Helper: Trigger animation for a specific gem column
     void triggerAnimationForColumn(uint gemColumn, Gem gemType = Gem::NOTE, bool starPower = false);
 
+    // Elite's 2x kick has its own virtual column; col 6 there is Tom 3.
+    uint kick2xColumn() const
+    {
+        return activePart == Part::ELITE_DRUMS ? (uint)ELITE_KICK_2X_COLUMN : (uint)DRUM_KICK_2X_COLUMN;
+    }
+
+    // Pedal columns have no lane coords; their flash sits on the hi-hat lane the pedal zone centres on.
+    uint animLaneIndex(uint lane) const
+    {
+        const bool pedal = activePart == Part::ELITE_DRUMS && isElitePedalColumn(lane);
+        return pedal ? (uint)ELITE_HIHAT_COLUMN : resolveLaneIndex(lane);
+    }
+
     // Rendering helpers
     void renderKickAnimation(juce::Graphics &g, const AnimationConstants::HitAnimation& anim, uint width, uint height, const PositionConstants::CoordinateOffset& offset,
                              float posEnd, float strikePos);

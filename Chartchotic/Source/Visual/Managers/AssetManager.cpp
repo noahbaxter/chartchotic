@@ -481,8 +481,8 @@ juce::Image* AssetManager::laneGem(GemFamily family, const LaneColours::Lane& la
 }
 
 // Every gem and bar a frame asks for comes from a live palette or the defaults, so a colour in
-// neither was not handed out this frame and its pixels can go. The node stays: renderers key
-// their own caches by its address, and freeing it would let another colour inherit that key.
+// neither was not handed out this frame and its pixels can go. The node stays so a pointer
+// already handed out never dangles.
 void AssetManager::releaseUnusedColours()
 {
     const auto& palettes = PartPalettes::global();

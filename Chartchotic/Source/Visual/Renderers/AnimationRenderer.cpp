@@ -34,11 +34,7 @@ AnimationRenderer::~AnimationRenderer()
 void AnimationRenderer::triggerAnimationForColumn(uint gemColumn, Gem gemType, bool starPower)
 {
     bool isDrums = isDrumLike(activePart);
-    // Elite's 2x kick lives at ELITE_KICK_2X_COLUMN (9); col 6 is a real Tom lane. Pick the right
-    // 2x-kick column per part so elite 2x kicks animate and its Tom 3 isn't mistaken for one.
-    uint kick2xColumn = (activePart == Part::ELITE_DRUMS) ? (uint)ELITE_KICK_2X_COLUMN
-                                                          : (uint)DRUM_KICK_2X_COLUMN;
-    bool is2xKick = isDrums && gemColumn == kick2xColumn;
+    bool is2xKick = isDrums && gemColumn == kick2xColumn();
     // White only when the gem itself is drawn white: in a star power phrase AND with star
     // power shown. Taking the phrase flag alone flashed white over gems drawn in lane colour.
     const bool spShown = starPower && (bool)state.getProperty("starPower");
@@ -145,21 +141,13 @@ void AnimationRenderer::renderToDrawCallMap(DrawCallMap& drawCallMap, uint width
     const auto& animations = animationManager.getActiveAnimations();
     float resScale = (float)height / PositionConstants::REFERENCE_HEIGHT;
 
-    // animOffsets has one entry per drawn lane. Pedal columns have none; their bars span the
-    // pedal zone centred on the hi-hat, so they take its offset.
-    auto animOffsetFor = [this](uint lane)
-    {
-        const bool pedal = activePart == Part::ELITE_DRUMS && isElitePedalColumn(lane);
-        return currentConfig->animOffsets[pedal ? (uint)ELITE_HIHAT_COLUMN : resolveLaneIndex(lane)];
-    };
-
     for (const auto& anim : animations)
     {
         if (!anim.isActive()) continue;
 
         if (anim.isBar)
         {
-            uint column = anim.is2xKick ? 6 : 0;
+            uint column = anim.is2xKick ? kick2xColumn() : (uint)DRUM_KICK_COLUMN;
             CoordinateOffset offset = currentConfig->animOffsets[0];
             offset.xOffset *= resScale;
             offset.yOffset *= resScale;
@@ -170,7 +158,7 @@ void AnimationRenderer::renderToDrawCallMap(DrawCallMap& drawCallMap, uint width
         }
         else
         {
-            CoordinateOffset offset = animOffsetFor((uint)anim.lane);
+            CoordinateOffset offset = currentConfig->animOffsets[animLaneIndex((uint)anim.lane)];
             offset.xOffset *= resScale;
             offset.yOffset *= resScale;
 
@@ -312,7 +300,7 @@ void AnimationRenderer::renderFretAnimation(juce::Graphics &g, const AnimationCo
             : assetManager.getHitFlareImage(anim.lane, activePart, anim.gemType);
 
     bool barNote = isBarNote(anim.lane, activePart);
-    uint colIdx = resolveLaneIndex(anim.lane);
+    uint colIdx = animLaneIndex((uint)anim.lane);
     const auto& colCoords = laneCoords[colIdx];
 
     float sizeScale = barNote ? PositionConstants::BAR_SIZE : PositionConstants::GEM_SIZE;

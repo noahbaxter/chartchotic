@@ -277,8 +277,7 @@ private:
     // Tinted glyph cuts, keyed by the glyph they came from, the colour applied, and the pull.
     // A source pointer only means the same pixels until rescaleForWidth swaps or frees them, so
     // the map is emptied there. Between resizes an over-limit cut gives up its pixels but keeps
-    // its node: renderers key their own caches by the address handed out, and a node freed and
-    // reused for another tint would be served from them in the old one.
+    // its node, so a pointer already handed out never dangles.
     struct TintedGlyph { juce::Image image; juce::uint64 lastUsed = 0; };
     std::map<std::tuple<const juce::Image*, juce::uint32, int>, TintedGlyph> tintedGlyphs;
     juce::uint64 tintUseClock = 0;
