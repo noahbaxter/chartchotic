@@ -52,10 +52,12 @@ public:
 
     void setScale(float s) { if (s != scale) { scale = s; repaint(); } }
 
-    int preferredHeight() const
+    // At the width it is about to be laid out at, since the chips wrap to it.
+    int preferredHeight(int width) const
     {
         if (discoveryOff) return juce::roundToInt(px(rowRef));
-        return juce::roundToInt(rowTop(rowCount()) + (chips.empty() ? 0.0f : px(chipsGapRef) + px(chipHRef)));
+        if (chips.empty()) return juce::roundToInt(rowTop(rowCount()));
+        return juce::roundToInt(chipAreas((float)width).back().getBottom());
     }
 
     void paint(juce::Graphics& g) override
@@ -187,17 +189,32 @@ private:
     juce::Font chipFont() const { return Theme::menuFont(chipFontRef, scale); }
     juce::Font addLabelFont() const { return Theme::menuFont(addLabelFontRef, scale); }
 
-    juce::Rectangle<float> chipArea(int i) const
+    // The chips run right of the label and wrap under themselves, never under the label, so
+    // every part the project could add is on show however narrow the menu.
+    std::vector<juce::Rectangle<float>> chipAreas(float width) const
     {
-        float x = addLabelFont().getStringWidthFloat(addLabel) + px(chipGapRef) * 2.0f;
-        for (int k = 0; k <= i; ++k)
+        std::vector<juce::Rectangle<float>> out;
+        const float left = addLabelFont().getStringWidthFloat(addLabel) + px(chipGapRef) * 2.0f;
+        float x = left, y = chipsTop();
+        for (auto part : chips)
         {
             const float w = px(chipPadRef) * 2.0f + px(chipIconRef) + px(chipGapRef)
-                          + chipFont().getStringWidthFloat(getPartDisplayName(chips[(size_t)k]));
-            if (k == i) return { x, chipsTop(), w, px(chipHRef) };
+                          + chipFont().getStringWidthFloat(getPartDisplayName(part));
+            if (x > left && x + w > width)
+            {
+                x = left;
+                y += px(chipHRef) + px(chipGapRef);
+            }
+            out.push_back({ x, y, w, px(chipHRef) });
             x += w + px(chipGapRef);
         }
-        return {};
+        return out;
+    }
+
+    juce::Rectangle<float> chipArea(int i) const
+    {
+        const auto areas = chipAreas((float)getWidth());
+        return i >= 0 && i < (int)areas.size() ? areas[(size_t)i] : juce::Rectangle<float>();
     }
 
     void paintName(juce::Graphics& g, int i, juce::Rectangle<float> row) const

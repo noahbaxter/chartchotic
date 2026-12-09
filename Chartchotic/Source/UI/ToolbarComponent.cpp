@@ -1052,7 +1052,7 @@ int ToolbarComponent::layoutTracksPage(int x, int y, int w, float s)
 
     tracksPanel.setDiscoveryOff(!trackDiscoveryToggle.getToggleState());
     tracksPanel.setScale(s);
-    tracksPanel.setBounds(x, y, w, tracksPanel.preferredHeight());
+    tracksPanel.setBounds(x, y, w, tracksPanel.preferredHeight(w));
     return tracksPanel.getBottom();
 }
 
