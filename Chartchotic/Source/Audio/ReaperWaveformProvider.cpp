@@ -257,9 +257,19 @@ void ReaperWaveformProvider::moveWindow()
     endTime    = to;
     chunkRead  = std::move(moved);
     chunksLeft = left;
-    lastChunk -= shift;
+    if (lastChunk != NO_CHUNK_READ) lastChunk -= shift;
     complete   = chunksLeft <= 0;
     if (!complete) buildStartMs = juce::Time::getMillisecondCounterHiRes();
+    publishIfRefreshed();
+}
+
+// Swapped in whole, so nothing ever sees a half re-read cache.
+void ReaperWaveformProvider::publishIfRefreshed()
+{
+    if (!complete || !refreshing) return;
+    peaks = std::move(staging);
+    staging.reset(0, 0.0);
+    refreshing = false;
 }
 
 int ReaperWaveformProvider::nextChunk() const
@@ -412,15 +422,7 @@ bool ReaperWaveformProvider::buildChunk()
     chunkRead[(size_t)chunk] = true;
     lastChunk = chunk;
     if (--chunksLeft <= 0) complete = true;
-
-    // Whole at last, so the refreshed copy becomes the published one in a single step. Nothing
-    // ever sees a partially re-read cache.
-    if (complete && refreshing)
-    {
-        peaks = std::move(staging);
-        staging.reset(0, 0.0);
-        refreshing = false;
-    }
+    publishIfRefreshed();
 
     // Said once each time the window goes from incomplete to covered, rather than once per
     // source: with a ring there is no single moment a source is "done", only a window that has

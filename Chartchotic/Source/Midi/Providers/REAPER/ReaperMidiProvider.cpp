@@ -219,6 +219,23 @@ bool ReaperMidiProvider::isPlaying()
     }
 }
 
+bool ReaperMidiProvider::isPaused()
+{
+    if (!reaperApiInitialized || !apis.GetPlayState)
+        return false;
+
+    juce::ScopedLock lock(apiLock);
+
+    try
+    {
+        return (apis.GetPlayState() & PLAY_STATE_PAUSED) != 0;
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+
 ReaperMidiProvider::MusicalPosition ReaperMidiProvider::getMusicalPositionAtPPQ(double ppq)
 {
     MusicalPosition result;

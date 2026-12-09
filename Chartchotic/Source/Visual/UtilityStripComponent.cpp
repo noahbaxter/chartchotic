@@ -1,6 +1,7 @@
 #include "UtilityStripComponent.h"
 #include "../DebugTools/Perf.h"
 #include "../Midi/Utils/MidiTypes.h"
+#include "../Midi/ChartCoda.h"
 #include <algorithm>
 #include <iterator>
 
@@ -331,7 +332,7 @@ void UtilityStripComponent::resolveMeasureNumbers(const View& v) const
         const auto blocks = songChunkBounds(v);
         for (size_t i = 0; i < list.size(); ++i)
         {
-            const auto tab = songNamePlate(blocks[i], list[i].name);
+            const auto tab = songNamePlate(blocks[i].withTrimmedBottom(sectionNameLift()), list[i].name);
             if (!tab.isEmpty())
                 claimNumberRow({ tab.getY() - m.labelMinGap, tab.getBottom() + m.labelMinGap });
         }
@@ -532,7 +533,7 @@ bool UtilityStripComponent::gridRoomAt(double qn, float y, const View& v) const
     // Time runs up: the section's name sits just above its start line, so the clearance on
     // that side is the name's own height, not only a gap.
     const float clearance = GRID_SECTION_CLEARANCE_PX * m.scale;
-    return startY - y >= (float)(m.labelH + m.labelLineGap) + clearance && y - endY >= clearance;
+    return startY - y >= (float)(m.sectionPlateH + m.labelLineGap) + clearance && y - endY >= clearance;
 }
 
 void UtilityStripComponent::drawChunkLines(juce::Graphics& g, const View& v) const
@@ -722,7 +723,7 @@ juce::Rectangle<int> UtilityStripComponent::sectionHeaderBounds(size_t index, co
     // plate is the hit test too, so what you can click stays what you can see.
     int plateW = std::min(getWidth() - m.labelInsetX * 2,
                           plateTextWidth(s.name) + m.labelTextPad);
-    int top = (int)y - m.labelH - m.labelLineGap;
+    int top = (int)y - m.sectionPlateH - m.labelLineGap;
 
     // The section you are currently inside pins to the bottom once its own line has
     // scrolled past, so its name is always readable and still clickable. The next section
@@ -731,7 +732,7 @@ juce::Rectangle<int> UtilityStripComponent::sectionHeaderBounds(size_t index, co
     if (index == (size_t)stickyIndex(v))
     {
         float bottom = (float)labelFloor();
-        float pinned = bottom - m.labelH - m.labelLineGap;
+        float pinned = bottom - m.sectionPlateH - m.labelLineGap;
 
         if (index + 1 < list.size())
         {
@@ -746,7 +747,7 @@ juce::Rectangle<int> UtilityStripComponent::sectionHeaderBounds(size_t index, co
         top = std::min(top, (int)pinned);
     }
 
-    return { m.labelInsetX, top, plateW, m.labelH };
+    return { m.labelInsetX, top, plateW, m.sectionPlateH };
 }
 
 // Where the charted MIDI stops: the last note end on any mapped part, the end of the last
@@ -1063,7 +1064,7 @@ void UtilityStripComponent::drawChartNames(juce::Graphics& g, const View& v) con
         const int hi = std::max((int)yForQN(song.endQN, v), top);
         if (startY > bottom || startY <= hi) continue;
 
-        const auto plate = songNamePlate({ 0, hi, getWidth(), startY - hi }, song.name);
+        const auto plate = songNamePlate({ 0, hi, getWidth(), startY - hi - sectionNameLift() }, song.name);
         if (plate.isEmpty()) continue;
 
         g.setColour(&song == current ? UtilityColours::chartName : UtilityColours::uiText);
@@ -1161,7 +1162,7 @@ void UtilityStripComponent::drawSongChunks(juce::Graphics& g, const View& v) con
 
         // Wrapped onto a second line rather than cut off with an ellipsis, at full size: a
         // squeezed name is as hard to read as a cut one.
-        const auto plate = songNamePlate(bounds[i], list[i].name);
+        const auto plate = songNamePlate(bounds[i].withTrimmedBottom(sectionNameLift()), list[i].name);
         if (!plate.isEmpty())
         {
             g.setColour(isCurrent ? UtilityColours::chartName : UtilityColours::label);
@@ -1296,15 +1297,26 @@ void UtilityStripComponent::drawSections(juce::Graphics& g, const View& v) const
         // drawn rather than where its line would have put it.
         auto plate = plates[i];
 
-        // Sitting on the line, no plate: a dark offset copy behind keeps it legible over the
-        // notes without a block hiding them, which at a section every few bars was a wall.
-        const auto text = plate.withTrimmedLeft(SECTION_NAME_INSET_X)
+        // Down to its line with square bottom corners, so it reads as the line's tab. A pinned
+        // plate has no line under it and keeps the gap.
+        const float lineY = (float)yForQN(qn, v);
+        const float gapToLine = lineY - (float)plate.getBottom();
+        const bool onLine = gapToLine >= 0.0f && gapToLine <= (float)m.labelLineGap + 1.0f;
+        const float bottom = onLine ? lineY : (float)plate.getBottom();
+        juce::Path tab;
+        tab.addRoundedRectangle((float)plate.getX(), (float)plate.getY(), (float)plate.getWidth(),
+                                bottom - (float)plate.getY(),
+                                SECTION_NAME_PLATE_RADIUS, SECTION_NAME_PLATE_RADIUS,
+                                true, true, !onLine, !onLine);
+        g.setColour(UtilityColours::sectionNamePlate);
+        g.fillPath(tab);
+
+        // Centred in the drawn tab, which runs past the plate down to the line.
+        const auto text = plate.withBottom(juce::roundToInt(bottom))
+                               .withTrimmedLeft(SECTION_NAME_INSET_X)
                                .withTrimmedRight(SECTION_NAME_INSET_X);
-        g.setColour(UtilityColours::background);
-        g.drawText(list[i].name, text.translated(SECTION_NAME_SHADOW_PX, SECTION_NAME_SHADOW_PX),
-                   juce::Justification::bottomLeft, true);
         g.setColour(underCursor(i) ? UtilityColours::uiText : UtilityColours::sectionText);
-        g.drawText(list[i].name, text, juce::Justification::bottomLeft, true);
+        g.drawText(list[i].name, text, juce::Justification::centredLeft, true);
 
         // A frozen label sits nowhere near its own line, so hovering it underlines the
         // label in the hover's own white and hangs the measure it really starts on off the
@@ -1352,16 +1364,9 @@ UtilityStripComponent::phraseSpans(PhraseMath::Kind kind, const NoteSource& sour
 
 std::optional<double> UtilityStripComponent::codaQN(double qn) const
 {
-    if (sections == nullptr || !sections->hasCoda()) return std::nullopt;
-
-    // Outside any chart, or with no charts known, the project is the one song.
-    const auto* song = songAt(qn);
-    if (song == nullptr) return sections->getCodaPPQ().toDouble();
-
-    const PPQ end(song->endQN);
-    const PPQ coda = sections->codaBetween(PPQ(song->startQN), end);
-    if (coda >= end) return std::nullopt;
-    return coda.toDouble();
+    if (sections == nullptr) return std::nullopt;
+    static const SongList noSongs;
+    return ChartCoda::codaAt(*sections, songs != nullptr ? *songs : noSongs, qn);
 }
 
 std::vector<double> UtilityStripComponent::codasInView(const View& v) const
@@ -1656,6 +1661,7 @@ void UtilityStripComponent::rebuildMetrics()
     m.songName     = pt(SONG_NAME_PT);
 
     m.labelH       = px(LABEL_H);
+    m.sectionPlateH = px(LABEL_H + SECTION_NAME_PAD_Y * 2);
     m.labelMinGap  = px(LABEL_MIN_GAP);
     m.labelLineGap = px(LABEL_LINE_GAP);
     m.labelInsetX  = px(LABEL_INSET_X);

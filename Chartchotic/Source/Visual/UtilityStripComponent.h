@@ -82,6 +82,8 @@ namespace UtilityColours
     // timeline, not a thing you charted.
     inline const juce::Colour clipEdge     = juce::Colour(0x996E8FB5);
     inline const juce::Colour sectionText  = SECTION_ACCENT_COLOUR;
+    // Behind a section name: dark enough to read the name over notes, light enough to see them.
+    inline const juce::Colour sectionNamePlate = juce::Colour(0x8C2A2A30);
     inline const juce::Colour uiText       = juce::Colour(0xFFE2E2E8);
     // The chart name in the footer, in the same white as the name over the highway.
     inline const juce::Colour chartName    = juce::Colour(Theme::textWhite);
@@ -298,9 +300,10 @@ private:
     // neighbouring lanes read apart. The gap doubles as the narrowest a mark gets.
     static constexpr float NOTE_MAP_LANE_INSET = 0.5f;
     static constexpr float NOTE_MAP_LANE_GAP = 1.5f;
-    // Section names: in from the plate's sides, and the offset of the dark copy behind.
+    // Section names: in from the plate's sides, above and below the text, and the plate's corner.
     static constexpr int SECTION_NAME_INSET_X = 3;
-    static constexpr int SECTION_NAME_SHADOW_PX = 1;
+    static constexpr int SECTION_NAME_PAD_Y = 1;
+    static constexpr float SECTION_NAME_PLATE_RADIUS = 2.0f;
     // More columns than any part has (elite is ten), for the map's per-lane scratch arrays.
     static constexpr int MAX_MAP_LANES = 12;
 
@@ -339,7 +342,7 @@ private:
         juce::Font sectionLabel, columnLabel, measure, measureBold, footerButton, playheadTab,
                    songName;
 
-        int labelH, labelMinGap, labelLineGap, labelInsetX, labelTextPad;
+        int labelH, sectionPlateH, labelMinGap, labelLineGap, labelInsetX, labelTextPad;
         int segmentGap;
         int buttonW, zoomInset;
         int songInfoH, songNameH, songInfoPad;
@@ -492,6 +495,9 @@ private:
     // song starts, the same side of its line a section names itself on. The full width and as
     // many lines as the name wraps to, up to what the block holds: a block is otherwise empty,
     // so a long name may as well fill it. None in a block too short for a line.
+    // How far a section name's text sits above its line, so a song name can sit the same.
+    int sectionNameLift() const { return (m.sectionPlateH + m.labelLineGap - m.labelH) / 2; }
+
     juce::Rectangle<int> songNamePlate(juce::Rectangle<int> block, const juce::String& name) const
     {
         auto r = block.withTrimmedTop(SONG_SEAM);
@@ -638,7 +644,8 @@ private:
     // strip. The gap is what the pinned label has to clear to leave the next name its room.
     static constexpr int LABEL_LINE_GAP = 2;
     static constexpr int LABEL_INSET_X = 3;
-    static constexpr int LABEL_TEXT_PAD = 16;
+    // The name's inset either side, plus a pixel each so a measured width never ellipsises.
+    static constexpr int LABEL_TEXT_PAD = 8;
     // Clear of the pinned plate, close enough to read as that label's own underline.
     static constexpr float STICKY_HOVER_LINE_GAP = 2.0f;
     static constexpr float STICKY_HOVER_LINE_H = 2.0f;

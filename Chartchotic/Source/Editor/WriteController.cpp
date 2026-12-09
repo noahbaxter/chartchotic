@@ -1,6 +1,7 @@
 #include "WriteController.h"
 #include "LaneMath.h"
 #include "SectionRenumber.h"
+#include "../Midi/ChartCoda.h"
 #include "../Midi/Utils/MidiConstants.h"
 #include "../Midi/Utils/GridMath.h"
 #include <algorithm>
@@ -168,6 +169,8 @@ void WriteController::recomputeGhost()
     overlayState.ghostGem        = GemWrapper();
     overlayState.ghostModeLabel  = {};
     overlayState.sectionHoverNew = false;
+    overlayState.sectionMovingFromQN.reset();
+    overlayState.sectionMovingName.clear();
     overlayState.stampGhosts.clear();
 
     // After the clear, since the hovers set the label fields they share with the ghost.
@@ -428,12 +431,10 @@ PhraseMath::Kind WriteController::kindForView() const
     return currentView == EditorView::StarPower ? PhraseMath::Kind::StarPower : currentPhraseKind;
 }
 
-std::optional<double> WriteController::codaQN() const
+std::optional<double> WriteController::codaQN(double qn) const
 {
     if (instrumentSession == nullptr) return std::nullopt;
-    const auto& sections = instrumentSession->getSongSections();
-    if (!sections.hasCoda()) return std::nullopt;
-    return sections.getCodaPPQ().toDouble();
+    return ChartCoda::codaAt(instrumentSession->getSongSections(), instrumentSession->getSongs(), qn);
 }
 
 std::vector<PhraseMath::PhraseSpan> WriteController::phrasesOfKind(PhraseMath::Kind kind) const
@@ -452,10 +453,9 @@ std::vector<PhraseMath::PhraseSpan> WriteController::phrasesOfKind(PhraseMath::K
     if (kind == PhraseMath::Kind::Fill || kind == PhraseMath::Kind::Bre)
     {
         const bool wantBre = kind == PhraseMath::Kind::Bre;
-        const auto coda = codaQN();
         spans.erase(std::remove_if(spans.begin(), spans.end(),
-                                   [wantBre, coda](const PhraseMath::PhraseSpan& s) {
-                                       return PhraseMath::isBre(s.startQN, coda) != wantBre;
+                                   [this, wantBre](const PhraseMath::PhraseSpan& s) {
+                                       return PhraseMath::isBre(s.startQN, codaQN(s.startQN)) != wantBre;
                                    }),
                     spans.end());
     }
@@ -645,6 +645,8 @@ void WriteController::recomputeSectionHover()
         overlayState.ghostQN         = sectionDragToQN;
         overlayState.ghostModeLabel  = "MOVE SECTION";
         overlayState.sectionHoverNew = true;
+        overlayState.sectionMovingFromQN = sectionDragFromQN;
+        overlayState.sectionMovingName   = sectionDragName;
         return;
     }
 

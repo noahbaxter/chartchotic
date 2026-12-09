@@ -156,6 +156,7 @@ target_sources(Chartchotic
         Chartchotic/Source/Midi/InstrumentSlot.h
         Chartchotic/Source/Midi/InstrumentSession.cpp
         Chartchotic/Source/Midi/InstrumentSession.h
+        Chartchotic/Source/Midi/ChartCoda.h
         # Midi / Discovery
         Chartchotic/Source/Midi/Discovery/TrackDiscovery.h
         Chartchotic/Source/Midi/Discovery/ReaperGlobalDiscovery.h

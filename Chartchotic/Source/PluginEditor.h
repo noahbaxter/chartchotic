@@ -112,13 +112,16 @@ public:
         REAPER closes the audio device when stopped in the background ("Close audio device when
         stopped and application is inactive", on by default). Read from the playhead, a scroll
         moved the cursor and the board never followed. Empty while playing, or outside REAPER.
+        Paused, it is where playback paused rather than the edit cursor.
     */
     std::optional<double> stoppedReaperCursorPPQ()
     {
         auto& provider = audioProcessor.getReaperMidiProvider();
         if (!audioProcessor.isReaperHost || !provider.isReaperApiAvailable()) return std::nullopt;
         if (provider.isPlaying()) return std::nullopt;
-        return provider.timeToPpq(provider.getCurrentCursorPosition());
+        const double seconds = provider.isPaused() ? provider.getCurrentPlayPosition()
+                                                   : provider.getCurrentCursorPosition();
+        return provider.timeToPpq(seconds);
     }
 
     void handleHighwayScroll(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel)
@@ -398,6 +401,10 @@ private:
     // No track to read: either the project has no audio yet, or REAPER is not answering.
     static constexpr int WAVEFORM_TRACK_NONE = -1;
 
+    bool trackListChanged();
+    std::vector<void*> lastTrackList;
+    bool trackListSeen = false;
+
     // The name-guess fallback, cached because the scan walks every track's items. Separate from
     // the resolution below so a part that named its own audio never pays for the scan.
     int guessWaveformTrack();
@@ -423,7 +430,10 @@ private:
     {
         using L = ViewLayers::Layer;
         using S = ViewLayers::Surface;
-        view.set(L::Waveform, S::Highway, !view.has(L::Waveform, S::Highway));
+        // The group too, or a switched-off group keeps it hidden.
+        const bool on = !view.has(L::Waveform, S::Highway);
+        view.set(L::Waveform, S::Highway, on);
+        if (on) view.setGroup(ViewLayers::Group::Waveform, S::Highway, true);
         applyView();
     }
 

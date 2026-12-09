@@ -63,12 +63,13 @@ public:
     virtual bool setSongName(double, const std::string&) { return false; }
 
     /**
-        Moves the song's single [coda] to `qn`, or removes it when `qn` is empty. Every
-        existing [coda] on every EVENTS item is cleared first, so there is never more than
-        one. Inside a batch it joins the batch's undo point instead of making its own, since
-        a coda placed by writing a BRE is part of that one edit.
+        Moves one chart's [coda] to `qn`, or removes it when `qn` is empty. The chart is the
+        span [fromQN, toQN): every [coda] inside it is cleared first, so it never has more than
+        one, and every other chart's coda is left alone. Inside a batch it joins the batch's
+        undo point instead of making its own, since a coda placed by writing a BRE is part of
+        that one edit.
     */
-    virtual bool setCoda(std::optional<double>) { return false; }
+    virtual bool setCoda(std::optional<double>, double /*fromQN*/, double /*toQN*/) { return false; }
 
     /**
         Adds a text event at the start of a track's first item unless an

@@ -87,6 +87,8 @@ public:
 
     // Check if transport is playing
     bool isPlaying();
+    bool isPaused();
+    static constexpr int PLAY_STATE_PAUSED = 2;   // GetPlayState bit
 
     // Time signature and musical position queries
     struct MusicalPosition {

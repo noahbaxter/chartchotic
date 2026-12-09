@@ -563,7 +563,7 @@ bool ReaperMidiWriter::setSongName(double startQN, const std::string& name)
     return false;
 }
 
-bool ReaperMidiWriter::setCoda(std::optional<double> qn)
+bool ReaperMidiWriter::setCoda(std::optional<double> qn, double fromQN, double toQN)
 {
     juce::ScopedLock lock(writeLock);
 
@@ -572,7 +572,7 @@ bool ReaperMidiWriter::setCoda(std::optional<double> qn)
 
     if (!apis.MIDI_CountEvts || !apis.MIDI_GetTextSysexEvt
         || !apis.MIDI_DeleteTextSysexEvt || !apis.MIDI_InsertTextSysexEvt
-        || !apis.MIDI_GetPPQPosFromProjQN)
+        || !apis.MIDI_GetPPQPosFromProjQN || !apis.MIDI_GetProjQNFromPPQPos)
         return false;
 
     if (qn.has_value() && ensureEventsTake(project) == nullptr) return false;
@@ -580,7 +580,7 @@ bool ReaperMidiWriter::setCoda(std::optional<double> qn)
     auto takes = eventsTakes(project);
 
     // Matched through the same classifier the reader uses, so a "[ coda ]" someone typed by
-    // hand is cleared too rather than surviving as a second coda.
+    // hand is cleared too rather than surviving as a second coda. Only this chart's.
     for (const auto& et : takes)
     {
         int noteCount = 0, ccCount = 0, textCount = 0;
@@ -600,7 +600,10 @@ bool ReaperMidiWriter::setCoda(std::optional<double> qn)
             if (type != kTextEventType) continue;
 
             auto evt = EventsTrackText::classify(juce::String(msg, (size_t)msgSize));
-            if (evt.kind == EventsTrackText::Kind::Coda)
+            if (evt.kind != EventsTrackText::Kind::Coda) continue;
+
+            const double at = apis.MIDI_GetProjQNFromPPQPos(et.take, ppq);
+            if (!GridMath::before(at, fromQN) && GridMath::before(at, toQN))
                 apis.MIDI_DeleteTextSysexEvt(et.take, i);
         }
     }
