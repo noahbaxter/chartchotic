@@ -36,8 +36,4 @@ public:
     // Wrapped in an undo block, so it is one step in REAPER's own history rather than a
     // change that appeared from nowhere.
     static int createTrackNamed(ReaperGetFunc reaperGetFunc, const std::string& name);
-
-    // Remove a track and everything on it. Destructive and undoable only through REAPER, so
-    // the caller confirms first.
-    static bool deleteTrack(ReaperGetFunc reaperGetFunc, int trackIndex);
 };

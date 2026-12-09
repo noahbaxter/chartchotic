@@ -132,32 +132,6 @@ int ReaperTrackDetector::createTrackNamed(ReaperGetFunc reaperGetFunc, const std
     return track ? index : -1;
 }
 
-bool ReaperTrackDetector::deleteTrack(ReaperGetFunc reaperGetFunc, int trackIndex)
-{
-    if (!reaperGetFunc)
-        return false;
-
-    auto GetTrack = (void*(*)(int, int))reaperGetFunc("GetTrack");
-    auto DeleteTrack = (void(*)(void*))reaperGetFunc("DeleteTrack");
-    auto TrackList_AdjustWindows = (void(*)(bool))reaperGetFunc("TrackList_AdjustWindows");
-    auto Undo_BeginBlock2 = (void(*)(void*))reaperGetFunc("Undo_BeginBlock2");
-    auto Undo_EndBlock2 = (void(*)(void*, const char*, int))reaperGetFunc("Undo_EndBlock2");
-
-    if (!GetTrack || !DeleteTrack)
-        return false;
-
-    void* track = GetTrack(0, trackIndex);
-    if (!track)
-        return false;
-
-    if (Undo_BeginBlock2) Undo_BeginBlock2(nullptr);
-    DeleteTrack(track);
-    if (TrackList_AdjustWindows) TrackList_AdjustWindows(false);
-    if (Undo_EndBlock2) Undo_EndBlock2(nullptr, "Delete track", -1);
-
-    return true;
-}
-
 std::string ReaperTrackDetector::getTrackName(ReaperGetFunc reaperGetFunc, int trackIndex)
 {
     if (!reaperGetFunc)

@@ -19,7 +19,15 @@ public:
     }
 
     TintedIcon(const void* svgData, int svgSize)
-        : source(juce::Drawable::createFromImageData(svgData, (size_t)svgSize)) {}
+        : source(juce::Drawable::createFromImageData(svgData, (size_t)svgSize))
+    {
+        // Fit the SVG's viewBox (JUCE keeps it as the content area), not its ink, so each icon
+        // keeps its own padding as a browser draws it.
+        if (auto* svg = dynamic_cast<juce::DrawableComposite*>(source.get()))
+            frame = svg->getContentArea();
+        else if (source != nullptr)
+            frame = source->getDrawableBounds();
+    }
 
     void draw(juce::Graphics& g, juce::Rectangle<float> area, juce::Colour colour,
               const juce::AffineTransform& transform = {})
@@ -32,12 +40,13 @@ public:
             tintColour = colour;
         }
         const auto placement = juce::RectanglePlacement(juce::RectanglePlacement::centred)
-                                   .getTransformToFit(tinted->getDrawableBounds(), area);
+                                   .getTransformToFit(frame, area);
         tinted->draw(g, 1.0f, placement.followedBy(transform));
     }
 
 private:
     std::unique_ptr<juce::Drawable> source;
+    juce::Rectangle<float> frame;
     std::unique_ptr<juce::Drawable> tinted;
     juce::Colour tintColour;
 };

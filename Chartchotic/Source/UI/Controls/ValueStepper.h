@@ -32,8 +32,13 @@ public:
     void setAtMin(bool v) { atMin = v; repaint(); }
     void setAtMax(bool v) { atMax = v; repaint(); }
 
+    // A menu row: the label on the left, "‹ value ›" at the right end with no pill. Sizes are the
+    // mock's CSS px times scale; 0 goes back to the pill.
+    void setInline(float scale) { inlineScale = scale; repaint(); }
+
     void paint(juce::Graphics& g) override
     {
+        if (inlineScale > 0.0f) { paintInline(g); return; }
         auto bounds = getLocalBounds();
         float h = (float)getHeight();
 
@@ -102,16 +107,39 @@ public:
         // Value text
         auto textRect = valueRect.withLeft(valueRect.getX() + arrowZoneWidth())
                                   .withRight(valueRect.getRight() - arrowZoneWidth());
+        // A caption sits small under the value, inside the pill, and lifts the value to make room.
+        if (caption.isNotEmpty())
+        {
+            const float pillH = valueRect.getHeight();
+            auto captionRect = textRect.withTop(valueRect.getBottom() - pillH * captionShare)
+                                       .withHeight(pillH * captionShare * 0.8f);
+            textRect = textRect.withBottom(captionRect.getY() + pillH * captionOverlap);
+            g.setColour(juce::Colour(Theme::textDim));
+            g.setFont(Theme::getUIFont(pillH * captionFontShare).withExtraKerningFactor(captionKerning));
+            g.drawText(caption, captionRect, juce::Justification::centred, false);
+        }
+
         g.setColour(valueClickOpensFolder ? accent.withAlpha(0.7f)
                                           : juce::Colour(Theme::textWhite));
         g.setFont(Theme::controlFont);
         g.drawText(displayValue, textRect, juce::Justification::centred);
     }
 
+    void setCaption(const juce::String& text) { caption = text; repaint(); }
+
     void mouseUp(const juce::MouseEvent& e) override
     {
         if (editor != nullptr) return;
         if (!getLocalBounds().contains(e.getPosition())) return;
+        if (inlineScale > 0.0f)
+        {
+            const auto p = e.position;
+            if (inlineDown.contains(p))      { if (onStep) onStep(-1); }
+            else if (inlineUp.contains(p))   { if (onStep) onStep(1); }
+            // No folder icon inline: the value itself opens the folder.
+            else if (inlineValue.contains(p) && onFolderClick) onFolderClick();
+            return;
+        }
         float h = (float)getHeight();
         int folderW = folderIconVisible ? (int)(h * 0.85f) : 0;
         int nameW = (int)(getWidth() * labelRatio);
@@ -145,6 +173,11 @@ public:
     {
         if (!onValueEdited) return;
         if (editor != nullptr) return;
+        if (inlineScale > 0.0f)
+        {
+            if (inlineValue.contains(e.position)) showEditor();
+            return;
+        }
 
         int nameW = (int)(getWidth() * labelRatio);
         int pillLeft = labelOnRight ? 0 : nameW;
@@ -195,6 +228,50 @@ public:
         hideTooltip();
     }
 
+    void paintInline(juce::Graphics& g)
+    {
+        const float s = inlineScale;
+        const auto bounds = getLocalBounds().toFloat();
+        const auto font = Theme::menuFont(inlineFontRef, s);
+        const bool hovering = isMouseOver();
+
+        g.setFont(font);
+        g.setColour(juce::Colour(Theme::menuText));
+        g.drawText(name, bounds, juce::Justification::centredLeft, false);
+
+        // From the right: chevron, value, chevron.
+        const float chevW = inlineChevronWRef * s, chevH = inlineChevronHRef * s, gap = inlineChevronGapRef * s;
+        const float valueW = font.getStringWidthFloat(displayValue);
+        const float cy = bounds.getCentreY();
+        const float upX = bounds.getRight() - chevW;
+        const float valueX = upX - gap - valueW;
+        const float downX = valueX - gap - chevW;
+        inlineValue = { valueX, bounds.getY(), valueW, bounds.getHeight() };
+        const float pad = inlineHitPadRef * s;
+        inlineDown = juce::Rectangle<float>(downX, bounds.getY(), chevW, bounds.getHeight()).expanded(pad, 0.0f);
+        inlineUp = juce::Rectangle<float>(upX, bounds.getY(), chevW, bounds.getHeight()).expanded(pad, 0.0f);
+
+        if (editor == nullptr)
+        {
+            g.setColour(valueClickOpensFolder ? accent.withAlpha(hovering ? 1.0f : 0.8f) : juce::Colour(Theme::menuValue));
+            g.drawText(displayValue, inlineValue, juce::Justification::centredLeft, false);
+        }
+
+        auto chevron = [&](float x, bool right, bool dim)
+        {
+            juce::Path p;
+            const float tip = right ? x + chevW : x, back = right ? x : x + chevW;
+            p.startNewSubPath(back, cy - chevH * 0.5f);
+            p.lineTo(tip, cy);
+            p.lineTo(back, cy + chevH * 0.5f);
+            g.setColour(dim ? juce::Colour(Theme::menuSwitchRing) : accent.withAlpha(hovering ? 1.0f : 0.85f));
+            g.strokePath(p, juce::PathStrokeType(juce::jmax(1.0f, 1.3f * s), juce::PathStrokeType::curved,
+                                                 juce::PathStrokeType::rounded));
+        };
+        chevron(downX, false, atMin);
+        chevron(upX, true, atMax);
+    }
+
     // A solid triangle centred in `zone`, pointing right or left.
     static void drawArrow(juce::Graphics& g, juce::Rectangle<float> zone, bool pointsRight)
     {
@@ -225,7 +302,19 @@ private:
     juce::String unit;
     juce::String tooltip;
     float labelRatio = 0.42f;
+    juce::String caption;
+    static constexpr float captionShare = 0.34f;      // of the pill's height, from its bottom
+    static constexpr float captionOverlap = 0.06f;    // value text may run this far into it
+    static constexpr float captionFontShare = 0.17f;
+    static constexpr float captionKerning = 0.12f;
     float arrowZoneOverride = 0.0f;
+    float inlineScale = 0.0f;
+    juce::Rectangle<float> inlineDown, inlineUp, inlineValue;   // hit areas, from the last paint
+    static constexpr float inlineFontRef = 13.0f;
+    static constexpr float inlineChevronWRef = 4.0f;
+    static constexpr float inlineChevronHRef = 7.0f;
+    static constexpr float inlineChevronGapRef = 4.0f;   // chevron to value
+    static constexpr float inlineHitPadRef = 6.0f;       // a chevron's hit area reaches this far past it
     bool labelOnRight = false;
     bool folderIconVisible = false;
     bool folderHoverZone = false;
@@ -273,8 +362,10 @@ private:
                                        : bounds.withLeft(nameW)).reduced(1);
 
         editor = std::make_unique<ClickDismissTextEditor>();
+        if (inlineScale > 0.0f)
+            valueRect = inlineDown.getUnion(inlineUp).getSmallestIntegerContainer();
         editor->setBounds(valueRect);
-        editor->setFont(Theme::controlFont);
+        editor->setFont(inlineScale > 0.0f ? Theme::menuFont(inlineFontRef, inlineScale) : Theme::controlFont);
         editor->setJustification(juce::Justification::centred);
         editor->setColour(juce::TextEditor::backgroundColourId, juce::Colour(Theme::darkBg));
         editor->setColour(juce::TextEditor::textColourId, juce::Colour(Theme::textWhite));

@@ -252,7 +252,6 @@ constexpr int MAX_HIGHWAY_GRIDLINES = 150;
 // beats, are dropped. Lower thins sooner.
 constexpr double GRID_VIEW_MAX_LINES = 48.0;
 
-
 // Side-of-highway protrusions: flat white tabs at write-mode MEASURE/BEAT
 // gridlines, sticking horizontally outward from each highway edge. STEP
 // gets no protrusion. The protrusion is THE structural anchor indicator —

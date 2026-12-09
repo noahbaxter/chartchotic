@@ -3,8 +3,8 @@
 #include <JuceHeader.h>
 #include "Theme.h"
 
-// A one-line text question, in its own window for the same reason ConfirmPrompt is: it stays a
-// fixed pixel size whatever the plugin is scaled to.
+// A one-line text question, in its own window so it stays a fixed pixel size whatever the
+// plugin is scaled to.
 class TextPrompt : public juce::Component
 {
 public:

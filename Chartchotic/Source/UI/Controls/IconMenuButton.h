@@ -14,8 +14,11 @@ public:
 
     void paintButton(juce::Graphics& g, bool hovered, bool held) override
     {
-        getLookAndFeel().drawButtonBackground(g, *this, findColour(juce::TextButton::buttonColourId),
-                                              hovered, held);
+        if (isPanelVisible())
+            paintOpenTab(g, getLocalBounds().toFloat(), Theme::cornerRadius);
+        else
+            getLookAndFeel().drawButtonBackground(g, *this, juce::Colour(Theme::darkBg),
+                                                  hovered, held);
         const auto bounds = getLocalBounds().toFloat();
         icon.draw(g, bounds.reduced(bounds.getHeight() * inset),
                   juce::Colour(hovered || held || getToggleState() ? Theme::textWhite : Theme::textDim));

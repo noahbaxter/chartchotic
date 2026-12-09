@@ -1769,7 +1769,7 @@ void UtilityStripComponent::paint(juce::Graphics& g)
         drawClipEdges(g, v);
         PERF_SCOPE("paint/strip/songs");
         drawSongEdges(g, v);
-        if (chartNamesOnMap()) drawChartNames(g, v);
+        if (chartNamesOnMap() && shows(L::ChartNames)) drawChartNames(g, v);
         drawPhraseLegend(g);
     }
 

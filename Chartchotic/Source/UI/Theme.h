@@ -37,6 +37,33 @@ public:
     static constexpr juce::uint32 panelGroupBg     = 0xFF1B1B20;
     static constexpr juce::uint32 panelGroupLine   = 0xFF4A4A56;
 
+    // Header menus. Sizes in these menus are given in the mock's CSS px (see menuFont).
+    static constexpr juce::uint32 menuText      = 0xFFDDDDDD;   // a row's label
+    static constexpr juce::uint32 menuValue     = 0xFFAAAAAA;   // an inline stepper's value
+    static constexpr juce::uint32 menuOffText   = 0xFF9A9AA3;   // a row whose switch is off
+    static constexpr juce::uint32 menuCaption   = 0xFF8A8A96;   // section headers, column heads
+    static constexpr juce::uint32 menuHint      = 0xFF7D7D87;   // hints, scale marks
+    static constexpr juce::uint32 menuPicked    = 0xFF2A2A30;   // a picked list row, the rail's page
+    static constexpr juce::uint32 menuListText  = 0xFFA9A9B2;   // a list row that is not picked
+    static constexpr juce::uint32 menuSegOn     = 0xFF38383D;   // a lit segment
+    static constexpr juce::uint32 menuSwitchRing = 0xFF5A5A64;  // an off switch's edge
+    static constexpr juce::uint32 menuTab       = 0xFF26262C;   // the part grid's row and column tabs
+    static constexpr juce::uint32 menuTabHot    = 0xFF4A4A54;
+    static constexpr juce::uint32 menuCellOff   = 0xFF141417;   // a difficulty cell that is off
+    static constexpr juce::uint32 menuCellHot   = 0xFF2E2E35;
+    static constexpr juce::uint32 menuCellRing  = 0xFF2F2F36;
+    // The write row's keys: a key's word while unlit, and the row's group dividers.
+    static constexpr juce::uint32 rowKeyText    = 0xFF8D8D97;
+    static constexpr juce::uint32 rowZoneLine   = panelGroupLine;
+    static constexpr juce::uint32 rowGroupLine  = panelNeutralLine;
+
+    // A menu font at a size given as CSS px in the mock. Chakra Petch's line is 1.3 em, and
+    // getUIFont scales by uiFontScale_, so the em size the mock asks for needs this height.
+    static inline juce::Font menuFont(float cssPx, float scale)
+    {
+        return getUIFont(cssPx * scale * chakraLineEm_ / uiFontScale_);
+    }
+
     // Accent palette (matches logo dot cluster)
     static constexpr juce::uint32 green  = 0xFF5CB85C;
     static constexpr juce::uint32 red    = coral;
@@ -167,6 +194,7 @@ private:
     // Design ratios — tune these, components never reference them directly.
 
     static constexpr float uiFontScale_   = 1.2f;
+    static constexpr float chakraLineEm_  = 1.3f;   // (ascent + descent) / em, from the font file
     static constexpr float controlFontR_  = 0.393f;
     static constexpr float pillFontR_     = 0.5f;
     static constexpr float buttonFontR_   = 0.46f;

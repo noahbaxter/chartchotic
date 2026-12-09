@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 #include "../Theme.h"
 #include "PopupMenuButton.h"
+#include "RowKeys.h"
 
 // One-of-many picker that shows only the current choice, for a row too tight for every option
 // to sit side by side. Click opens the app's own panel below it, the wheel steps through the
@@ -32,8 +33,26 @@ public:
     void setAccentColour(juce::Colour c) { accent = c; repaint(); }
     void setCornerRadius(float r) { cornerRadius = r; repaint(); }
 
+    // The write row's look: a plain word with no edge until hovered, coral while lit. The mock's
+    // CSS px, times scale; 0 goes back to the boxed look.
+    void setKeyStyle(float scale) { keyScale = scale; repaint(); }
+    void setLit(bool l) { if (l != keyLit) { keyLit = l; repaint(); } }
+
     void paint(juce::Graphics& g) override
     {
+        if (keyScale > 0.0f)
+        {
+            const auto k = getLocalBounds().toFloat();
+            const bool hot = isMouseOver() || panel != nullptr;
+            if (keyLit || hot)
+            {
+                g.setColour(juce::Colour(keyLit ? Theme::coral : Theme::darkBgHover));
+                g.fillRoundedRectangle(k, RowKey::cornerRef * keyScale);
+            }
+            if (juce::isPositiveAndBelow(selectedIndex, items.size()))
+                RowKey::paintContent(g, k, {}, items[selectedIndex], keyLit || hot, keyScale);
+            return;
+        }
         auto bounds = getLocalBounds().toFloat().reduced(1.0f);
         auto cornerSize = (cornerRadius >= 0.0f) ? cornerRadius : Theme::pillCorner;
         bool lit = isMouseOver() || panel != nullptr;
@@ -198,6 +217,8 @@ private:
     int selectedIndex = 0;
     juce::Colour accent { Theme::coral };
     float cornerRadius = -1.0f;
+    float keyScale = 0.0f;
+    bool keyLit = false;
 
     std::unique_ptr<PopupPanel> panel;
     std::vector<std::unique_ptr<Row>> rows;

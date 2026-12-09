@@ -142,27 +142,9 @@ constexpr bool DEFAULT_SHOW_FPS         = false;
 constexpr float TOOLBAR_RATIO          = 0.06f;  // fraction of editor width
 constexpr int   TOOLBAR_MAX_HEIGHT     = 100;    // cap (px)
 
-// Sub-toolbar (write mode row below main strip)
-// The controls read as what they are, so the headers mostly restated them and cost a row of
-// height doing it.
-constexpr bool  SUBTOOLBAR_SHOW_LABELS = false;  // tiny group headers above controls
-constexpr float SUBTOOLBAR_HEIGHT_RATIO = SUBTOOLBAR_SHOW_LABELS ? 1.1f : 0.85f;
-
-// Sub-toolbar control scaling. Buttons are squares; widths below are in squares.
-constexpr float SUBTOOLBAR_HEIGHT_SCALE = 0.80f; // shrink/grow control height (rest becomes padding)
-constexpr float SUBTOOLBAR_PAD_TOP      = 0.0f;  // extra space above controls (fraction of control area)
-constexpr float SUBTOOLBAR_PAD_BOTTOM   = 0.1f; // extra space below controls (fraction of control area)
-constexpr float SUBTOOLBAR_FIT_FRACTION = 0.96f; // widest share of the row the controls may take
-constexpr float SUBTOOLBAR_VIEW_SQUARES = 3.5f;
-// Tight like a tool palette: items in a group sit all but flush, and the gap between groups is
-// wide enough that the clusters read as separate tools rather than one long strip. The grouping
-// does the work the removed headers used to.
-constexpr float SUBTOOLBAR_GROUP_GAP    = 1.1f;
-constexpr float SUBTOOLBAR_ITEM_GAP     = 0.04f;
-// Left margin, as a share of a square. The row starts here rather than centring, so the mode
-// selector sits where the eye lands first and the groups spread into the width instead of
-// floating in the middle of it.
-constexpr float SUBTOOLBAR_LEFT_MARGIN  = 0.8f;
+// Sub-toolbar (the write row under the header in Write and Mark): the mock's 62px row under its
+// 72px header.
+constexpr float SUBTOOLBAR_HEIGHT_RATIO = 62.0f / 72.0f;
 
 // How long a control has to be hovered before its tooltip shows. Long enough not to fire while
 // the cursor crosses the bar on its way somewhere else.

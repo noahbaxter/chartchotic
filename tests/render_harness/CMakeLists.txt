@@ -64,8 +64,8 @@ juce_add_binary_data(RenderHarnessData
         ${ASSET_STATIC}/icons/icon_cursor.svg
         ${ASSET_STATIC}/icons/icon_metronome.svg
         ${ASSET_STATIC}/icons/icon_tuning_fork.svg
+        ${ASSET_STATIC}/icons/icon_tracks.svg
         ${ASSET_STATIC}/icons/icon_waveform.svg
-        ${ASSET_STATIC}/icons/icon_palette.svg
         ${ASSET_STATIC}/icons/icon_chevron_right.svg
         ${ASSET_STATIC}/icons/icon_eye.svg
         ${ASSET_STATIC}/icons/discoball.jpg

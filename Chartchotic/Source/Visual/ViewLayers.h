@@ -20,14 +20,14 @@
 
 namespace ViewLayers
 {
+    // In menu order. Saved state goes by each row's key, never by this order.
     enum class Layer
     {
-        Gems, Sustains, Bars, Hits,
-        StarPower, Solos, Fills, Activation, Bre, Lanes,
-        BeatLines, MeasureNumbers, Sections,
+        Gems, Sustains, Bars, Lanes,
+        StarPower, Solos, Fills, Activation, Bre,
+        BeatLines, MeasureNumbers,
         SectionGates, TimeSigGates, TempoGates, DiscoGates,
-        Waveform,
-        Surface, SideRails, LaneLines, Strikeline,
+        ChartNames, Sections, Hits, Surface, SideRails, LaneLines, Strikeline, Waveform,
         Count
     };
     inline constexpr int layerCount = (int)Layer::Count;
@@ -35,8 +35,9 @@ namespace ViewLayers
     enum class Surface { Highway, Strip };
     inline constexpr int surfaceCount = 2;
 
-    enum class Group { Notes, Phrases, Timing, Gates, Waveform, Board };
-    inline constexpr int groupCount = 6;
+    // Markings are what Mark mode places; Scene is everything the notes sit in.
+    enum class Group { Notes, Markings, Timing, Gates, Scene };
+    inline constexpr int groupCount = 5;
 
     struct LayerInfo
     {
@@ -55,29 +56,31 @@ namespace ViewLayers
         { Layer::Gems,           Group::Notes,    "Gems",               "gems",           true,  true,  true,  "showGems" },
         { Layer::Sustains,       Group::Notes,    "Sustains",           "sustains",       true,  false, true,  "showSustains" },
         { Layer::Bars,           Group::Notes,    "Bars",               "bars",           true,  false, true,  "showBars" },
-        { Layer::Hits,           Group::Notes,    "Hit animations",     "hits",           true,  false, true,  "hitIndicators" },
-        { Layer::StarPower,      Group::Phrases,  "Star power",         "starPower",      true,  true,  true,  "starPower" },
-        { Layer::Solos,          Group::Phrases,  "Solos",              "solos",          true,  true,  true,  "" },
-        { Layer::Fills,          Group::Phrases,  "Fills",              "fills",          true,  true,  DEFAULT_SHOW_FILLS, "showFills" },
-        { Layer::Activation,     Group::Phrases,  "Activation",         "activation",     true,  false, DEFAULT_SHOW_ACTIVATION, "showActivation" },
-        { Layer::Bre,            Group::Phrases,  "BRE",                "bre",            true,  true,  DEFAULT_SHOW_BRE, "showBre" },
-        { Layer::Lanes,          Group::Phrases,  "Roll and trill lanes", "lanes",        true,  false, true,  "showLanes" },
+        { Layer::Lanes,          Group::Notes,    "Rolls / trills",     "lanes",          true,  false, true,  "showLanes" },
+        { Layer::StarPower,      Group::Markings, "Star power",         "starPower",      true,  true,  true,  "starPower" },
+        { Layer::Solos,          Group::Markings, "Solos",              "solos",          true,  true,  true,  "" },
+        { Layer::Fills,          Group::Markings, "Fills",              "fills",          true,  true,  DEFAULT_SHOW_FILLS, "showFills" },
+        { Layer::Activation,     Group::Markings, "Activation",         "activation",     true,  false, DEFAULT_SHOW_ACTIVATION, "showActivation" },
+        { Layer::Bre,            Group::Markings, "BRE",                "bre",            true,  true,  DEFAULT_SHOW_BRE, "showBre" },
         { Layer::BeatLines,      Group::Timing,   "Beat lines",         "beatLines",      true,  true,  true,  "showGridlines" },
         { Layer::MeasureNumbers, Group::Timing,   "Measure numbers",    "measureNumbers", true,  true,  true,  "" },
-        { Layer::Sections,       Group::Timing,   "Sections",           "sections",       true,  true,  true,  "showSectionBanner" },
-        { Layer::SectionGates,   Group::Gates,    "Sections",           "sectionGates",   true,  false, false, "" },
+        { Layer::SectionGates,   Group::Gates,    "Section",            "sectionGates",   true,  false, false, "" },
         { Layer::TimeSigGates,   Group::Gates,    "Time signature",     "timeSigGates",   true,  false, false, "" },
         { Layer::TempoGates,     Group::Gates,    "Tempo",              "tempoGates",     true,  false, false, "" },
         { Layer::DiscoGates,     Group::Gates,    "Disco flip",         "discoGates",     true,  false, true,  "" },
-        { Layer::Waveform,       Group::Waveform, "Waveform",          "waveform",       true,  false, false, "showWaveform" },
-        { Layer::Surface,        Group::Board,    "Surface",            "surface",        true,  false, true,  "showHighway" },
-        { Layer::SideRails,      Group::Board,    "Side rails",         "sideRails",      true,  false, true,  "showTrack" },
-        { Layer::LaneLines,      Group::Board,    "Lane lines",         "laneLines",      true,  false, true,  "showLaneSeparators" },
-        { Layer::Strikeline,     Group::Board,    "Strikeline",         "strikeline",     true,  false, true,  "showStrikeline" },
+        { Layer::ChartNames,     Group::Scene,    "Chart name",         "chartNames",     true,  true,  true,  "" },
+        { Layer::Sections,       Group::Scene,    "Section name",       "sections",       true,  true,  true,  "showSectionBanner" },
+        { Layer::Hits,           Group::Scene,    "Hit animations",     "hits",           true,  false, true,  "hitIndicators" },
+        { Layer::Surface,        Group::Scene,    "Surface",            "surface",        true,  false, true,  "showHighway" },
+        { Layer::SideRails,      Group::Scene,    "Side rails",         "sideRails",      true,  false, true,  "showTrack" },
+        { Layer::LaneLines,      Group::Scene,    "Lane lines",         "laneLines",      true,  false, true,  "showLaneSeparators" },
+        { Layer::Strikeline,     Group::Scene,    "Strikeline",         "strikeline",     true,  false, true,  "showStrikeline" },
+        { Layer::Waveform,       Group::Scene,    "Waveform",           "waveform",       true,  false, false, "showWaveform" },
     }};
 
-    inline constexpr const char* groupLabels[groupCount] = { "Notes", "Phrases", "Timing", "Gates", "Waveform", "Board" };
-    inline constexpr const char* groupKeys[groupCount]   = { "notes", "phrases", "timing", "gates", "waveform", "board" };
+    // Keys stay as they were saved before the groups were renamed, so old projects read back.
+    inline constexpr const char* groupLabels[groupCount] = { "Notes", "Markings", "Timing", "Gates", "Scene" };
+    inline constexpr const char* groupKeys[groupCount]   = { "notes", "phrases", "timing", "gates", "board" };
 
     inline const LayerInfo& info(Layer l) { return table[(size_t)l]; }
 
@@ -87,6 +90,12 @@ namespace ViewLayers
     }
 
     inline const juce::Identifier viewTreeId { "view" };
+
+    // Each mode keeps its own layers. Read keeps the original `view` child, so a project from
+    // before the split opens with its layers as they were.
+    enum class Mode { Read, Write, Mark };
+    inline constexpr int modeCount = 3;
+    inline const juce::Identifier modeTreeIds[modeCount] { "view", "viewWrite", "viewMark" };
 
     inline juce::String propertyName(Layer l, Surface s)
     {
@@ -118,6 +127,9 @@ public:
             v.set(row.id, Surface::Strip, row.defaultOn);
         }
         v.set(Layer::Fills, Surface::Strip, DEFAULT_SHOW_FILLS_STRIP);
+        // Watching keeps the board as the game draws it.
+        v.set(Layer::MeasureNumbers, Surface::Highway, false);
+        v.set(Layer::MeasureNumbers, Surface::Strip, false);
         v.groups.set();
         return v;
     }
@@ -141,10 +153,11 @@ public:
 
     // A project from before the `view` child is read from the old per-flag keys. A key it
     // never saved takes the table default, not "on", which is what used to turn fills on.
-    static ViewOptions fromState(const juce::ValueTree& state)
+    static ViewOptions fromState(const juce::ValueTree& state,
+                                 const juce::Identifier& treeId = ViewLayers::viewTreeId)
     {
         auto v = defaults();
-        const auto tree = state.getChildWithName(ViewLayers::viewTreeId);
+        const auto tree = state.getChildWithName(treeId);
 
         for (const auto& row : ViewLayers::table)
         {
@@ -171,11 +184,12 @@ public:
         return v;
     }
 
-    // The legacy keys are written too: several renderers and the interpreter still read them,
-    // and an older build opening the project sees the same view.
-    void writeTo(juce::ValueTree& state) const
+    // The legacy keys are written too, for the view on screen: several renderers and the
+    // interpreter still read them, and an older build opening the project sees the same view.
+    void writeTo(juce::ValueTree& state, const juce::Identifier& treeId = ViewLayers::viewTreeId,
+                 bool writeLegacyKeys = true) const
     {
-        auto tree = state.getOrCreateChildWithName(ViewLayers::viewTreeId, nullptr);
+        auto tree = state.getOrCreateChildWithName(treeId, nullptr);
 
         for (const auto& row : ViewLayers::table)
         {
@@ -184,7 +198,7 @@ public:
                     tree.setProperty(ViewLayers::propertyName(row.id, s), layerOn(row.id, s), nullptr);
 
             // What draws, group included, since the readers of these keys know nothing of groups.
-            if (juce::String(row.legacyKey).isNotEmpty())
+            if (writeLegacyKeys && juce::String(row.legacyKey).isNotEmpty())
                 state.setProperty(row.legacyKey, has(row.id, Surface::Highway), nullptr);
         }
 
@@ -205,4 +219,58 @@ private:
 
     std::bitset<(size_t)ViewLayers::layerCount * ViewLayers::surfaceCount> bits;
     std::bitset<(size_t)ViewLayers::groupCount * ViewLayers::surfaceCount> groups;
+};
+
+// The three modes' layers. Write and Mark start as copies of Read the first time a project
+// meets them, with the few layers that differ by mode set as each mode wants them.
+class ViewSet
+{
+public:
+    using Mode = ViewLayers::Mode;
+    using Layer = ViewLayers::Layer;
+    using Surface = ViewLayers::Surface;
+
+    ViewOptions& operator[](Mode m)             { return modes[(size_t)m]; }
+    const ViewOptions& operator[](Mode m) const { return modes[(size_t)m]; }
+
+    static ViewSet fromState(const juce::ValueTree& state)
+    {
+        ViewSet set;
+        set[Mode::Read] = ViewOptions::fromState(state);
+        for (auto m : { Mode::Write, Mode::Mark })
+        {
+            const auto& id = ViewLayers::modeTreeIds[(int)m];
+            if (state.getChildWithName(id).isValid())
+                set[m] = ViewOptions::fromState(state, id);
+            else
+                set[m] = firstLook(set[Mode::Read], m);
+        }
+        return set;
+    }
+
+    // Every mode's own child; the legacy keys follow the one on screen.
+    void writeTo(juce::ValueTree& state, Mode onScreen) const
+    {
+        for (int i = 0; i < ViewLayers::modeCount; ++i)
+            modes[(size_t)i].writeTo(state, ViewLayers::modeTreeIds[i], (Mode)i == onScreen);
+    }
+
+private:
+    std::array<ViewOptions, ViewLayers::modeCount> modes { ViewOptions::defaults(),
+                                                           firstLook(ViewOptions::defaults(), Mode::Write),
+                                                           firstLook(ViewOptions::defaults(), Mode::Mark) };
+
+    // Authoring wants the bar numbers to place by and the fills it writes around. Hit animations
+    // are for watching. Mark also gets the section, tempo and time signature gates it places.
+    static ViewOptions firstLook(ViewOptions v, Mode m)
+    {
+        v.set(Layer::Hits, Surface::Highway, false);
+        for (auto l : { Layer::MeasureNumbers, Layer::Fills })
+            v.set(l, Surface::Highway, true);
+        v.set(Layer::MeasureNumbers, Surface::Strip, true);
+        if (m == Mode::Mark)
+            for (auto l : { Layer::SectionGates, Layer::TimeSigGates, Layer::TempoGates })
+                v.set(l, Surface::Highway, true);
+        return v;
+    }
 };

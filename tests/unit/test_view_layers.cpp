@@ -88,14 +88,14 @@ TEST_CASE("ViewOptions - a group off hides its layers and keeps their settings",
     v.set(L::Fills, S::Highway, true);
     v.set(L::Bre, S::Highway, false);
 
-    v.setGroup(G::Phrases, S::Highway, false);
+    v.setGroup(G::Markings, S::Highway, false);
     REQUIRE_FALSE(v.has(L::Fills, S::Highway));
     REQUIRE(v.layerOn(L::Fills, S::Highway));
     REQUIRE_FALSE(v.layerOn(L::Bre, S::Highway));
     // Per surface: the strip's phrases still draw.
     REQUIRE(v.has(L::StarPower, S::Strip));
 
-    v.setGroup(G::Phrases, S::Highway, true);
+    v.setGroup(G::Markings, S::Highway, true);
     REQUIRE(v.has(L::Fills, S::Highway));
     REQUIRE_FALSE(v.has(L::Bre, S::Highway));
 }
@@ -104,7 +104,7 @@ TEST_CASE("ViewOptions - group switches round trip, and legacy keys follow what 
 {
     using G = ViewLayers::Group;
     auto v = ViewOptions::defaults();
-    v.setGroup(G::Board, S::Highway, false);
+    v.setGroup(G::Scene, S::Highway, false);
 
     juce::ValueTree state("state");
     v.writeTo(state);
