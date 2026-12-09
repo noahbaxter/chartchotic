@@ -608,11 +608,7 @@ namespace
 int WriteController::songIndexAt(double qn) const
 {
     if (instrumentSession == nullptr) return -1;
-    const auto& songs = instrumentSession->getSongs().getSongs();
-    for (size_t i = 0; i < songs.size(); ++i)
-        if (!GridMath::before(qn, songs[i].startQN) && GridMath::before(qn, songs[i].endQN))
-            return (int)i;
-    return -1;
+    return instrumentSession->getSongs().indexAt(qn);
 }
 
 // Edits start from what the highway draws, not from the writer's own read. The writer's

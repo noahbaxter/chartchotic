@@ -437,8 +437,8 @@ private:
     std::vector<double> snapPoints() const;
     double snapStep(int direction) const;
 
-    // Both edges inclusive, unlike songAt, which is half open. A snap step landing exactly on
-    // a chart's end has not left it yet: that is the stop before the one that leaves.
+    // Unlike songAt, a shared boundary goes to the chart that ends there. A snap step landing
+    // exactly on a chart's end has not left it yet: that is the stop before the one that leaves.
     const SongList::Song* chartContaining(double qn) const;
 
     // Holds a snap step that would leave the chart you are in at that chart's edge, so
@@ -524,20 +524,10 @@ private:
     // another ellipsises names that would have fit.
     const juce::Font& sectionLabelFont() const { return m.sectionLabel; }
 
-    // The song covering `qn`, or nullptr in a gap. Items cannot overlap, so there is at most
-    // one and the first match is the answer.
+    // The song covering `qn`, or nullptr in a gap.
     const SongList::Song* songAt(double qn) const
     {
-        if (songs == nullptr) return nullptr;
-
-        // The start edge counts as inside. The cursor parks on a chart's first tick as a
-        // matter of course, and a strict compare answers "gap" for a position that is drawn
-        // sitting right on the block.
-        for (const auto& song : songs->getSongs())
-            // Half open: a song ends exactly where the next one starts, so the end is not inside.
-            if (!GridMath::before(qn, song.startQN) && qn < song.endQN) return &song;
-
-        return nullptr;
+        return songs != nullptr ? songs->songAt(qn) : nullptr;
     }
 
     // The chart nearest `qn`, used where a command has to pick one and the position may sit

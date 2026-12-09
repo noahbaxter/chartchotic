@@ -105,3 +105,41 @@ TEST_CASE("SongList - a project with no EVENTS items has no songs", "[songlist]"
     REQUIRE(built(spans({})).size() == 0);
 }
 
+TEST_CASE("SongList - a back-to-back boundary belongs to the song that starts there", "[songlist]")
+{
+    auto list = built(spans({ { 0.0, 120.0, "One" }, { 120.0, 300.0, "Two" } }));
+
+    REQUIRE(list.indexAt(120.0) == 1);
+    REQUIRE(list.songAt(120.0) == list.at(1));
+    REQUIRE(list.indexAt(0.0) == 0);
+    REQUIRE(list.indexAt(119.0) == 0);
+}
+
+TEST_CASE("SongList - across a gap each edge belongs to its own song", "[songlist]")
+{
+    auto list = built(spans({ { 0.0, 120.0, "One" }, { 200.0, 300.0, "Two" } }));
+
+    REQUIRE(list.indexAt(120.0) == 0);
+    REQUIRE(list.indexAt(200.0) == 1);
+    REQUIRE(list.indexAt(300.0) == 1);
+    REQUIRE(list.indexAt(160.0) == -1);
+    REQUIRE(list.songAt(160.0) == nullptr);
+}
+
+TEST_CASE("SongList - sub-tick jitter either side of a boundary lands the same way", "[songlist]")
+{
+    const double jitter = GridMath::TICK * 0.5;
+    const double beyond = GridMath::TICK * 2.0;
+
+    auto backToBack = built(spans({ { 0.0, 120.0, "One" }, { 120.0, 300.0, "Two" } }));
+    REQUIRE(backToBack.indexAt(120.0 - jitter) == 1);
+    REQUIRE(backToBack.indexAt(120.0 + jitter) == 1);
+    REQUIRE(backToBack.indexAt(120.0 - beyond) == 0);
+
+    auto gapped = built(spans({ { 0.0, 120.0, "One" }, { 200.0, 300.0, "Two" } }));
+    REQUIRE(gapped.indexAt(120.0 + jitter) == 0);
+    REQUIRE(gapped.indexAt(120.0 + beyond) == -1);
+    REQUIRE(gapped.indexAt(200.0 - jitter) == 1);
+    REQUIRE(gapped.indexAt(200.0 - beyond) == -1);
+}
+
