@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include "Theme.h"
+#include "HelpText.h"
 
 class UpdateBannerComponent : public juce::Component,
                               private juce::Timer
@@ -24,7 +25,7 @@ public:
         channelLabel = channelLbl;
         displayMessage = displayMsg;
         badge.setVisible(true);
-        badge.setTooltip("Update " + version + " available");
+        badge.setTooltip(Help::updateAvailable(version));
         startTimerHz(30);
         if (autoPrompt)
             showPrompt();

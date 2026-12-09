@@ -223,7 +223,7 @@ set(CHARTCHOTIC_SOURCES
         Chartchotic/Source/UI/SectionHeader.h
         Chartchotic/Source/UI/ControlConstants.h
         Chartchotic/Source/UI/FooterComponent.h
-        Chartchotic/Source/UI/TooltipStrings.h
+        Chartchotic/Source/UI/HelpText.h
         Chartchotic/Source/UI/ToolbarComponent.cpp
         Chartchotic/Source/UI/ToolbarComponent.h
         Chartchotic/Source/UI/UpdateChecker.cpp
@@ -278,6 +278,7 @@ set(CHARTCHOTIC_ASSETS
         assets/static/icons/icon_event.svg
         assets/static/icons/icon_time_sig.svg
         assets/static/icons/icon_folder.svg
+        assets/static/icons/icon_keyboard.svg
         assets/static/icons/discoball.jpg
         # Default highway textures
         assets/static/highways/kanaizo_amber.png

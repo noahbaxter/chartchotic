@@ -5,6 +5,8 @@
 #include "Theme.h"
 #include "ControlConstants.h"
 #include "HelpTypes.h"
+#include "HelpText.h"
+#include "Controls/HoverHelp.h"
 #include "DbText.h"
 #include "UpdateBannerComponent.h"
 #include "Controls/WaveformButton.h"
@@ -29,8 +31,7 @@ public:
         versionLabel.setBorderSize({});
         versionLabel.setInterceptsMouseClicks(false, false);
 
-        waveformButton.setTooltip("Waveform: the bar turns it on or off (Shift+V), the rest opens its "
-                                  "settings. Scroll to change its gain.");
+        waveformButton.setTooltip(Help::waveform);
         waveformButton.onBarClicked = [this]() { if (onWaveformClicked) onWaveformClicked(); };
         waveformButton.onGainWheel = [this](int steps)
         {
@@ -46,7 +47,6 @@ public:
             waveformButton.addPanelChild(c);
 
         focusToggle.setSwitchOnRight(true);
-        focusToggle.setTooltip("Colours the waveform by drum: kick red, snare orange, cymbals yellow");
         focusToggle.onClick = [this]()
         {
             if (onWaveformFocusChanged) onWaveformFocusChanged(focusToggle.getToggleState());
@@ -68,6 +68,14 @@ public:
             l->setJustificationType(juce::Justification::centredRight);
         }
         addChildComponent(waveformButton);
+
+        auto help = [this](juce::Component& c, std::function<HelpText()> make) {
+            hoverHelp.push_back(std::make_unique<HoverHelp>(c, ownHelp, std::move(make)));
+        };
+        help(waveformButton, Help::waveformButton);
+        help(focusToggle, []() { return HelpText{ dim(Help::waveformFocus) }; });
+        help(waveformGain, []() { return Help::resetTo(formatDb(WAVEFORM_GAIN_DEFAULT_DB) + " dB"); });
+        help(waveformOpacity, []() { return Help::resetTo(juce::String(juce::roundToInt(WAVEFORM_OPACITY * 100.0f)) + "%"); });
     }
 
     // The metronome outlives the footer (the editor builds the toolbar first), so it is
@@ -373,4 +381,7 @@ private:
     HelpText helpOverride;
     juce::Rectangle<int> helpArea;
     float helpFontSize = 12.0f;
+    // Its own controls' help, shown in its own help area. Last, so each lets go first.
+    HelpSink ownHelp { [this](const HelpText& h) { setHelpText(h); }, [this]() { clearHelpText(); } };
+    std::vector<std::unique_ptr<HoverHelp>> hoverHelp;
 };

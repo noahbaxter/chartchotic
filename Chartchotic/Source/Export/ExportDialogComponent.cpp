@@ -1,6 +1,7 @@
 #include "ExportDialogComponent.h"
 
 #include "ChartSettings.h"
+#include "../UI/HelpText.h"
 
 namespace
 {
@@ -920,9 +921,8 @@ ExportDialogComponent::ExportDialogComponent(Context ctx)
     // what the game would work out from the notes. They start from what was
     // detected, so they are corrections rather than decisions, and both being
     // set at once is an invalid chart, which is why they exclude each other.
-    proDrumsHelp.setText("Forces pro drums even when the chart has no tom markers.");
-    fiveLaneHelp.setText("Forces Guitar Hero style 5-lane drums: a fifth lane for "
-                         "green, and no cymbals.");
+    proDrumsHelp.setText(Help::exportProDrums);
+    fiveLaneHelp.setText(Help::exportFiveLane);
 
     for (auto* help : { &proDrumsHelp, &fiveLaneHelp })
         help->setPlacement(InfoTooltip::Placement::below);

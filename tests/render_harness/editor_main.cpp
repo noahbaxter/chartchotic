@@ -33,11 +33,14 @@
 //     --picker-parts A,B  the header's part picker in multi-select, as REAPER discovery fills it
 //     --picker-on A,B     which of those are switched on (default: all)
 //     --picker-diffs XH   the difficulty picker in multi-select, these difficulties on
-//     --open WHICH        open a menu: parts, layers, look, tracks, settings, audio
+//     --open WHICH        open a menu: parts, layers, look, tracks, settings, keys, audio
 //                         (layers:GROUP picks a group, e.g. layers:timing), or waveform, the
 //                         footer's panel (needs --reaper). With --reaper the part menu
 //                         and the waveform panel show a sample project's tracks
-//     --speed RATE        REAPER's playrate as the header shows it (REAPER-only, so faked here)
+//     --hover NAME        a control's footer help, as hovering it shows: metronome, speed,
+//                         calibration, discovery, hopo, waveform, focus, gain, mode, bar,
+//                         division, tuplet, flam
+//     --speed RATE       REAPER's playrate as the header shows it (REAPER-only, so faked here)
 //     --no-keep-pitch     with --speed, keep pitch off
 
 #include <JuceHeader.h>
@@ -186,7 +189,8 @@ public:
         if (which == "waveform") { ed.footer.waveformButton.showPanel(); return; }
         const auto page = which == "look" ? MenuRail::Page::Look
                         : which == "tracks" ? MenuRail::Page::Tracks
-                        : which == "settings" ? MenuRail::Page::Settings : MenuRail::Page::Layers;
+                        : which == "settings" ? MenuRail::Page::Settings
+                        : which == "keys" ? MenuRail::Page::Keys : MenuRail::Page::Layers;
         // layers:GROUP picks that group's layers, by its label.
         const auto group = which.fromFirstOccurrenceOf(":", false, false);
         for (int g = 0; g < ViewLayers::groupCount; ++g)
@@ -194,6 +198,29 @@ public:
                 tb.layersPanel.picked = (ViewLayers::Group)g;
         tb.menuRail.setPage(page);
         tb.menuButton.showPanel();
+    }
+
+    // Shows a control's footer help as hovering it would. There is no pointer offscreen, so the
+    // control's own hover help is fired directly.
+    static void hover(ChartchoticAudioProcessorEditor& ed, const juce::String& which)
+    {
+        if (which.isEmpty()) return;
+        auto& tb = ed.toolbar;
+        auto& ws = tb.getWriteSubToolbar();
+        const std::map<juce::String, juce::Component*> targets {
+            { "metronome", &tb.metronomeButton }, { "speed", &tb.speedSlider },
+            { "calibration", &tb.syncOffsetStepper }, { "discovery", &tb.trackDiscoveryToggle },
+            { "hopo", &tb.hopoThresholdStepper }, { "waveform", &ed.footer.waveformButton },
+            { "focus", &ed.footer.focusToggle }, { "gain", &ed.footer.waveformGain },
+            { "mode", &ws.modeButtons }, { "bar", &ws.barToggle }, { "division", &ws.divisionDropdown },
+            { "tuplet", &ws.tupletDropdown }, { "flam", &ws.flamToggle },
+        };
+        const auto it = targets.find(which);
+        if (it == targets.end()) { std::cerr << "unknown --hover " << which << "\n"; return; }
+        for (auto* list : { &tb.hoverHelp, &ws.hoverZones, &ed.footer.hoverHelp })
+            for (auto& h : *list)
+                if (h->isFor(*it->second)) { h->show(); return; }
+        std::cerr << "no hover help on " << which << "\n";
     }
 
     // REAPER's playrate as the editor would read it back each frame, for the metronome button
@@ -379,7 +406,7 @@ int main(int argc, char** argv)
 
     juce::String outPath, chart, view = "notes";
     juce::StringArray parts, pickerFound, pickerOn, mapped;
-    juce::String pickerDiffs, openWhich, asPart;
+    juce::String pickerDiffs, openWhich, hoverWhich, asPart;
     double speed = 0.0;
     bool keepPitch = true;
     int w = 1200, h = 760, frames = 4;
@@ -413,6 +440,7 @@ int main(int argc, char** argv)
         else if (a == "--picker-on")    pickerOn.addTokens(next(), ",", "");
         else if (a == "--picker-diffs") pickerDiffs = next();
         else if (a == "--open")         openWhich = next();
+        else if (a == "--hover")        hoverWhich = next();
         else if (a == "--speed")        speed = next().getDoubleValue();
         else if (a == "--no-keep-pitch") keepPitch = false;        else if (a == "--set")
         {
@@ -467,6 +495,7 @@ int main(int argc, char** argv)
     if (audioPath.isNotEmpty()) EditorRenderHarness::setWaveformPeaks(*editor, peaks);
     EditorRenderHarness::setSpeed(*editor, speed, keepPitch);
     EditorRenderHarness::openMenu(*editor, openWhich);
+    EditorRenderHarness::hover(*editor, hoverWhich);
     juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
 
     const auto image = editor->createComponentSnapshot(editor->getLocalBounds(), true, scale);

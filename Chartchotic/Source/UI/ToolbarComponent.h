@@ -4,7 +4,7 @@
 #include <set>
 #include <JuceHeader.h>
 #include "ChartchoticLogo.h"
-#include "Controls/InfoTooltip.h"
+#include "Controls/HoverHelp.h"
 #include "Controls/ValueStepper.h"
 #include "Controls/SegmentedButtons.h"
 #include "Controls/PanelSectionHeader.h"
@@ -25,6 +25,7 @@
 #include "MenuGroup.h"
 #include "LayersPanel.h"
 #include "TracksPanel.h"
+#include "KeysPanel.h"
 #include "Controls/WaveformTrackList.h"
 #include <optional>
 #include "../Utils/ChartTypes.h"
@@ -215,6 +216,8 @@ public:
     std::function<void(bool)> onShowBackgroundChanged;
     std::function<void(bool)> onTrackDiscoveryChanged;
     std::function<void()> onOpenBackgroundFolder;
+    // Help for the hovered control, shown in the footer.
+    HelpSink helpSink;
     std::function<void()> onOpenTextureFolder;
 
     void setHighwayTextureList(const juce::StringArray& names)
@@ -267,6 +270,9 @@ public:
     // them is ever open.
     MenuGroup& getMenuGroup() { return squareMenuGroup; }
     WriteSubToolbar& getWriteSubToolbar() { return writeSubToolbar; }
+
+    // Read, Write or Mark, as clicking it in the header does. Mark returns to its last view.
+    void chooseMode(ModeSwitch::Mode m);
 
     // Re-read write-mode state from WriteController and refresh the
     // sub-toolbar. Wired to WriteController::onStateChanged in PluginEditor.
@@ -343,6 +349,7 @@ private:
     MenuRail menuRail;
     LayersPanel layersPanel;
     TracksPanel tracksPanel;
+    KeysPanel keysPanel;
 
     // Metronome menu: playback speed when the host has one, then the audio monitor. Every row
     // is icon, name, control, switch at the right end.
@@ -408,11 +415,6 @@ private:
     juce::Label framerateLabel{ {}, "Framerate" };
     SlideToggle showFpsToggle{"Show FPS"};
     SlideToggle trackDiscoveryToggle{"Track discovery"};
-    InfoTooltip trackDiscoveryTooltip;
-    InfoTooltip calibrationTooltip;
-    InfoTooltip latencyTooltip;
-    InfoTooltip discoFlipTooltip;
-    InfoTooltip hopoThresholdTooltip;
 
     //==============================================================================
     // Value data
@@ -440,6 +442,17 @@ private:
 
     IconMenuButton menuButton{ BinaryData::icon_menu_svg, BinaryData::icon_menu_svgSize };
 
+    // Last, so each lets go of its control before the control goes.
+    std::vector<std::unique_ptr<HoverHelp>> hoverHelp;
+    void addHoverHelp(juce::Component& c, std::function<HelpText()> make)
+    {
+        hoverHelp.push_back(std::make_unique<HoverHelp>(c, helpSink, std::move(make)));
+    }
+    void addHoverHelp(juce::Component& c, const char* text)
+    {
+        addHoverHelp(c, [text]() { return HelpText{ dim(text) }; });
+    }
+
     //==============================================================================
 
     void initTopBar();
@@ -453,9 +466,12 @@ private:
     int layoutLookPage(int x, int y, int w, float s);
     int layoutTracksPage(int x, int y, int w, float s);
     int layoutSettingsPage(int x, int y, int w, float s);
+    int layoutKeysPage(int x, int y, int w, float s);
     void menuHeader(PanelSectionHeader& h, int x, int& y, int w, float s);
     void menuRow(juce::Component& c, int x, int& y, int w, float rowPx, float s);
     std::vector<juce::Component*> pageChildren(MenuRail::Page page);
+    static constexpr MenuRail::Page menuPages[] = { MenuRail::Page::Layers, MenuRail::Page::Look, MenuRail::Page::Tracks,
+                                                    MenuRail::Page::Settings, MenuRail::Page::Keys };
 
     // This editor's ThemeMetrics are scaled off the header buttons' height.
     float controlHeight = 0.0f;

@@ -1,6 +1,7 @@
 #include "ToolbarComponent.h"
 #include "../DebugTools/Perf.h"
-#include "TooltipStrings.h"
+#include "HelpText.h"
+#include "DbText.h"
 #include "../Audio/MonitorPlayer.h"
 #include "../Editor/InteractionController.h"
 #include "LookAndFeel/ChartchoticLookAndFeel.h"
@@ -36,20 +37,11 @@ void ToolbarComponent::initTopBar()
     addAndMakeVisible(logo);
 
     modeSwitch.setMode(modeFromController());
-    modeSwitch.onModeChosen = [this](ModeSwitch::Mode m) {
-        if (m == ModeSwitch::Mode::Read)
-        {
-            interactionController.setWriteModeActive(false);
-            return;
-        }
-        interactionController.setView(m == ModeSwitch::Mode::Write ? EditorView::Notes : lastMarkView);
-        interactionController.setWriteModeActive(true);
-    };
+    modeSwitch.onModeChosen = [this](ModeSwitch::Mode m) { chooseMode(m); };
     addAndMakeVisible(modeSwitch);
 
     // Audio monitor. The editor reads these each frame, so the toolbar only records them.
-    monitorClickToggle.setTooltip("Metronome");
-    monitorNotesToggle.setTooltip("Play a sample for every note in the focused chart");
+    addHoverHelp(monitorNotesToggle, Help::noteSounds);
     for (auto* t : { &monitorClickToggle, &monitorNotesToggle, &keepPitchToggle })
         t->setSwitchOnRight(true);
     // A sound switched on here is meant to be heard, so it brings the master back on too.
@@ -73,10 +65,11 @@ void ToolbarComponent::initTopBar()
     }
 
     // A level under each toggle, in dB. The editor hands the saved values to the monitor.
-    for (auto [slider, key, tip] : { std::tuple{ &monitorClickLevel, "monitorClickDb", "Metronome level" },
-                                     std::tuple{ &monitorNotesLevel, "monitorNotesDb", "Note audio level" } })
+    for (auto [slider, key, tip] : { std::tuple{ &monitorClickLevel, "monitorClickDb", Help::metronomeLevel },
+                                     std::tuple{ &monitorNotesLevel, "monitorNotesDb", Help::noteSoundsLevel } })
     {
-        slider->setTooltip(juce::String(tip) + " (double-click for 0 dB)");
+        slider->setTooltip(tip);
+        addHoverHelp(*slider, []() { return Help::resetTo(formatDb(MonitorPlayer::LEVEL_DEFAULT_DB) + " dB"); });
         slider->setRange(MonitorPlayer::LEVEL_MIN_DB, MonitorPlayer::LEVEL_MAX_DB,
                          MonitorPlayer::LEVEL_INTERVAL_DB);
         slider->setDoubleClickReturnValue(true, MonitorPlayer::LEVEL_DEFAULT_DB);
@@ -95,7 +88,8 @@ void ToolbarComponent::initTopBar()
 
     // Playback speed. Skewed so 1x sits mid-track: the slow half is where detail work happens
     // and would otherwise be squeezed into a quarter of the throw. Double-click returns to 1x.
-    speedSlider.setTooltip("Playback speed (REAPER playrate). Tempo and markers are untouched");
+    speedSlider.setTooltip(Help::playbackSpeed);
+    addHoverHelp(speedSlider, []() { return Help::resetTo("1x"); });
     speedSlider.setRange(PlayRateMath::kMin, PlayRateMath::kMax, PlayRateMath::kStep);
     speedSlider.setSkewFactorFromMidPoint(1.0);
     speedSlider.setDoubleClickReturnValue(true, 1.0);
@@ -109,12 +103,12 @@ void ToolbarComponent::initTopBar()
         refreshAudioReadouts();
         if (onPlaybackSpeedChanged) onPlaybackSpeedChanged(speedSlider.getValue());
     };
-    keepPitchToggle.setTooltip("Keep pitch: the audio stays in tune when the speed changes (REAPER's preserve pitch)");
+    addHoverHelp(keepPitchToggle, Help::keepPitch);
     // The switch flips itself on click, but what it shows after that is what REAPER reports:
     // setPlaybackSpeed corrects it the next frame, so a toggle that did not take never sticks.
     keepPitchToggle.onClick = [this]() { if (onKeepPitchToggled) onKeepPitchToggled(); };
-    metronomeButton.setTooltip("Metronome, note audio and playback speed (scroll to change speed). "
-                               "The bar along the bottom turns the sound on or off");
+    metronomeButton.setTooltip(Help::metronome);
+    addHoverHelp(metronomeButton, Help::metronomeButton);
     // Lit means sounding. Off with nothing picked to hear, turning it on picks the metronome,
     // so the click always does something audible.
     metronomeButton.onBarClicked = [this]()
@@ -154,7 +148,6 @@ void ToolbarComponent::initTopBar()
     noteSpeedStepper.setDisplayValue(noteSpeedLabel(noteSpeed));
     noteSpeedStepper.setLabelRatio(0.0f);
     noteSpeedStepper.setCaption("NOTE SPEED");
-    noteSpeedStepper.setTooltip("Note Speed. Below 2 it steps out to overviews of 8 to 60 seconds");
     noteSpeedStepper.onStep = [this](int delta) {
         setNoteSpeed(noteSpeed + delta);
         if (onNoteSpeedChanged) onNoteSpeedChanged(noteSpeed);
@@ -168,7 +161,6 @@ void ToolbarComponent::initTopBar()
     // Highway Length stepper (no label, tooltip on hover, % suffix)
     highwayLengthStepper.setLabelRatio(0.0f);
     highwayLengthStepper.setCaption("HWY LENGTH");
-    highwayLengthStepper.setTooltip("Highway Length");
     addAndMakeVisible(highwayLengthStepper);
 
     // Sub-toolbar, only shown while write mode is active. PluginEditor's
@@ -294,7 +286,7 @@ void ToolbarComponent::initMenu()
 
     // Every page's controls are children of the one panel; the layout shows the page's own.
     menuButton.addPanelChild(&menuRail);
-    for (auto page : { MenuRail::Page::Layers, MenuRail::Page::Look, MenuRail::Page::Tracks, MenuRail::Page::Settings })
+    for (auto page : menuPages)
         for (auto* c : pageChildren(page))
             menuButton.addPanelChild(c);
 
@@ -303,7 +295,7 @@ void ToolbarComponent::initMenu()
     tracksPanel.onMidi = [this](Part p, juce::Rectangle<int> area) { showTrackMenu(p, area); };
     tracksPanel.onAddPart = [this](Part p, juce::Rectangle<int> area) { showTrackMenu(p, area); };
     tracksPanel.onAudio = [this](std::optional<Part> p, juce::Rectangle<int> area) { showAudioMenu(p, area); };
-    menuButton.setTooltip("Menu");
+    menuButton.setTooltip(Help::menu);
     menuButton.setPanelSize((int)menuLayersWidthPx, menuPanelInitialH);
     menuButton.onLayoutPanel = [this](juce::Component* panel) { layoutMenuPanel(panel); };
     menuButton.setMenuGroup(&squareMenuGroup);
@@ -327,6 +319,8 @@ std::vector<juce::Component*> ToolbarComponent::pageChildren(MenuRail::Page page
         case MenuRail::Page::Settings:
             return { &syncHeader, &syncOffsetStepper, &latencyStepper,
                      &performanceHeader, &framerateLabel, &framerateButtons, &showFpsToggle };
+        case MenuRail::Page::Keys:
+            return { &keysPanel };
     }
     return {};
 }
@@ -460,7 +454,7 @@ void ToolbarComponent::initLookAndSettings()
     framerateLabel.setColour(juce::Label::textColourId, juce::Colour(Theme::menuText));
     framerateLabel.setBorderSize({});
     framerateLabel.setInterceptsMouseClicks(false, false);
-    showBackgroundToggle.setTooltip("Show background");
+    showBackgroundToggle.setTooltip(Help::showBackground);
     framerateButtons.setItems(framerateLabels);
     framerateButtons.setSelectedIndex(FRAMERATE_DEFAULT - 1);
     framerateButtons.onSelectionChanged = [this](int index) {
@@ -495,8 +489,7 @@ void ToolbarComponent::initLookAndSettings()
         if (onTrackDiscoveryChanged) onTrackDiscoveryChanged(on);
         relayoutMenu();   // the Tracks page shows its table only while discovery is on
     };
-    trackDiscoveryTooltip.setText(TooltipStrings::trackDiscovery);
-    trackDiscoveryTooltip.attachTo(trackDiscoveryToggle);
+    addHoverHelp(trackDiscoveryToggle, Help::trackDiscovery);
 
     bemaniModeToggle.setToggleState(false);
     bemaniModeToggle.onClick = [this]() {
@@ -535,11 +528,8 @@ void ToolbarComponent::initLookAndSettings()
         if (onLatencyOffsetChanged) onLatencyOffsetChanged(syncOffsetMs);
     };
 
-    calibrationTooltip.setText(TooltipStrings::calibration);
-    calibrationTooltip.attachTo(syncOffsetStepper);
-
-    latencyTooltip.setText(TooltipStrings::latency);
-    latencyTooltip.attachTo(latencyStepper);
+    addHoverHelp(syncOffsetStepper, Help::calibration);
+    addHoverHelp(latencyStepper, Help::latency);
 
 }
 
@@ -962,6 +952,17 @@ int ToolbarComponent::getReportedHeight(int baseStripHeight) const
     return baseStripHeight + subH;
 }
 
+void ToolbarComponent::chooseMode(ModeSwitch::Mode m)
+{
+    if (m == ModeSwitch::Mode::Read)
+    {
+        interactionController.setWriteModeActive(false);
+        return;
+    }
+    interactionController.setView(m == ModeSwitch::Mode::Write ? EditorView::Notes : lastMarkView);
+    interactionController.setWriteModeActive(true);
+}
+
 ModeSwitch::Mode ToolbarComponent::modeFromController() const
 {
     if (!interactionController.writeModeActive()) return ModeSwitch::Mode::Read;
@@ -1004,13 +1005,13 @@ void ToolbarComponent::layoutMenuPanel(juce::Component* panel)
     if (!reaperMode && menuRail.getPage() == MenuRail::Page::Tracks)
         menuRail.setPage(MenuRail::Page::Layers);
     const auto page = menuRail.getPage();
-    const bool wide = page == MenuRail::Page::Layers || page == MenuRail::Page::Tracks;
+    const bool wide = page == MenuRail::Page::Layers || page == MenuRail::Page::Tracks || page == MenuRail::Page::Keys;
     const int railW = px(menuRailWidthPx);
     const int panelW = px(wide ? menuLayersWidthPx : menuPageWidthPx);
     const int x = px(menuPadSidePx), y = px(menuPadTopPx);
     const int pageW = panelW - railW - x * 2;
 
-    for (auto p : { MenuRail::Page::Layers, MenuRail::Page::Look, MenuRail::Page::Tracks, MenuRail::Page::Settings })
+    for (auto p : menuPages)
         if (p != page)
             for (auto* c : pageChildren(p)) c->setVisible(false);
     for (auto* c : pageChildren(page)) c->setVisible(true);
@@ -1022,6 +1023,7 @@ void ToolbarComponent::layoutMenuPanel(juce::Component* panel)
         case MenuRail::Page::Look:     bottom = layoutLookPage(x, y, pageW, s);     break;
         case MenuRail::Page::Tracks:   bottom = layoutTracksPage(x, y, pageW, s);   break;
         case MenuRail::Page::Settings: bottom = layoutSettingsPage(x, y, pageW, s); break;
+        case MenuRail::Page::Keys:     bottom = layoutKeysPage(x, y, pageW, s);     break;
     }
 
     // Never shorter than the icon column needs, so Export keeps its place at the foot.
@@ -1124,12 +1126,20 @@ int ToolbarComponent::layoutSettingsPage(int x, int y, int w, float s)
     return y;
 }
 
+int ToolbarComponent::layoutKeysPage(int x, int y, int w, float s)
+{
+    keysPanel.refresh();
+    keysPanel.setScale(s);
+    keysPanel.setBounds(x, y, w, keysPanel.preferredHeight());
+    return keysPanel.getBottom();
+}
+
 //==============================================================================
 // Part picker and part menu
 
 void ToolbarComponent::initPartPicker()
 {
-    partPicker.setTooltip("Part and difficulty");
+    partPicker.setTooltip(Help::partPicker);
     partPicker.setPanelAlignedToButtonLeft(true);
     partPicker.setPanelSize(partMenuWidthPx, partMenuInitialH);
     partPicker.addPanelChild(&partGrid);
@@ -1174,7 +1184,6 @@ void ToolbarComponent::initPartPicker()
         partPicker.relayoutPanel();   // the threshold shows only with Auto HOPO on
     };
 
-    hopoThresholdStepper.setTooltip("HOPO Threshold");
     hopoThresholdStepper.setDisplayValue(hopoThresholdLabels[hopoThresholdIndex]);
     hopoThresholdStepper.onStep = [this](int delta) {
         int count = hopoThresholdLabels.size();
@@ -1187,10 +1196,8 @@ void ToolbarComponent::initPartPicker()
     kick2xToggle.onClick = [this]() { if (onKick2xChanged) onKick2xChanged(kick2xToggle.getToggleState()); };
     discoFlipToggle.onClick = [this]() { if (onDiscoFlipChanged) onDiscoFlipChanged(discoFlipToggle.getToggleState()); };
 
-    discoFlipTooltip.setText(TooltipStrings::discoFlip);
-    discoFlipTooltip.attachTo(discoFlipToggle);
-    hopoThresholdTooltip.setText(TooltipStrings::hopoThreshold);
-    hopoThresholdTooltip.attachTo(hopoThresholdStepper);
+    addHoverHelp(discoFlipToggle, Help::discoFlip);
+    addHoverHelp(hopoThresholdStepper, Help::hopoThreshold);
 }
 
 std::vector<Part> ToolbarComponent::partRows() const

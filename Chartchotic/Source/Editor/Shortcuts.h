@@ -43,6 +43,10 @@ public:
 
     // The keys a command is bound to, as written in the file, for tooltips and the like.
     juce::String describe(WriteCommand command) const;
+    juce::StringArray chordsFor(WriteCommand command) const;
+
+    // Re-reads the file if it changed on disk since the last read.
+    void reloadIfChanged();
 
     // Replaces the bindings with the defaults, then applies `text` over them. Lines that fail to
     // parse are skipped and reported in `errors`; a command the text leaves out keeps its default.
@@ -61,8 +65,6 @@ public:
 
 private:
     Shortcuts();
-
-    void reloadIfChanged();
 
     struct Bound { WriteCommand command; bool requiresWriteMode; Chord chord; };
     std::vector<Bound> bound;

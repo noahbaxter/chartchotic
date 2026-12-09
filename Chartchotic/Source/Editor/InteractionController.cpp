@@ -184,6 +184,7 @@ bool InteractionController::onKeyPress(const juce::KeyPress& key)
             case WriteCommand::ToggleSnap:
             case WriteCommand::ToggleTuplet:
             case WriteCommand::CycleTuplet:
+            case WriteCommand::PreviousTuplet:
             case WriteCommand::StepDown:
             case WriteCommand::StepUp:
                 return writeController.onKeyPress(key);

@@ -77,6 +77,7 @@ public:
     void setTuplet(int t);
     void toggleTuplet();
     void cycleTuplet();
+    void cycleTupletBack();
     void setSnapEnabled(bool enabled);
 
     void onPointerMove   (const AuthoringPoint& p, const AuthoringContext& ctx);

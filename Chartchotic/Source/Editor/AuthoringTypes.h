@@ -307,6 +307,7 @@ enum class WriteCommand {
     ToggleSnap,
     ToggleTuplet,
     CycleTuplet,
+    PreviousTuplet,
     StepDown,
     StepUp,
     // Home-row note-type slots; meaning is per-instrument, see ModifierSlots.h
@@ -328,6 +329,9 @@ enum class WriteCommand {
     NextChart,
     ToggleMonitorClick,
     ToggleMonitorNotes,
+    ModeRead,
+    ModeWrite,
+    ModeMark,
 };
 
 enum class SubMode { Draw, Edit };
@@ -359,6 +363,15 @@ inline int nextTuplet(int t)
     for (int i = 0; i < count; ++i)
         if (kTuplets[i] == t) return kTuplets[(i + 1) % count];
     return kTuplets[0];
+}
+
+// The tuplet before `t`, wrapping, and the last one when `t` is off or unknown.
+inline int previousTuplet(int t)
+{
+    constexpr int count = (int)(sizeof(kTuplets) / sizeof(kTuplets[0]));
+    for (int i = 0; i < count; ++i)
+        if (kTuplets[i] == t) return kTuplets[(i + count - 1) % count];
+    return kTuplets[count - 1];
 }
 
 inline double stepSpacingQN(int stepDivision, int tuplet)

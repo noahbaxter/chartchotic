@@ -1,5 +1,6 @@
 #include "PhraseWriter.h"
 #include "../Midi/ChartCoda.h"
+#include "../UI/HelpText.h"
 
 using namespace PhraseMath;
 
@@ -72,10 +73,10 @@ void PhraseWriter::eraseBreNotes(const BreTrack& t, double startQN)
 juce::String PhraseWriter::writeBre(double startQN, double endQN)
 {
     const auto targets = breTracks();
-    if (targets.empty()) return "No part in this song can carry a BRE";
+    if (targets.empty()) return Help::noPartForBre;
 
     const auto chart = ChartCoda::chartAt(session.getSongs(), startQN);
-    if (!chart) return "A BRE has to sit inside a chart";
+    if (!chart) return Help::breOutsideChart;
 
     const bool replacing = std::any_of(targets.begin(), targets.end(), [this, startQN](const BreTrack& t)
                                        { return existingBre(t, startQN).has_value(); });
@@ -103,9 +104,9 @@ juce::String PhraseWriter::writeBre(double startQN, double endQN)
     // The coda lives on EVENTS, so nothing sees a moved one until that track is re-read.
     session.invalidatePart(Part::EVENTS);
 
-    if (!wrote)  return "Could not write the BRE markers";
-    if (!codaOk) return "Wrote the BRE markers, but no [coda] on EVENTS, so they read as a fill";
-    return replacing ? "BRE moved; replaced the one already in this song" : juce::String();
+    if (!wrote)  return Help::breNotWritten;
+    if (!codaOk) return Help::breWithoutCoda;
+    return replacing ? juce::String(Help::breMoved) : juce::String();
 }
 
 void PhraseWriter::eraseBre(double startQN)
@@ -159,11 +160,11 @@ juce::String PhraseWriter::assertSpan(Kind kind, double startQN, double endQN,
                                       std::optional<double> replacing)
 {
     int track = writerTrack();
-    if (track < 0 || !writer.isAvailable()) return "No track for this part to write to";
+    if (track < 0 || !writer.isAvailable()) return Help::noTrackForPart;
 
     auto kindPitches = pitches(kind, part);
     if (kindPitches.empty())
-        return "This part has no " + juce::String(phraseLabel(kind, part)) + " phrase";
+        return Help::partHasNoPhrase(phraseLabel(kind, part));
 
     auto existing = existingSpans(kind);
     if (replacing.has_value())
@@ -191,7 +192,7 @@ juce::String PhraseWriter::assertSpan(Kind kind, double startQN, double endQN,
     writer.endBatch();
     session.invalidatePart(part);
 
-    if (!wrote) return "Could not write the phrase to this track";
+    if (!wrote) return Help::phraseNotWritten;
     return {};
 }
 

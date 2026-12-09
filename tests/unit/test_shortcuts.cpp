@@ -72,6 +72,8 @@ TEST_CASE("Shortcuts - the default file loads back to the defaults", "[shortcuts
     REQUIRE(errors.isEmpty());
     REQUIRE(t.s.describe(WriteCommand::ToggleMonitorClick) == "K");
     REQUIRE(t.s.describe(WriteCommand::CycleTuplet) == "Shift+T");
+    REQUIRE(t.s.describe(WriteCommand::PreviousTuplet) == "Shift+Ctrl+T");
+    REQUIRE(t.s.describe(WriteCommand::ModeMark) == "3");
 }
 
 TEST_CASE("Shortcuts - the file rebinds, unbinds and leaves the rest alone", "[shortcuts]")

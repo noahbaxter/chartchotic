@@ -1,5 +1,6 @@
 #include "Shortcuts.h"
 #include "../Utils/SupportPaths.h"
+#include "../UI/HelpText.h"
 
 namespace
 {
@@ -67,31 +68,35 @@ const std::vector<Shortcuts::Command>& Shortcuts::commands()
     // The authoring keys sit in the left-hand block, because the right hand is on the mouse the
     // whole time you are charting.
     static const std::vector<Command> table = {
-        { "toggle-write-mode",    WriteCommand::ToggleWriteMode,    "W",                 false, "Write mode on and off" },
-        { "toggle-edit-mode",     WriteCommand::ToggleSubMode,      "Q",                 true,  "Switch between draw and edit" },
-        { "toggle-lane-tool",     WriteCommand::ToggleLaneTool,     "R",                 true,  "Lane tool, or put a lane on the selection" },
-        { "toggle-snap",          WriteCommand::ToggleSnap,         "E",                 true,  "Snap to grid on and off" },
-        { "toggle-tuplet",        WriteCommand::ToggleTuplet,       "T",                 true,  "Tuplet grid on and off" },
-        { "cycle-tuplet",         WriteCommand::CycleTuplet,        "Shift+T",           true,  "Step the tuplet through the odd values 3 to 19" },
-        { "note-type-1",          WriteCommand::ModifierSlot1,      "A",                 true,  "First note type on the write bar" },
-        { "note-type-2",          WriteCommand::ModifierSlot2,      "S",                 true,  "Second note type" },
-        { "note-type-3",          WriteCommand::ModifierSlot3,      "D",                 true,  "Third note type" },
-        { "note-type-4",          WriteCommand::ModifierSlot4,      "F",                 true,  "Fourth note type" },
-        { "note-type-5",          WriteCommand::ModifierSlot5,      "G",                 true,  "Fifth note type" },
-        { "toggle-bar-mode",      WriteCommand::ToggleBarMode,      "B",                 true,  "Write bar (kick and open) notes" },
-        { "capture-stamp",        WriteCommand::CaptureStamp,       "C",                 true,  "Copy a stamp from the hovered notes or the selection" },
-        { "recall-stamp",         WriteCommand::RecallStamp,        "V",                 true,  "Bring back the last stamp copied" },
-        { "grid-coarser",         WriteCommand::StepDown,           "[",                 true,  "Halve the grid division" },
-        { "grid-finer",           WriteCommand::StepUp,             "]",                 true,  "Double the grid division" },
-        { "delete-selection",     WriteCommand::DeleteSelection,    "Delete, Backspace", true,  "Delete the selected notes" },
-        { "deselect",             WriteCommand::DeselectAll,        "Escape",            true,  "Clear the selection or the stamp" },
-        { "toggle-utility-strip", WriteCommand::ToggleUtilityStrip, "U",                 false, "Show and hide the utility strip" },
-        { "toggle-waveform",      WriteCommand::ToggleWaveform,     "Shift+V",           false, "Show and hide the track audio waveform" },
-        { "toggle-strip-zoom",    WriteCommand::ToggleStripZoom,    "M",                 false, "Zoom the utility strip" },
-        { "previous-chart",       WriteCommand::PreviousChart,      ",",                 false, "Jump to the previous song" },
-        { "next-chart",           WriteCommand::NextChart,          ".",                 false, "Jump to the next song" },
-        { "toggle-metronome",     WriteCommand::ToggleMonitorClick, "K",                 false, "Metronome click on and off" },
-        { "toggle-note-sounds",   WriteCommand::ToggleMonitorNotes, "N",                 false, "Note samples on and off" },
+        { "toggle-write-mode",    WriteCommand::ToggleWriteMode,    "W",                 false, Help::cmdToggleWriteMode },
+        { "read-mode",            WriteCommand::ModeRead,           "1",                 false, Help::cmdModeRead },
+        { "write-mode",           WriteCommand::ModeWrite,          "2",                 false, Help::cmdModeWrite },
+        { "mark-mode",            WriteCommand::ModeMark,           "3",                 false, Help::cmdModeMark },
+        { "toggle-edit-mode",     WriteCommand::ToggleSubMode,      "Q",                 true,  Help::cmdToggleEditMode },
+        { "toggle-lane-tool",     WriteCommand::ToggleLaneTool,     "R",                 true,  Help::cmdToggleLaneTool },
+        { "toggle-snap",          WriteCommand::ToggleSnap,         "E",                 true,  Help::cmdToggleSnap },
+        { "toggle-tuplet",        WriteCommand::ToggleTuplet,       "T",                 true,  Help::cmdToggleTuplet },
+        { "cycle-tuplet",         WriteCommand::CycleTuplet,        "Shift+T",           true,  Help::cmdCycleTuplet },
+        { "previous-tuplet",      WriteCommand::PreviousTuplet,     "Ctrl+Shift+T",      true,  Help::cmdPreviousTuplet },
+        { "note-type-1",          WriteCommand::ModifierSlot1,      "A",                 true,  Help::cmdNoteType1 },
+        { "note-type-2",          WriteCommand::ModifierSlot2,      "S",                 true,  Help::cmdNoteType2 },
+        { "note-type-3",          WriteCommand::ModifierSlot3,      "D",                 true,  Help::cmdNoteType3 },
+        { "note-type-4",          WriteCommand::ModifierSlot4,      "F",                 true,  Help::cmdNoteType4 },
+        { "note-type-5",          WriteCommand::ModifierSlot5,      "G",                 true,  Help::cmdNoteType5 },
+        { "toggle-bar-mode",      WriteCommand::ToggleBarMode,      "B",                 true,  Help::cmdToggleBarMode },
+        { "capture-stamp",        WriteCommand::CaptureStamp,       "C",                 true,  Help::cmdCaptureStamp },
+        { "recall-stamp",         WriteCommand::RecallStamp,        "V",                 true,  Help::cmdRecallStamp },
+        { "grid-coarser",         WriteCommand::StepDown,           "[",                 true,  Help::cmdGridCoarser },
+        { "grid-finer",           WriteCommand::StepUp,             "]",                 true,  Help::cmdGridFiner },
+        { "delete-selection",     WriteCommand::DeleteSelection,    "Delete, Backspace", true,  Help::cmdDeleteSelection },
+        { "deselect",             WriteCommand::DeselectAll,        "Escape",            true,  Help::cmdDeselect },
+        { "toggle-utility-strip", WriteCommand::ToggleUtilityStrip, "U",                 false, Help::cmdToggleUtilityStrip },
+        { "toggle-waveform",      WriteCommand::ToggleWaveform,     "Shift+V",           false, Help::cmdToggleWaveform },
+        { "toggle-strip-zoom",    WriteCommand::ToggleStripZoom,    "M",                 false, Help::cmdToggleStripZoom },
+        { "previous-chart",       WriteCommand::PreviousChart,      ",",                 false, Help::cmdPreviousChart },
+        { "next-chart",           WriteCommand::NextChart,          ".",                 false, Help::cmdNextChart },
+        { "toggle-metronome",     WriteCommand::ToggleMonitorClick, "K",                 false, Help::cmdToggleMetronome },
+        { "toggle-note-sounds",   WriteCommand::ToggleMonitorNotes, "N",                 false, Help::cmdToggleNoteSounds },
     };
     return table;
 }
@@ -134,9 +139,7 @@ juce::String Shortcuts::takeLoadErrors()
 {
     if (loadErrors.isEmpty()) return {};
 
-    auto summary = "shortcuts.ini " + loadErrors[0];
-    if (loadErrors.size() > 1)
-        summary << " (and " << (loadErrors.size() - 1) << " more)";
+    auto summary = Help::shortcutsFileError(loadErrors[0], loadErrors.size() - 1);
     loadErrors.clear();
     return summary;
 }
@@ -156,10 +159,15 @@ WriteCommand Shortcuts::resolve(bool writeModeActive, const juce::KeyPress& key)
 
 juce::String Shortcuts::describe(WriteCommand command) const
 {
+    return chordsFor(command).joinIntoString(", ");
+}
+
+juce::StringArray Shortcuts::chordsFor(WriteCommand command) const
+{
     juce::StringArray keys;
     for (const auto& b : bound)
         if (b.command == command) keys.add(chordText(b.chord));
-    return keys.joinIntoString(", ");
+    return keys;
 }
 
 void Shortcuts::loadFromText(const juce::String& text, juce::StringArray* errors)
@@ -177,22 +185,22 @@ void Shortcuts::loadFromText(const juce::String& text, juce::StringArray* errors
 
         auto fail = [&](const juce::String& why)
         {
-            if (errors) errors->add("line " + juce::String(lineNumber) + ": " + why);
+            if (errors) errors->add(Help::shortcutsLineError(lineNumber, why));
         };
 
-        if (!line.containsChar('=')) { fail("expected command = key"); continue; }
+        if (!line.containsChar('=')) { fail(Help::shortcutsExpectedEquals); continue; }
 
         const auto id = line.upToFirstOccurrenceOf("=", false, false).trim();
         const auto keys = line.fromFirstOccurrenceOf("=", false, false).trim();
 
         auto it = std::find_if(keysFor.begin(), keysFor.end(),
                                [&id](const auto& e) { return id.equalsIgnoreCase(e.first->id); });
-        if (it == keysFor.end()) { fail("unknown command '" + id + "'"); continue; }
+        if (it == keysFor.end()) { fail(Help::shortcutsUnknownCommand(id)); continue; }
 
         // Checked whole before it replaces the default, so a typo never unbinds a command.
         bool ok = true;
         for (const auto& k : splitKeys(keys))
-            if (!parseChord(k)) { fail("unknown key '" + k + "'"); ok = false; }
+            if (!parseChord(k)) { fail(Help::shortcutsUnknownKey(k)); ok = false; }
         if (ok) it->second = keys;
     }
 
@@ -217,7 +225,7 @@ juce::String Shortcuts::defaultFileText()
         << "; keeps its default. Changes apply the next time you press a key.\n";
 
     for (const auto& c : commands())
-        out << "\n; " << c.description << (c.requiresWriteMode ? " (write mode)" : "") << "\n"
+        out << "\n; " << c.description << (c.requiresWriteMode ? Help::writeModeSuffix : "") << "\n"
             << c.id << " = " << c.defaultKeys << "\n";
     return out;
 }
