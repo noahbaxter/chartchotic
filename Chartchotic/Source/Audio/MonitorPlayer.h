@@ -24,7 +24,7 @@ public:
     // Each list's own level, in dB. Taken when a hit fires, so a hit already ringing keeps
     // the level it started at.
     static constexpr float LEVEL_MIN_DB = -24.0f;
-    static constexpr float LEVEL_MAX_DB = 12.0f;
+    static constexpr float LEVEL_MAX_DB = 24.0f;   // symmetric with the floor, so 0 dB sits mid-track
     static constexpr float LEVEL_DB_PER_NOTCH = 1.0f;
     static constexpr float LEVEL_DEFAULT_DB = 0.0f;
     static constexpr float LEVEL_INTERVAL_DB = 0.5f;
