@@ -30,6 +30,15 @@ public:
 
     bool isCustomised(Part part) const { return palettes.count(part) > 0; }
 
+    // Whether any part, or the defaults the getters name directly, still draws this colour.
+    bool anyUsesBright(juce::uint32 bright) const
+    {
+        if (fallback.usesBright(bright)) return true;
+        for (const auto& [part, p] : palettes)
+            if (p.usesBright(bright)) return true;
+        return false;
+    }
+
     // Storing a palette equal to the defaults is the same as having none: it keeps the file
     // from filling up with entries that say nothing.
     void set(Part part, const LaneColours::Palette& p)

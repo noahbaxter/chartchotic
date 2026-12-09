@@ -15,7 +15,8 @@
 // squeezed into a plugin scaled down inside a DAW is not a colour wheel.
 class PalettePicker : public juce::Component,
                       public juce::FileDragAndDropTarget,
-                      private juce::ChangeListener
+                      private juce::ChangeListener,
+                      private juce::Timer
 {
 public:
     // Called after every change, so the highway repaints while the wheel is being dragged
@@ -44,6 +45,8 @@ public:
 
     ~PalettePicker() override
     {
+        flushSave();
+
         // Every child pointed at the look and feel has to let go before it dies with us.
         if (selector != nullptr) selector->setLookAndFeel(nullptr);
         for (auto& box : hexBoxes) box->setLookAndFeel(nullptr);
@@ -248,6 +251,8 @@ private:
     // run about this far apart, so a picked colour gets a gradient of the same character
     // rather than a flat slab.
     static constexpr float darkBrightness = 0.62f;
+    // How long the colours have to sit still before they are written to disk.
+    static constexpr int saveDelayMs = 500;
 
     juce::Rectangle<int> titleBarBounds() const
     { return getLocalBounds().removeFromTop(titleH); }
@@ -488,17 +493,30 @@ private:
         repaint();
     }
 
-    // Saved on every change rather than on Done: there is no Cancel here, and a colour scheme
-    // people spent ten minutes on should not depend on how they closed the window.
+    // Live in memory on every change so the board follows the wheel, but a drag fires dozens
+    // of these a second, so the file is written once the changes settle. Closing writes too:
+    // there is no Cancel, and a scheme should not depend on how the window was shut.
     void commit()
     {
         PartPalettes::global().set(part, working);
-        PartPalettes::global().save();
+        startTimer(saveDelayMs);
         if (onChanged) onChanged();
+    }
+
+    void timerCallback() override
+    {
+        stopTimer();
+        PartPalettes::global().save();
+    }
+
+    void flushSave()
+    {
+        if (isTimerRunning()) timerCallback();
     }
 
     void close()
     {
+        flushSave();
         setVisible(false);
         removeFromDesktop();
         hovered = Hit::None;

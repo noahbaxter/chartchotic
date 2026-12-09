@@ -85,6 +85,15 @@ namespace LaneColours
                 && open.dark == o.open.dark && open.bright == o.open.bright;
         }
         bool operator!=(const Palette& o) const { return !(*this == o); }
+
+        // Gem bakes are keyed by the bright end alone, so that is what "in use" means.
+        bool usesBright(juce::uint32 bright) const
+        {
+            for (int i = 0; i < hueCount; ++i)
+                if (pad[i].bright == bright || cymbal[i].bright == bright)
+                    return true;
+            return kick.bright == bright || kick2x.bright == bright || open.bright == bright;
+        }
     };
 
     // Cymbals start from the same hues as the pads. The metallic master's green is darkened

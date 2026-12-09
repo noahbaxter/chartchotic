@@ -301,6 +301,14 @@ juce::Image AssetManager::downscale(const juce::Image& src, int targetWidth)
     return scaled;
 }
 
+// Gem cache entries whose pixels releaseUnusedColours already gave up.
+template <typename Cache>
+static void dropReleased(Cache& cache)
+{
+    for (auto it = cache.begin(); it != cache.end();)
+        it = it->second.fullRes.isValid() ? std::next(it) : cache.erase(it);
+}
+
 void AssetManager::rescaleForWidth(int viewportWidth)
 {
     if (viewportWidth == lastScaledWidth)
@@ -322,6 +330,8 @@ void AssetManager::rescaleForWidth(int viewportWidth)
     // Baked lane gems take the same treatment. A resize is also the one safe place to drop
     // colours that have piled up from palette edits: every pointer into the cache is being
     // replaced on this pass regardless.
+    dropReleased(laneGems);
+    dropReleased(barGems);
     if (laneGems.size() > laneGemCacheLimit) laneGems.clear();
     if (barGems.size()  > laneGemCacheLimit) barGems.clear();
 
@@ -364,9 +374,11 @@ juce::Image* AssetManager::barGem(BarVariant variant, const LaneColours::Lane& l
 {
     const auto key = std::make_pair((int)variant, lane.bright);
 
-    auto it = barGems.find(key);
-    if (it == barGems.end())
+    auto& bar = barGems[key];
+    if (!bar.fullRes.isValid())
     {
+        releaseUnusedColours();
+
         const auto canvas  = GemArt::barCanvas();
         const auto content = GemArt::barContentBounds();
         const auto target  = LaneColours::bright(lane);
@@ -428,16 +440,13 @@ juce::Image* AssetManager::barGem(BarVariant variant, const LaneColours::Lane& l
             break;
         }
 
-        LaneGem bar;
         bar.fullRes = std::move(baked);
         bar.scaled  = lastScaledWidth > 0
                     ? downscale(bar.fullRes, fullBoardWidthFor(lastScaledWidth))
                     : bar.fullRes;
-
-        it = barGems.emplace(key, std::move(bar)).first;
     }
 
-    return &it->second.scaled;
+    return &bar.scaled;
 }
 
 // Baked on first ask, then kept. `dark` rides along in the key so a palette that only moves
@@ -446,9 +455,11 @@ juce::Image* AssetManager::laneGem(GemFamily family, const LaneColours::Lane& la
 {
     const auto key = std::make_pair((int)family, lane.bright);
 
-    auto it = laneGems.find(key);
-    if (it == laneGems.end())
+    auto& gem = laneGems[key];
+    if (!gem.fullRes.isValid())
     {
+        releaseUnusedColours();
+
         const juce::Image* master = family == GemFamily::Note   ? &noteMaster
                                   : family == GemFamily::Hopo   ? &hopoMaster
                                                                 : &cymMaster;
@@ -459,17 +470,30 @@ juce::Image* AssetManager::laneGem(GemFamily family, const LaneColours::Lane& la
         const bool stockGreenCymbal = family == GemFamily::Cymbal
                                    && lane.bright == LaneColours::green.bright;
 
-        LaneGem gem;
         gem.fullRes = recolorGem(*master, LaneColours::bright(lane), stockGreenCymbal ? 0.68f : 1.0f);
         // Scaled to the width already in force, so a colour first asked for mid-session is
         // not the one sprite on the board blitting from an oversized source.
         gem.scaled  = lastScaledWidth > 0 ? downscale(gem.fullRes, laneWidthFor(lastScaledWidth))
                                           : gem.fullRes;
-
-        it = laneGems.emplace(key, std::move(gem)).first;
     }
 
-    return &it->second.scaled;
+    return &gem.scaled;
+}
+
+// Every gem and bar a frame asks for comes from a live palette or the defaults, so a colour in
+// neither was not handed out this frame and its pixels can go. The node stays: renderers key
+// their own caches by its address, and freeing it would let another colour inherit that key.
+void AssetManager::releaseUnusedColours()
+{
+    const auto& palettes = PartPalettes::global();
+    auto release = [&palettes](auto& cache)
+    {
+        for (auto& [key, gem] : cache)
+            if (gem.fullRes.isValid() && !palettes.anyUsesBright(key.second))
+                gem = {};
+    };
+    release(laneGems);
+    release(barGems);
 }
 
 // Tint the smoke master by an arbitrary lane colour, memoized per colour. Node-based

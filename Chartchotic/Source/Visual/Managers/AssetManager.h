@@ -92,8 +92,8 @@ public:
 
     // The colours this part is drawn with, from the process-wide store. Nothing has to be
     // told a palette changed: the cache is keyed by the colour itself, so an edited lane asks
-    // for a colour that simply has no bake yet and the old entry is left alone rather than
-    // freed under a pointer the renderer is still holding.
+    // for a colour that simply has no bake yet, and that bake is when colours no palette uses
+    // any more give up their pixels.
     const LaneColours::Palette& paletteFor(Part part) const
     {
         return PartPalettes::global().forPart(part);
@@ -302,9 +302,11 @@ private:
     std::map<std::pair<int, juce::uint32>, LaneGem> laneGems;
     std::map<std::pair<int, juce::uint32>, LaneGem> barGems;   // board-wide, so scaled differently
 
-    // Colours nobody is drawing any more just sit there, so the cache is trimmed at the one
-    // moment every pointer into it is being replaced anyway: a resize.
+    // A colour no palette uses loses its pixels on the next new bake (releaseUnusedColours);
+    // its emptied node, and everything past the limit, goes on a resize, the one moment every
+    // pointer into the cache is being replaced anyway.
     static constexpr size_t laneGemCacheLimit = 64;
+    void releaseUnusedColours();
 
     // One answer to how wide a lane-class source should be, so a gem baked mid-session lands
     // at the same size as one rescaled on resize.
