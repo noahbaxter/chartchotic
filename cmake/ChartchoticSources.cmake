@@ -345,20 +345,20 @@ set(CHARTCHOTIC_ASSETS
         assets/generated/ui/lane_lines_drums.png
         assets/generated/ui/strikeline_connectors.png
         assets/generated/ui/kick_smashers.png
-        # Hit animations — flares (generated from PDFs)
+        # Hit animations: flares (generated from PDFs)
         assets/generated/hits/hit_flare_blue.png
         assets/generated/hits/hit_flare_green.png
         assets/generated/hits/hit_flare_orange.png
         assets/generated/hits/hit_flare_red.png
         assets/generated/hits/hit_flare_yellow.png
         assets/generated/hits/hit_flare_white.png
-        # Hit animations — flash frames (generated from PDFs)
+        # Hit animations: flash frames (generated from PDFs)
         assets/generated/hits/hit_flash_1.png
         assets/generated/hits/hit_flash_2.png
         assets/generated/hits/hit_flash_3.png
         assets/generated/hits/hit_flash_4.png
         assets/generated/hits/hit_flash_5.png
-        # Hit animations — kick frames (static)
+        # Hit animations: kick frames (static)
         assets/static/hits/hit_kick_1.png
         assets/static/hits/hit_kick_2.png
         assets/static/hits/hit_kick_3.png
@@ -366,7 +366,7 @@ set(CHARTCHOTIC_ASSETS
         assets/static/hits/hit_kick_5.png
         assets/static/hits/hit_kick_6.png
         assets/static/hits/hit_kick_7.png
-        # Hit animations — open frames (static)
+        # Hit animations: open frames (static)
         assets/static/hits/hit_open_1.png
         assets/static/hits/hit_open_2.png
         assets/static/hits/hit_open_3.png
