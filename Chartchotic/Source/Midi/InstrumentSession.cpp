@@ -164,6 +164,7 @@ void InstrumentSession::fetchTrackData(int idx)
     }
 
     rebuildClipSpans();
+    ++revision;
 }
 
 void InstrumentSession::invalidateTrack(int trackIdx)

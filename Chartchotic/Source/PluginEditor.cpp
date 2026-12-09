@@ -707,16 +707,16 @@ void ChartchoticAudioProcessorEditor::updateMonitor()
     const bool proDrums = (DrumType)(int)state.getProperty("drumType") == DrumType::PRO;
     const bool dynamics = (bool)state.getProperty("dynamics");
 
-    // A change in what plays rebuilds at once; edits to the chart are caught by the timer.
+    // Rebuilt only when what plays or the chart under it changes: a full album takes long
+    // enough to build that doing it on a timer is a visible hitch.
     const juce::String key = juce::String((int)slot.part) + "/" + juce::String((int)slot.skillLevel)
                            + "/" + juce::String((int)kick2x) + "/" + juce::String((int)proDrums)
-                           + "/" + juce::String((int)dynamics);
-    const juce::int64 now = juce::Time::getHighResolutionTicks();
-    const double elapsed = (now - lastMonitorBuildTicks)
-                         / (double)juce::Time::getHighResolutionTicksPerSecond();
-    if (key == lastMonitorKey && elapsed < 0.5) return;
+                           + "/" + juce::String((int)dynamics)
+                           + "/" + juce::String::toHexString((juce::pointer_sized_int)session)
+                           + "/" + juce::String(session->getRevision())
+                           + "/" + juce::String(audioProcessor.getMidiProject().tempoRevision.load());
+    if (key == lastMonitorKey) return;
     lastMonitorKey = key;
-    lastMonitorBuildTicks = now;
 
     auto built = std::make_shared<MonitorTriggers>();
 

@@ -706,7 +706,6 @@ private:
     // REAPER's master playrate, driven by the toolbar's speed control.
     ReaperPlayRate playRate { audioProcessor.getReaperMidiProvider().getAPIs() };
     void updatePlaybackSpeed();
-    juce::int64 lastMonitorBuildTicks = 0;
     juce::String lastMonitorKey;
 
     // Scroll wheel timeline control

@@ -43,6 +43,9 @@ public:
     const SongList& getSongs() const { return songs; }
 
     int getTrackCount() const { return (int)tracks.size(); }
+
+    // Bumped whenever any track's data is refetched, so derived data can tell it is stale.
+    int getRevision() const { return revision; }
     bool isEmpty() const { return tracks.empty(); }
 
     // Replace the discovery strategy (e.g. switching between Global and Local)
@@ -79,6 +82,7 @@ private:
     SongSections songSections;
     SongList songs;
     std::vector<ClipSpan> clipSpans;
+    int revision = 0;
 
     // Empty fallbacks for out-of-range access
     static const std::vector<MidiCache::CachedNote> emptyNotes;
