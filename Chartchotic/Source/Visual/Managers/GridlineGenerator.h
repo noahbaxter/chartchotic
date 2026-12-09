@@ -274,8 +274,8 @@ private:
         {
             double stepRelPos = stepCurrent - measureAnchor;
 
-            // Distance to nearest half-beat (covers MEASURE / BEAT / HALF_BEAT
-            //, they're all on the half-beat lattice).
+            // Distance to nearest half-beat (covers MEASURE / BEAT / HALF_BEAT, which all sit on
+            // the half-beat lattice).
             double hbMod = std::fmod(stepRelPos, halfBeatSpacing);
             if (hbMod < 0.0) hbMod += halfBeatSpacing;
             double distToHalfBeat = std::min(hbMod, halfBeatSpacing - hbMod);

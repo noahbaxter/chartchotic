@@ -114,7 +114,7 @@ namespace PositionConstants
     // through the ordinary lane math and pick up the perspective, arc and curvature warp of
     // where they actually sit. Two independent knobs, both fractions of the parent lane's
     // width and both live on the debug panel's Flam section:
-    //   WIDTH , how wide each copy is, so how big the gems read.
+    //   WIDTH, how wide each copy is, so how big the gems read.
     //   SPREAD, distance between the two copies' centres, so how much they overlap.
     // At SPREAD = 1 - WIDTH the pair sits flush with the lane's outer edges. Above that they
     // pull apart (and eventually past the lane), below it they bury each other.

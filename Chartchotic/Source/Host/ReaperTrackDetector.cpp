@@ -127,7 +127,7 @@ int ReaperTrackDetector::createTrackNamed(ReaperGetFunc reaperGetFunc, const std
         GetSetMediaTrackInfo_String(track, "P_NAME", buffer.data(), true);
     }
 
-    if (Undo_EndBlock2) Undo_EndBlock2(nullptr, ("Add track " + name).c_str(), -1);
+    if (Undo_EndBlock2) Undo_EndBlock2(nullptr, ("Chartchotic: Add track " + name).c_str(), -1);
 
     return track ? index : -1;
 }
