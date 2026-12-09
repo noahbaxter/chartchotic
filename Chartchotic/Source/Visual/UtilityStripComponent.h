@@ -17,8 +17,6 @@
         which is where song structure is read, so bar lines are drawn in chunks rather
         than per bar: a line every bar is a wash, a line every 4 or 8 is a ruler.
 
-        Design: docs/superpowers/specs/2026-09-15-editor-views-design.md
-
     ==============================================================================
 */
 
@@ -386,6 +384,10 @@ private:
     static constexpr float PLAYHEAD_TAB_PT = 11.0f;
     static constexpr int SEGMENT_GAP = 2;
     static constexpr float FOLLOW_GLYPH_INSET = 0.28f;   // of the button, each side
+    static constexpr float FOLLOW_GLYPH_STROKE = 1.5f;   // scaled by the strip, floored at 1px
+    static constexpr float FOLLOW_GLYPH_HEAD_X = 0.45f;  // arrowhead base, of the glyph width
+    static constexpr float FOLLOW_GLYPH_HEAD_H = 0.5f;   // arrowhead half-height, of the glyph height
+    static constexpr int FOLLOW_GLYPH_DASHES = 2;
 
     EditorView editorView = EditorView::Notes;
     bool followSetting = true;
@@ -439,8 +441,8 @@ private:
     std::vector<double> snapPoints() const;
     double snapStep(int direction) const;
 
-    // Both edges inclusive, unlike songAt, which is half open. A snap step landing exactly on
-    // a chart's end has not left it yet: that is the stop before the one that leaves.
+    // Unlike songAt, a shared boundary goes to the chart that ends there. A snap step landing
+    // exactly on a chart's end has not left it yet: that is the stop before the one that leaves.
     const SongList::Song* chartContaining(double qn) const;
 
     // Holds a snap step that would leave the chart you are in at that chart's edge, so
@@ -526,20 +528,10 @@ private:
     // another ellipsises names that would have fit.
     const juce::Font& sectionLabelFont() const { return m.sectionLabel; }
 
-    // The song covering `qn`, or nullptr in a gap. Items cannot overlap, so there is at most
-    // one and the first match is the answer.
+    // The song covering `qn`, or nullptr in a gap.
     const SongList::Song* songAt(double qn) const
     {
-        if (songs == nullptr) return nullptr;
-
-        // The start edge counts as inside. The cursor parks on a chart's first tick as a
-        // matter of course, and a strict compare answers "gap" for a position that is drawn
-        // sitting right on the block.
-        for (const auto& song : songs->getSongs())
-            // Half open: a song ends exactly where the next one starts, so the end is not inside.
-            if (!GridMath::before(qn, song.startQN) && qn < song.endQN) return &song;
-
-        return nullptr;
+        return songs != nullptr ? songs->songAt(qn) : nullptr;
     }
 
     // The chart nearest `qn`, used where a command has to pick one and the position may sit
@@ -629,7 +621,7 @@ private:
 
     int sectionHeaderAt(juce::Point<int> p) const;
     juce::Rectangle<int> sectionHeaderBounds(size_t index, const View& v) const;
-    juce::Rectangle<int> sectionRowBounds(size_t index, const View& v) const;
+    juce::Rectangle<int> sectionRowBounds(size_t index) const;
     int stickyIndex(const View& v) const;
 
     // Where a section stops: the next one, or the end of its own clip if that comes first.
@@ -707,12 +699,18 @@ private:
     static constexpr float PHRASE_COLUMN_INSET = 3.0f;
     // How far a column name may squash to fit its column before it is cut.
     static constexpr float PHRASE_LEGEND_MIN_SCALE = 0.5f;
+    // Most of a phrase sub-column's width a bar may give up to padding, each side.
+    static constexpr float PHRASE_BAR_MAX_PAD = 0.2f;
 
     // The kinds the current view shows. Each visible highway gets its own column, like the
     // note map, and each kind a sub-column inside it.
     std::vector<PhraseMath::Kind> phraseColumns() const;
     // The kinds the strip's Markings layers have on, whatever the view.
     std::vector<PhraseMath::Kind> shownPhraseKinds() const;
+
+    // Horizontal extent of one kind's sub-column inside one note source's column.
+    struct PhraseColumnSpan { float x, w; };
+    PhraseColumnSpan phraseColumnSpan(size_t source, size_t kind, size_t kindCount) const;
 
     // One kind's phrases on one part, read off its reference pitch.
     std::vector<PhraseMath::PhraseSpan> phraseSpans(PhraseMath::Kind kind,
@@ -722,7 +720,7 @@ private:
     std::optional<double> codaQN(double qn) const;
     std::vector<double> codasInView(const View& v) const;
 
-    juce::Colour phraseColour(PhraseMath::Kind kind, double startQN, Part part) const;
+    juce::Colour phraseColour(PhraseMath::Kind kind, Part part) const;
     void drawPhrases(juce::Graphics& g, const View& v) const;
     void drawPhraseBands(juce::Graphics& g, const View& v) const;
     // How strongly a phrase band shows behind the note map.

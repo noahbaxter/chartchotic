@@ -56,7 +56,8 @@ public:
         if (items.isEmpty()) return;
 
         auto bounds = getLocalBounds().toFloat().reduced(1.0f);
-        auto cornerSize = (cornerRadius >= 0.0f) ? cornerRadius : Theme::pillCorner;
+        const auto metrics = Theme::metrics(*this);
+        auto cornerSize = (cornerRadius >= 0.0f) ? cornerRadius : metrics.pillCorner;
         int count = items.size();
         float segW = bounds.getWidth() / (float)count;
 
@@ -143,7 +144,7 @@ public:
 
             if (!drewIcon)
             {
-                g.setFont(font.has_value() ? *font : Theme::controlFont);
+                g.setFont(font.has_value() ? *font : metrics.controlFont);
                 g.drawText(items[i], segBounds.toNearestInt(), juce::Justification::centred);
             }
 

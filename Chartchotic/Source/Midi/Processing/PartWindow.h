@@ -2,7 +2,7 @@
   ==============================================================================
 
     PartWindow.h
-    Interpreted output for one Part — all 4 difficulties computed at once.
+    Interpreted output for one Part, all 4 difficulties computed at once.
 
   ==============================================================================
 */
@@ -32,5 +32,13 @@ struct PartWindow {
     const DifficultyWindow& forSkill(SkillLevel skill) const
     {
         return difficulties[(int)skill - 1];
+    }
+
+    // The part's phrases plus one difficulty's fill activation bands, as the phrase views draw them.
+    SustainWindow phrasesWith(const DifficultyWindow& diff) const
+    {
+        SustainWindow out = phraseWindow;
+        out.insert(out.end(), diff.phraseWindow.begin(), diff.phraseWindow.end());
+        return out;
     }
 };

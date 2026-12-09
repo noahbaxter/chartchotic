@@ -1,4 +1,6 @@
 #include "ChartExporter.h"
+#include "ChartExportRules.h"
+#include "../Utils/SupportPaths.h"
 
 namespace
 {
@@ -11,6 +13,12 @@ namespace
         the new one beside it.
     */
     const char* const kAudioFileNames[] = { "song.opus", "song.ogg", "song.mp3", "song.wav", nullptr };
+
+    // Well past any install's sink count; enumeration normally stops on its own first.
+    constexpr int kMaxSinkProbe = 64;
+
+    // A region read back can differ from the bounds it was made with by float noise.
+    constexpr double kRegionMatchToleranceSec = 0.001;
 }
 
 ChartExporter::ChartExporter(ReaperMidiProvider& p)
@@ -28,9 +36,7 @@ ChartMidiWriter::Result ChartExporter::writeNotesMidi(const TimeRange& range,
 
 juce::File ChartExporter::logFile()
 {
-    return juce::FileLogger::getSystemLogFileFolder()
-             .getChildFile("Chartchotic")
-             .getChildFile("export.log");
+    return chartchoticLogDir().getChildFile("export.log");
 }
 
 void ChartExporter::log(const juce::String& message)
@@ -93,7 +99,7 @@ std::vector<ChartExporter::Sink> ChartExporter::availableSinks() const
     if (!apis.PCM_Sink_Enum) return sinks;
 
     // Enumeration ends when the callback stops handing back a description.
-    for (int i = 0; i < 64; ++i)
+    for (int i = 0; i < kMaxSinkProbe; ++i)
     {
         const char* desc = nullptr;
         unsigned int fourcc = apis.PCM_Sink_Enum(i, &desc);
@@ -364,19 +370,21 @@ ChartExporter::ChartName ChartExporter::inferChartName(const TimeRange& range) c
 
     // Disagreement means we do not know, so the field is left empty rather
     // than guessed at from whichever item happened to come first.
-    bool conflict = false;
-    name.artist = consensus(artists, conflict);
-    if (conflict) name.ambiguous.add("artist");
-    name.album = consensus(albums, conflict);
-    if (conflict) name.ambiguous.add("album");
-    name.track = consensus(tracks, conflict);
-    if (conflict) name.ambiguous.add("track");
-    name.title = consensus(titles, conflict);
-    if (conflict) name.ambiguous.add("title");
-    name.genre = consensus(genres, conflict);
-    if (conflict) name.ambiguous.add("genre");
-    name.year = consensus(years, conflict);
-    if (conflict) name.ambiguous.add("year");
+    const struct { const char* field; const juce::StringArray& votes; juce::String& out; } fields[] = {
+        { "artist", artists, name.artist },
+        { "album",  albums,  name.album },
+        { "track",  tracks,  name.track },
+        { "title",  titles,  name.title },
+        { "genre",  genres,  name.genre },
+        { "year",   years,   name.year },
+    };
+
+    for (const auto& f : fields)
+    {
+        bool conflict = false;
+        f.out = consensus(f.votes, conflict);
+        if (conflict) name.ambiguous.add(f.field);
+    }
 
     return name;
 }
@@ -393,6 +401,9 @@ namespace
     const char* kStringRenderKeys[] = { "RENDER_FILE", "RENDER_PATTERN", "RENDER_FORMAT", nullptr };
 
     constexpr int kRenderActionId = 41824;   // render with last settings, auto-close
+
+    // Room for any string render setting: a full output path, a pattern, a format code.
+    constexpr int kRenderSettingBufferSize = 4096;
 }
 
 ChartExporter::RenderResult ChartExporter::renderSongAudio(const TimeRange& range,
@@ -421,29 +432,24 @@ ChartExporter::RenderResult ChartExporter::renderSongAudio(const TimeRange& rang
     std::vector<juce::String> stringBackup;
     for (int i = 0; kStringRenderKeys[i]; ++i)
     {
-        char buf[4096] = {};
+        char buf[kRenderSettingBufferSize] = {};
         apis.GetSetProjectInfo_String(proj, kStringRenderKeys[i], buf, false);
         stringBackup.push_back(juce::String(juce::CharPointer_UTF8(buf)));
     }
+
+    auto setString = [&](const char* key, const juce::String& value)
+    {
+        std::vector<char> buf(kRenderSettingBufferSize, 0);
+        value.copyToUTF8(buf.data(), (int)buf.size());
+        return apis.GetSetProjectInfo_String(proj, key, buf.data(), true);
+    };
 
     auto restore = [&]()
     {
         for (int i = 0; kNumericRenderKeys[i]; ++i)
             apis.GetSetProjectInfo(proj, kNumericRenderKeys[i], numericBackup[(size_t)i], true);
         for (int i = 0; kStringRenderKeys[i]; ++i)
-        {
-            auto copy = stringBackup[(size_t)i];
-            std::vector<char> buf(4096, 0);
-            copy.copyToUTF8(buf.data(), (int)buf.size());
-            apis.GetSetProjectInfo_String(proj, kStringRenderKeys[i], buf.data(), true);
-        }
-    };
-
-    auto setString = [&](const char* key, const juce::String& value)
-    {
-        std::vector<char> buf(4096, 0);
-        value.copyToUTF8(buf.data(), (int)buf.size());
-        return apis.GetSetProjectInfo_String(proj, key, buf.data(), true);
+            setString(kStringRenderKeys[i], stringBackup[(size_t)i]);
     };
 
     // --- configure ----------------------------------------------------------
@@ -526,18 +532,11 @@ juce::StringPairArray ChartExporter::songIniValues(const TimeRange& range,
     values.set("icon", options.icon);
 
     const bool hasDrums = std::any_of(midi.trackNames.begin(), midi.trackNames.end(),
-                                      [](const juce::String& t) { return t.containsIgnoreCase("DRUM"); });
+                                      ChartExportRules::isDrumTrackName);
     if (hasDrums)
     {
-        // Both written, always, and pro is the default for anything that is
-        // not 5-lane.
-        //
-        // In .mid a 4-lane note is a cymbal and a tom marker is what turns it
-        // into a tom, so every 4-lane chart authored here is a pro chart by
-        // construction. Leaving the tag off lets the game fall back to
-        // looking for tom markers, and a chart that happens to be all cymbals
-        // has none to find: it loads as plain 4-lane and the cymbals stop
-        // working. That is not hypothetical, it is what happened to Mirrored.
+        // Always pro unless 5-lane: without the tag the game looks for tom markers, and an
+        // all-cymbal chart has none, so it would load as plain 4-lane.
         values.set("pro_drums", options.fiveLaneDrums ? "0" : "1");
         values.set("five_lane_drums", options.fiveLaneDrums ? "1" : "0");
         values.set("diff_drums", juce::String(options.diffDrums));
@@ -613,13 +612,13 @@ juce::String ChartExporter::createRegion(const TimeRange& range, const juce::Str
                                name.toRawUTF8(), -1, 0) < 0)
         return {};
 
-    if (apis.Undo_OnStateChange) apis.Undo_OnStateChange("Add chart region");
+    if (apis.Undo_OnStateChange) apis.Undo_OnStateChange("Chartchotic: Add chart region");
 
     // AddProjectMarker2 hands back the displayed number, not the index the
     // GUID lookup wants, so the new region is found by where it sits.
     for (const auto& region : regions())
-        if (std::abs(region.startSec - range.startSec) < 0.001
-            && std::abs(region.endSec - range.endSec) < 0.001
+        if (std::abs(region.startSec - range.startSec) < kRegionMatchToleranceSec
+            && std::abs(region.endSec - range.endSec) < kRegionMatchToleranceSec
             && region.name == name)
             return region.guid;
 
@@ -655,6 +654,14 @@ juce::Array<juce::File> ChartExporter::artworkSearchPaths(const TimeRange& range
     return paths;
 }
 
+namespace
+{
+    void logResult(bool ok, const juce::String& message)
+    {
+        ChartExporter::log(juce::String("[export] ") + (ok ? "OK " : "FAILED ") + message);
+    }
+}
+
 ChartExporter::StagedChart ChartExporter::stageChart(const SongExport& song)
 {
     const auto& options = song.options;
@@ -665,8 +672,8 @@ ChartExporter::StagedChart ChartExporter::stageChart(const SongExport& song)
     staged.options = &options;
 
     if (!song.range.plausible())      { staged.failure = "range too short"; return staged; }
-    if (!options.nameable())          { staged.failure = "needs a title and an artist"; return staged; }
-    if (options.folderName.isEmpty()) { staged.failure = "needs a title and an artist"; return staged; }
+    if (!options.nameable() || options.folderName.isEmpty())
+                                      { staged.failure = "needs a title and an artist"; return staged; }
     if (!options.rated())             { staged.failure = "needs a difficulty rating"; return staged; }
 
     const juce::File root = options.destinationRoot.getFullPathName().isNotEmpty()
@@ -695,7 +702,7 @@ ChartExporter::StagedChart ChartExporter::stageChart(const SongExport& song)
     log("=== export: " + options.folderName + (options.packAsSng ? " (.sng)" : " (folder)") + " ===");
 
     auto midi = writeNotesMidi(song.range, staged.staging, options.title);
-    log(juce::String("[export] ") + (midi.ok ? "OK " : "FAILED ") + midi.message);
+    logResult(midi.ok, midi.message);
     if (midi.detail.isNotEmpty()) log(midi.detail.trimEnd());
     if (!midi.ok)
     {
@@ -739,7 +746,7 @@ ChartExporter::StagedChart ChartExporter::stageChart(const SongExport& song)
     if (!options.packAsSng)
     {
         auto ini = writeSongIni(staged.staging, staged.iniValues);
-        log(juce::String("[export] ") + (ini.ok ? "OK " : "FAILED ") + ini.message);
+        logResult(ini.ok, ini.message);
     }
 
     staged.needsAudio = options.renderAudio;
@@ -768,7 +775,7 @@ void ChartExporter::finishChart(StagedChart& staged)
         entries.push_back({ file.getFileName().toLowerCase(), file });
 
     auto packed = SngPacker::pack(staged.destination, staged.iniValues, entries);
-    log(juce::String("[export] ") + (packed.ok ? "OK " : "FAILED ") + packed.message);
+    logResult(packed.ok, packed.message);
 
     staged.staging.deleteRecursively();
     if (!packed.ok) staged.failure = packed.message;
@@ -807,7 +814,7 @@ ChartExporter::BatchOutcome ChartExporter::runBatch(const std::vector<SongExport
         if (stopped) { ++skipped; continue; }
 
         auto result = renderSongAudio(chart.range, chart.staging, chart.options->audioFormatCode);
-        log(juce::String("[export] ") + (result.ok ? "OK " : "FAILED ") + result.message);
+        logResult(result.ok, result.message);
         if (result.ok) ++rendered;
         else
         {
@@ -822,7 +829,7 @@ ChartExporter::BatchOutcome ChartExporter::runBatch(const std::vector<SongExport
 
     // A song exported from a bare time selection becomes a region, so the
     // next export is a tickbox rather than setting the selection up again.
-    for (size_t i = 0; i < staged.size() && i < songs.size(); ++i)
+    for (size_t i = 0; i < staged.size(); ++i)
     {
         if (!staged[i].ok() || songs[i].regionGuid.isNotEmpty()) continue;
 
@@ -880,9 +887,7 @@ juce::File ChartExporter::exportRoot() const
 
 juce::String ChartExporter::projectDirectory() const
 {
-    // Deliberately not GetProjectPathEx: that returns the media folder, which
-    // for this project is .../lockslip/Media. The chart belongs beside the RPP,
-    // so ask EnumProjects for the project file itself and take its parent.
+    // The RPP's own folder, from EnumProjects: GetProjectPathEx can return the media folder.
     if (!getReaperApi) return {};
 
     using EnumProjectsFn = void* (*)(int, char*, int);
@@ -922,7 +927,7 @@ juce::String ChartExporter::describeContext() const
     else if (!sel.plausible())
         out << "[export] time selection only " << juce::String(sel.length(), 3)
             << "s, under the " << juce::String(kMinimumExportSeconds, 1)
-            << "s minimum — treating as leftover, not a deliberate range\n";
+            << "s minimum, treating as leftover, not a deliberate range\n";
     else
         out << "[export] time selection " << juce::String(sel.startSec, 3) << "s to "
             << juce::String(sel.endSec, 3) << "s (" << juce::String(sel.length(), 3) << "s)\n";

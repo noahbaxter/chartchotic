@@ -17,9 +17,6 @@
 
 using namespace PositionConstants;
 
-bool PositionMath::bemaniMode = false;
-float PositionMath::bemaniHwyScale = 1.0f;
-
 #ifdef DEBUG
 PerspectiveParams PositionMath::debugPerspParamsGuitar = getGuitarPerspectiveParams();
 PerspectiveParams PositionMath::debugPerspParamsDrums = getDrumPerspectiveParams();
@@ -30,6 +27,7 @@ bool PositionMath::debugPolyShade = false;
 // Core 3D Perspective Calculation (used by getFretboardEdge)
 
 juce::Rectangle<float> PositionMath::createPerspectiveGlyphRect(
+    const ViewGeometry& view,
     const PerspectiveParams& perspParams,
     float position,
     float normY1, float normY2,
@@ -38,7 +36,7 @@ juce::Rectangle<float> PositionMath::createPerspectiveGlyphRect(
     bool isBarNote,
     uint width, uint height)
 {
-    if (bemaniMode)
+    if (view.bemani)
     {
         // Flat mode: full-height linear Y, constant width, no perspective
         float nw = perspParams.nearWidth;
@@ -50,10 +48,10 @@ juce::Rectangle<float> PositionMath::createPerspectiveGlyphRect(
         // Position 0 = strikeline, positive = toward top of viewport.
         // Strikeline pixel Y = height * strikelinePos (matches TrackRenderer overlay).
         // Pixels per position unit = REFERENCE_HEIGHT * strikelinePos / bemaniHwyScale
-        // (constant regardless of viewport height — taller = see more highway).
+        // (constant regardless of viewport height, taller = see more highway).
         float strikePixelY = (float)height * bemaniConfig.strikelinePos;
         float pixelsPerUnit = REFERENCE_HEIGHT * bemaniConfig.strikelinePos
-                            / std::max(0.1f, bemaniHwyScale);
+                            / std::max(0.1f, view.bemaniHwyScale);
         float yPos = strikePixelY - position * pixelsPerUnit;
 
         float finalWidth = adjW * width;
@@ -114,6 +112,7 @@ juce::Rectangle<float> PositionMath::createPerspectiveGlyphRect(
 // Bezier Positioning System
 
 LaneCorners PositionMath::getFretboardEdge(
+    const ViewGeometry& view,
     RenderType renderType, float position, uint width, uint height,
     float posStart, float posEnd)
 {
@@ -121,7 +120,7 @@ LaneCorners PositionMath::getFretboardEdge(
     const auto& fbCoords = *cfg->fretboardCoords;
     auto pp = cfg->getPerspectiveParams();   // handles DEBUG live-tuning internally
 
-    auto rect = createPerspectiveGlyphRect(pp, position,
+    auto rect = createPerspectiveGlyphRect(view, pp, position,
         fbCoords.normY1, fbCoords.normY2,
         fbCoords.normX1, fbCoords.normX2,
         fbCoords.normWidth1, fbCoords.normWidth2,
@@ -136,13 +135,14 @@ LaneCorners PositionMath::getFretboardEdge(
 
 
 LaneCorners PositionMath::getColumnPosition(
+    const ViewGeometry& view,
     RenderType renderType, float position, uint width, uint height,
     float posStart, float posEnd,
     const NormalizedCoordinates& colCoords,
     float sizeScale, float fretboardScale,
     int bemaniLaneIdx)
 {
-    auto edge = getFretboardEdge(renderType, position, width, height,
+    auto edge = getFretboardEdge(view, renderType, position, width, height,
                                  posStart, posEnd);
 
     const auto& fbCoords = *getRenderTypeConfig(renderType)->fretboardCoords;
@@ -152,7 +152,7 @@ LaneCorners PositionMath::getColumnPosition(
     float widthFrac  = (colCoords.normWidth1 / fbCoords.normWidth1) * sizeScale;
 
     // In Bemani mode, use tunable gem positions by lane index
-    if (bemaniMode)
+    if (view.bemani)
     {
         // Playable (non-bar) lanes = laneCount - 1 (drop the kick/open bar lane): guitar 5,
         // 4-lane drums 4, elite drums 8. Was hardcoded to 4 for every non-guitar part, which
@@ -164,15 +164,15 @@ LaneCorners PositionMath::getColumnPosition(
             // Evenly spaced lanes: center of lane i = (i + 0.5) / numLanes
             centerFrac = ((float)bemaniLaneIdx + 0.5f) / (float)numLanes;
         }
-        // else: bar notes (bemaniLaneIdx = -1) — keep original centerFrac (centered)
+        // else: bar notes (bemaniLaneIdx = -1), keep original centerFrac (centered)
 
         widthFrac = sizeScale / (float)numLanes;
     }
 
     // Expand fretboard reference from center (matches visual highway width)
     float edgeCenter = (edge.leftX + edge.rightX) * 0.5f;
-    // In Bemani mode, fretboard is already correctly sized — don't apply perspective expansion
-    float edgeWidth = (edge.rightX - edge.leftX) * (bemaniMode ? 1.0f : fretboardScale);
+    // In Bemani mode, fretboard is already correctly sized, don't apply perspective expansion
+    float edgeWidth = (edge.rightX - edge.leftX) * (view.bemani ? 1.0f : fretboardScale);
     float scaledLeftX = edgeCenter - edgeWidth * 0.5f;
 
     float actualCenter = scaledLeftX + centerFrac * edgeWidth;

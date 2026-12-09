@@ -2,7 +2,7 @@
   ==============================================================================
 
     MidiProject.h
-    Top-level MIDI container — tempo/timesig + vector of MidiTrack.
+    Top-level MIDI container, tempo/timesig + vector of MidiTrack.
 
   ==============================================================================
 */

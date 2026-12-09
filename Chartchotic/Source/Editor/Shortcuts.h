@@ -55,6 +55,10 @@ public:
 
     static Chord chordOf(const juce::KeyPress& key);
 
+    // What went wrong parsing the file at its last reload, as one line for the footer, and empty
+    // once taken: a typo there otherwise just makes a key do nothing.
+    juce::String takeLoadErrors();
+
 private:
     Shortcuts();
 
@@ -63,4 +67,5 @@ private:
     struct Bound { WriteCommand command; bool requiresWriteMode; Chord chord; };
     std::vector<Bound> bound;
     juce::Time loadedModTime;
+    juce::StringArray loadErrors;
 };

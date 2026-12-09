@@ -3,7 +3,8 @@
 #include <JuceHeader.h>
 #include "../Theme.h"
 
-class ChartchoticLookAndFeel : public juce::LookAndFeel_V4
+class ChartchoticLookAndFeel : public juce::LookAndFeel_V4,
+                               public ThemeMetricsHolder
 {
 public:
     ChartchoticLookAndFeel();
@@ -52,7 +53,7 @@ public:
 private:
     static constexpr float popupMenuPt = 13.0f;
 
-    // Horizontal slider, as shares of its row with px floors (the old fixed sizes).
+    // Horizontal slider, as shares of its row with px floors.
     static constexpr float sliderTrackShare = 0.2f;
     static constexpr float sliderThumbShare = 0.27f;
     static constexpr float sliderTrackMinH  = 3.0f;
@@ -65,6 +66,12 @@ public:
     // Set to fix the track's thickness and the thumb's diameter in px, instead of sizing off the row.
     static inline const juce::Identifier sliderTrackPxProperty { "trackPx" };
     static inline const juce::Identifier sliderThumbPxProperty { "thumbPx" };
+
+    static void setSliderSizePx(juce::Slider& slider, float trackPx, float thumbPx)
+    {
+        slider.getProperties().set(sliderTrackPxProperty, trackPx);
+        slider.getProperties().set(sliderThumbPxProperty, thumbPx);
+    }
 
 private:
 

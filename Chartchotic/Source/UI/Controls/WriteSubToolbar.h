@@ -38,9 +38,6 @@ public:
         tupletDropdown.setItems(tupletLabels);
         addAndMakeVisible(tupletDropdown);
 
-        for (auto* d : { &divisionDropdown, &tupletDropdown })
-            d->setArrowVisible(false);
-
         guitarForceButtons.setItems({ "Auto", "HOPO", "Strum", "Tap" });
         drumDynamicButtons.setItems({ "Ghost", "Normal", "Accent" });
         tomCymButtons.setItems({ "Tom", "Cymbal" });
@@ -148,11 +145,10 @@ public:
     std::function<void(PhraseMath::Kind)> onPhraseKindChanged;
     std::function<void(SubMode)> onSubModeChanged;
     std::function<void(bool)> onSnapChanged;
-    // The chosen value, not a delta: the dropdown already knows which one was picked, so the
-    // handler no longer has to find the current value in a table before it can move off it.
     std::function<void(bool)> onLaneToolChanged;
     // A lane key was pressed. Which kind it was; what that does is the handler's call.
     std::function<void(PhraseTarget)> onLaneKindClicked;
+    // The chosen value, not a delta.
     std::function<void(int division)> onStepDivisionChanged;
     std::function<void(int tuplet)> onTupletChanged;
     std::function<void(bool)> onBarModeChanged;
@@ -219,9 +215,7 @@ public:
         };
 
         guitarForceButtons.onSelectionChanged = [this](int idx) {
-            static const GuitarForce forces[] = { GuitarForce::None, GuitarForce::Hopo,
-                                                   GuitarForce::Strum, GuitarForce::Tap };
-            if (onGuitarForceChanged) onGuitarForceChanged(forces[idx]);
+            if (onGuitarForceChanged) onGuitarForceChanged(FORCE_ORDER[idx]);
             if (onLaneToolChanged) onLaneToolChanged(false);
             selectView(EditorView::Notes);
         };
@@ -284,13 +278,13 @@ public:
         // is selected rather than the nearest being shown as exact.
         int div = interactionController.stepDivision();
         divisionDropdown.setSelectedIndex(indexOf(STEP_DIVISIONS, div));
-        divisionDropdown.setAlpha(snapOn ? 1.0f : DISABLED_ALPHA);
+        divisionDropdown.setAlpha(snapOn ? 1.0f : Theme::disabledAlpha);
         divisionDropdown.setInterceptsMouseClicks(snapOn, snapOn);
 
         int tuplet = interactionController.tuplet();
         tupletDropdown.setSelectedIndex(indexOf(TUPLETS, tuplet));
         tupletDropdown.setLit(tuplet != 0);
-        tupletDropdown.setAlpha(snapOn ? 1.0f : DISABLED_ALPHA);
+        tupletDropdown.setAlpha(snapOn ? 1.0f : Theme::disabledAlpha);
         tupletDropdown.setInterceptsMouseClicks(snapOn, snapOn);
 
         barToggle.setToggleState(interactionController.barMode());
@@ -364,7 +358,7 @@ public:
 
         bool modifiersEnabled = drawMode || hasSel;
         auto enable = [](juce::Component& c, bool on) {
-            c.setAlpha(on ? 1.0f : DISABLED_ALPHA);
+            c.setAlpha(on ? 1.0f : Theme::disabledAlpha);
             c.setInterceptsMouseClicks(on, on);
         };
 
@@ -400,9 +394,8 @@ public:
             }
             else if (modifiersEnabled)
             {
-                auto dyn = interactionController.drumDynamic();
-                for (int i = 0; i < (int)std::size(DYNAMIC_ORDER); ++i)
-                    if (DYNAMIC_ORDER[i] == dyn) drumDynamicButtons.setSelectedIndex(i);
+                if (const int i = indexOf(DYNAMIC_ORDER, interactionController.drumDynamic()); i >= 0)
+                    drumDynamicButtons.setSelectedIndex(i);
             }
 
             if (readTomCym)
@@ -423,14 +416,7 @@ public:
 
             if (!noteTypeActive) guitarForceButtons.setSelectedIndex(-1);
             else if (modifiersEnabled)
-            {
-                auto force = interactionController.guitarForce();
-                int forceIdx = 0;
-                if (force == GuitarForce::Hopo) forceIdx = 1;
-                else if (force == GuitarForce::Strum) forceIdx = 2;
-                else if (force == GuitarForce::Tap) forceIdx = 3;
-                guitarForceButtons.setSelectedIndex(forceIdx);
-            }
+                guitarForceButtons.setSelectedIndex(juce::jmax(0, indexOf(FORCE_ORDER, interactionController.guitarForce())));
         }
 
         resized();
@@ -439,7 +425,7 @@ public:
 
     void paint(juce::Graphics& g) override
     {
-        // Neutral like the strip's ground: the lit keys already say what is armed.
+        // A shade off the strip's neutral ground: the lit keys already say what is armed.
         g.setColour(juce::Colour(Theme::panelGroupBg));
         g.fillRect(getLocalBounds());
 
@@ -453,7 +439,7 @@ public:
             g.fillRect((float)x, zoneLineInsetPx, 1.0f, h - zoneLineInsetPx * 2.0f);
         g.setColour(juce::Colour(Theme::rowGroupLine));
         for (int x : groupLines)
-            g.fillRect((float)x, (h - groupLineHPx) * 0.5f, 1.0f, groupLineHPx);
+            g.fillRect((float)x, (h - groupLineHPx) * 0.5f, (float)GROUP_LINE_PX, groupLineHPx);
     }
 
     void resized() override
@@ -530,7 +516,7 @@ public:
         {
             for (size_t i = 0; i < groups[gi].size(); ++i)
                 total += groups[gi][i].w + (i > 0 ? laneGap : 0);
-            if (gi > 0) total += groupGap * 2 + 1;
+            if (gi > 0) total += groupGap * 2 + GROUP_LINE_PX;
         }
         x = juce::jmax(featuresLeft + zonePad, (featuresLeft + snapZoneLeft - total) / 2);
         for (size_t gi = 0; gi < groups.size(); ++gi)
@@ -538,7 +524,7 @@ public:
             if (gi > 0)
             {
                 groupLines.push_back(x + groupGap);
-                x += groupGap * 2 + 1;
+                x += groupGap * 2 + GROUP_LINE_PX;
             }
             for (size_t i = 0; i < groups[gi].size(); ++i)
             {
@@ -567,13 +553,14 @@ private:
             && cfg->phrasePitch(PhraseTarget::Lane2, SkillLevel::EXPERT, 0) >= 0;
     }
 
-    // The widest the row gets, in the mock's px: Draw / Select, drums' five feature groups and
+    // The widest the row gets, in the mock's px: Draw / Select, drums' feature groups and
     // the snapping zone. Below this the whole row scales down rather than running off the end.
     static float rowWidthRef()
     {
-        const float mode = ZONE_PAD_REF * 2.0f + MODE_KEY_REF * 2.0f;
-        const float features = KEY_REF * (7.0f + (float)BAR_KEYS) + LANE_GAP_REF + (GROUP_GAP_REF * 2.0f + 1.0f) * 3.0f + ZONE_PAD_REF * 2.0f;
-        const float snap = ZONE_PAD_REF * 2.0f + SNAP_KEY_REF * 3.0f + ZONE_GAP_REF * 2.0f;
+        const float mode = ZONE_PAD_REF * 2.0f + MODE_KEY_REF * (float)MODE_KEYS;
+        const float features = KEY_REF * (float)(WIDEST_FEATURE_KEYS + BAR_KEYS) + LANE_GAP_REF
+                             + (GROUP_GAP_REF * 2.0f + (float)GROUP_LINE_PX) * (float)WIDEST_GROUP_LINES + ZONE_PAD_REF * 2.0f;
+        const float snap = ZONE_PAD_REF * 2.0f + SNAP_KEY_REF * (float)SNAP_KEYS + ZONE_GAP_REF * (float)(SNAP_KEYS - 1);
         return mode + features + snap;
     }
 
@@ -605,7 +592,7 @@ private:
         return [](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour ink) {
             const float u = r.getHeight() / GLYPH_BOX_REF;
             g.setColour(ink);
-            g.fillRoundedRectangle(juce::Rectangle<float>(26.0f * u, 8.0f * u).withCentre(r.getCentre()), 2.0f * u);
+            g.fillRoundedRectangle(juce::Rectangle<float>(TOM_W_REF * u, TOM_H_REF * u).withCentre(r.getCentre()), TOM_CORNER_REF * u);
             return true;
         };
     }
@@ -616,7 +603,8 @@ private:
             const float u = r.getHeight() / GLYPH_BOX_REF;
             const auto c = r.getCentre();
             juce::Path cone;
-            cone.addTriangle(c.x - 15.0f * u, c.y + 5.0f * u, c.x, c.y - 5.0f * u, c.x + 15.0f * u, c.y + 5.0f * u);
+            const float w = CYMBAL_HALF_W_REF * u, h = CYMBAL_HALF_H_REF * u;
+            cone.addTriangle(c.x - w, c.y + h, c.x, c.y - h, c.x + w, c.y + h);
             g.setColour(ink);
             g.fillPath(cone);
             return true;
@@ -721,28 +709,8 @@ private:
     TintedIcon timeSigIcon   { BinaryData::icon_time_sig_svg,   BinaryData::icon_time_sig_svgSize };
     TintedIcon eventIcon     { BinaryData::icon_event_svg,      BinaryData::icon_event_svgSize };
 
-    // No separate SP view: Phrase shows and writes star power, solo and fill as three lanes.
-    // enabledByDefault is whether a key may switch to that view.
-    struct ViewItem { EditorView view; const char* label; bool enabledByDefault; };
-    static constexpr ViewItem VIEWS[] = {
-        { EditorView::Notes,     "Notes",    true  },
-        { EditorView::Phrase,    "Phrase",   true  },
-        { EditorView::Sections,  "Sections", true  },
-        { EditorView::Tempo,     "Tempo",    false },
-    };
-
-    std::array<bool, std::size(VIEWS)> viewEnabled = [] {
-        std::array<bool, std::size(VIEWS)> a{};
-        for (size_t i = 0; i < std::size(VIEWS); ++i) a[i] = VIEWS[i].enabledByDefault;
-        return a;
-    }();
-
-    // Switch views, but only when that view is enabled and is not already the one showing.
     void selectView(EditorView v)
     {
-        for (size_t i = 0; i < std::size(VIEWS); ++i)
-            if (VIEWS[i].view == v && !viewEnabled[i]) return;
-
         if (onViewChanged && v != interactionController.view())
             onViewChanged(v);
     }
@@ -762,14 +730,17 @@ private:
     // Values and labels from one table each, so a dropdown's index cannot mean one division here
     // and another where it is applied.
     static constexpr int STEP_DIVISIONS[] = { 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64 };
-    // Off, then kTuplets.
-    static constexpr int TUPLETS[] = { 0, 3, 5, 7, 9, 11, 13, 15, 17, 19 };
-    static_assert(std::size(TUPLETS) == std::size(kTuplets) + 1, "TUPLETS is Off followed by kTuplets");
+    // Off (0), then kTuplets.
+    static constexpr auto TUPLETS = [] {
+        std::array<int, std::size(kTuplets) + 1> t {};
+        for (size_t i = 0; i < std::size(kTuplets); ++i) t[i + 1] = kTuplets[i];
+        return t;
+    }();
 
-    template <size_t N>
-    static int indexOf(const int (&table)[N], int value)
+    template <typename Table, typename T>
+    static int indexOf(const Table& table, T value)
     {
-        for (size_t i = 0; i < N; ++i) if (table[i] == value) return (int)i;
+        for (size_t i = 0; i < std::size(table); ++i) if (table[i] == value) return (int)i;
         return -1;
     }
 
@@ -787,6 +758,9 @@ private:
     // Soft to loud, the same order as the home-row slots in ModifierSlots.h.
     static constexpr DrumDynamic DYNAMIC_ORDER[] = { DrumDynamic::Ghost, DrumDynamic::Normal,
                                                      DrumDynamic::Accent };
+    // The guitar force keys, left to right.
+    static constexpr GuitarForce FORCE_ORDER[] = { GuitarForce::None, GuitarForce::Hopo,
+                                                   GuitarForce::Strum, GuitarForce::Tap };
 
     // The mock's CSS px (its row is 62px tall).
     static constexpr float ROW_REF = 62.0f;
@@ -802,6 +776,11 @@ private:
     static constexpr float ZONE_LINE_INSET_REF = 12.0f;
     static constexpr float GROUP_LINE_REF = 26.0f;
     static constexpr float GLYPH_BOX_REF = 26.0f;        // the tom and cymbal glyphs' art box
+    static constexpr float TOM_W_REF = 26.0f;
+    static constexpr float TOM_H_REF = 8.0f;
+    static constexpr float TOM_CORNER_REF = 2.0f;
+    static constexpr float CYMBAL_HALF_W_REF = 15.0f;
+    static constexpr float CYMBAL_HALF_H_REF = 5.0f;
     static constexpr float GLYPH_SHARE = 24.0f / 26.0f;  // a line icon, of the art area
     static constexpr float MODE_GLYPH_SHARE = 20.0f / 26.0f;
     static constexpr float MAGNET_SHARE = 20.0f / 26.0f;
@@ -809,9 +788,14 @@ private:
     static constexpr float BAR_W_REF = 92.0f;            // the kick / open bar, across its two keys
     static constexpr float BAR_H_REF = 12.0f;
     static constexpr int BAR_KEYS = 2;                   // Kick / Open only is two keys wide, like the bar it is
+    static constexpr int MODE_KEYS = 2;                  // Draw, Select
+    static constexpr int SNAP_KEYS = 3;                  // snap, division, tuplet
+    // Drums' widest row: three dynamics, tom and cymbal, roll and trill, after the bar.
+    static constexpr int WIDEST_FEATURE_KEYS = 7;
+    static constexpr int WIDEST_GROUP_LINES = 3;         // between its four groups
+    static constexpr int GROUP_LINE_PX = 1;
     static constexpr float LANE_BOX_REF = 24.0f;
     static constexpr float AUTO_FONT_REF = 17.0f;
-    static constexpr float DISABLED_ALPHA = 0.35f;
 
     enum class TomCym { Tom, Cymbal, Mixed };
     TomCym tomCymShown = TomCym::Tom;

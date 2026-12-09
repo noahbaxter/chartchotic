@@ -17,6 +17,7 @@
 #include <JuceHeader.h>
 #include "PositionConstants.h"
 #include "BemaniConfig.h"
+#include "ViewGeometry.h"
 #include "../../UI/ControlConstants.h"   // RenderType
 
 // Windows compatibility
@@ -29,9 +30,6 @@ class PositionMath
 public:
     PositionMath() = default;
     ~PositionMath() = default;
-
-    static bool bemaniMode;
-    static float bemaniHwyScale;  // farFadeEnd, controls vertical spread in flat mode
 
 #ifdef DEBUG
     static PositionConstants::PerspectiveParams debugPerspParamsGuitar;
@@ -50,10 +48,12 @@ public:
     // geometry (elite is wider). The bool overloads (guitar vs drums, no elite) are
     // kept for bemani/legacy call sites that never see elite.
     static PositionConstants::LaneCorners getFretboardEdge(
+        const ViewGeometry& view,
         RenderType renderType, float position, uint width, uint height,
         float posStart, float posEnd);
 
     static PositionConstants::LaneCorners getColumnPosition(
+        const ViewGeometry& view,
         RenderType renderType, float position, uint width, uint height,
         float posStart, float posEnd,
         const PositionConstants::NormalizedCoordinates& colCoords,
@@ -61,27 +61,29 @@ public:
         int bemaniLaneIdx = -1);
 
     static PositionConstants::LaneCorners getFretboardEdge(
+        const ViewGeometry& view,
         bool isDrums, float position, uint width, uint height,
         float posStart, float posEnd)
     {
-        return getFretboardEdge(isDrums ? RenderType::FOUR_LANE_DRUMS : RenderType::FIVE_FRET,
+        return getFretboardEdge(view, isDrums ? RenderType::FOUR_LANE_DRUMS : RenderType::FIVE_FRET,
                                 position, width, height, posStart, posEnd);
     }
 
     static PositionConstants::LaneCorners getColumnPosition(
+        const ViewGeometry& view,
         bool isDrums, float position, uint width, uint height,
         float posStart, float posEnd,
         const PositionConstants::NormalizedCoordinates& colCoords,
         float sizeScale, float fretboardScale = 1.0f,
         int bemaniLaneIdx = -1)
     {
-        return getColumnPosition(isDrums ? RenderType::FOUR_LANE_DRUMS : RenderType::FIVE_FRET,
+        return getColumnPosition(view, isDrums ? RenderType::FOUR_LANE_DRUMS : RenderType::FIVE_FRET,
                                  position, width, height, posStart, posEnd,
                                  colCoords, sizeScale, fretboardScale, bemaniLaneIdx);
     }
 
     // Distance of a column center from the fretboard center, normalized to half
-    // the fretboard width. Range [-1, 1] — used by curvature math (arc = curv*(1-d²)).
+    // the fretboard width. Range [-1, 1], used by curvature math (arc = curv*(1-d²)).
     static float columnDistFromCenter(
         const PositionConstants::NormalizedCoordinates& fbCoords,
         const PositionConstants::NormalizedCoordinates& colCoords)
@@ -95,10 +97,11 @@ public:
     // Compute a Bemani bar rectangle centered on the fretboard at a given position.
     // sizeScale = BAR_SIZE, imageAspect = glyph width/height. Bemani is flat (no foreshorten).
     static juce::Rectangle<float> computeBemaniBarRect(
+        const ViewGeometry& view,
         bool isDrums, float position, uint width, uint height,
         float posEnd, float sizeScale, float imageAspect)
     {
-        auto fbEdge = getFretboardEdge(isDrums, position, width, height,
+        auto fbEdge = getFretboardEdge(view, isDrums, position, width, height,
                                         PositionConstants::HIGHWAY_POS_START, posEnd);
         float fbWidth = fbEdge.rightX - fbEdge.leftX;
         float barFit = bemaniConfig.barFit * bemaniConfig.barLaneW;
@@ -112,6 +115,7 @@ private:
     //==============================================================================
     // Core perspective calculation
     static juce::Rectangle<float> createPerspectiveGlyphRect(
+        const ViewGeometry& view,
         const PositionConstants::PerspectiveParams& perspParams,
         float position,
         float normY1, float normY2,

@@ -179,7 +179,7 @@ void SessionController::updateVisibleSlots()
     {
         if (processor->isReaperHost)
         {
-            // REAPER with no instrument tracks — show nothing, editor draws the hint
+            // REAPER with no instrument tracks, show nothing, editor draws the hint
             *activeSlotCount = 0;
             toolbar->setMultiInstrumentMode(false);
             cb.resized();

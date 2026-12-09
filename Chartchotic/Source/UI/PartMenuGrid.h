@@ -4,6 +4,7 @@
 #include <set>
 #include <vector>
 #include "Theme.h"
+#include "ControlConstants.h"
 
 // The part menu's grid: a row per part, a column per difficulty. A flat tab heads each column
 // and a thin one sits between each part's name and its cells; clicking a tab takes the whole
@@ -12,6 +13,8 @@
 class PartMenuGrid : public juce::Component
 {
 public:
+    static constexpr int columns = difficultyCount;
+
     struct Row
     {
         juce::String name;
@@ -25,7 +28,8 @@ public:
     std::function<void()> onPro;
 
     void setRows(std::vector<Row> r) { rows = std::move(r); repaint(); }
-    // Lit cells as row * 4 + difficulty (0 = Expert).
+    // A cell's key in setLit: its row, then its difficulty column (0 = Expert).
+    static constexpr int cellIndex(int row, int column) { return row * columns + column; }
     void setLit(std::set<int> cells) { lit = std::move(cells); repaint(); }
     void setPro(bool on) { pro = on; repaint(); }
     // Called from inside the toolbar's panel layout, so it must not ask for another layout.
@@ -51,9 +55,9 @@ public:
             const auto tab = columnTab(c);
             g.setColour(tabColour(hovered == Hit { Kind::ColumnTab, -1, c }));
             g.fillRoundedRectangle(tab, px(tabCornerRef));
-            g.setColour(difficultyColour(c));
+            g.setColour(Theme::difficultyColour(c));
             g.setFont(Theme::menuFont(tabFontRef, scale).boldened());
-            g.drawText(letters[c], tab, juce::Justification::centred, false);
+            g.drawText(difficultyLetter(c), tab, juce::Justification::centred, false);
         }
 
         for (int r = 0; r < (int)rows.size(); ++r)
@@ -99,7 +103,7 @@ public:
             for (int c = 0; c < columns; ++c)
             {
                 const auto cell = cellArea(r, c);
-                const bool on = lit.count(r * columns + c) > 0;
+                const bool on = lit.count(cellIndex(r, c)) > 0;
                 const bool hot = hovered == Hit { Kind::Cell, r, c }
                               || hovered == Hit { Kind::RowTab, r, -1 }
                               || hovered == Hit { Kind::ColumnTab, -1, c };
@@ -133,9 +137,6 @@ private:
         bool operator==(const Hit& o) const { return kind == o.kind && row == o.row && column == o.column; }
     };
 
-    static constexpr int columns = 4;
-    static constexpr const char* letters[columns] = { "X", "H", "M", "E" };
-
     std::vector<Row> rows;
     std::set<int> lit;
     bool pro = false;
@@ -165,29 +166,24 @@ private:
     static constexpr float proFontRef = 9.0f;
     static constexpr float proKerning = 0.05f;
     static constexpr float dimAlpha = 0.55f;
+    // Hit slop round the thin tabs and the PRO chip, which are too small to hit exactly.
+    static constexpr float columnTabSlopRef = 1.0f;
+    static constexpr float rowTabSlopRef = 2.0f;
 
     float px(float ref) const { return ref * scale; }
-
-    static juce::Colour difficultyColour(int c)
-    {
-        static const juce::uint32 cols[] = { Theme::red, Theme::orange, Theme::yellow, Theme::green };
-        return juce::Colour(cols[c]);
-    }
 
     static juce::Colour tabColour(bool hot) { return juce::Colour(hot ? Theme::menuTabHot : Theme::menuTab); }
 
     bool rowAnyLit(int r) const
     {
         for (int c = 0; c < columns; ++c)
-            if (lit.count(r * columns + c)) return true;
+            if (lit.count(cellIndex(r, c))) return true;
         return false;
     }
 
-public:
     // Cells hug the right edge; the row tab sits just left of them.
     float cellsLeft() const { return (float)getWidth() - (px(cellWRef) * columns + px(cellGapRef) * (columns - 1)); }
 
-private:
     float gridTop() const { return px(titleRef) + px(titleGapRef); }
     float rowTop(int r) const { return gridTop() + px(tabRef) + px(rowGapRef) + (px(rowRef) + px(rowGapRef)) * (float)r; }
 
@@ -226,11 +222,11 @@ private:
     Hit hitTest(juce::Point<float> p) const
     {
         for (int c = 0; c < columns; ++c)
-            if (columnTab(c).expanded(px(1.0f)).contains(p)) return { Kind::ColumnTab, -1, c };
+            if (columnTab(c).expanded(px(columnTabSlopRef)).contains(p)) return { Kind::ColumnTab, -1, c };
         for (int r = 0; r < (int)rows.size(); ++r)
         {
-            if (rows[(size_t)r].hasPro && proChip(r).expanded(px(2.0f)).contains(p)) return { Kind::Pro, r, -1 };
-            if (rowTab(r).expanded(px(2.0f), 0.0f).contains(p)) return { Kind::RowTab, r, -1 };
+            if (rows[(size_t)r].hasPro && proChip(r).expanded(px(rowTabSlopRef)).contains(p)) return { Kind::Pro, r, -1 };
+            if (rowTab(r).expanded(px(rowTabSlopRef), 0.0f).contains(p)) return { Kind::RowTab, r, -1 };
             for (int c = 0; c < columns; ++c)
                 if (cellArea(r, c).contains(p)) return { Kind::Cell, r, c };
         }
@@ -242,7 +238,7 @@ private:
         const float radius = cell.getHeight() * 0.5f;
         if (on)
         {
-            g.setColour(difficultyColour(c));
+            g.setColour(Theme::difficultyColour(c));
             g.fillRoundedRectangle(cell, radius);
             if (hot)
             {
@@ -257,10 +253,10 @@ private:
             g.fillRoundedRectangle(cell, radius);
             g.setColour(juce::Colour(hot ? Theme::menuCaption : Theme::menuCellRing));
             g.drawRoundedRectangle(cell.reduced(0.5f), radius - 0.5f, 1.0f);
-            g.setColour(difficultyColour(c));
+            g.setColour(Theme::difficultyColour(c));
         }
         g.setFont(Theme::menuFont(cellFontRef, scale).boldened());
-        g.drawText(letters[c], cell, juce::Justification::centred, false);
+        g.drawText(difficultyLetter(c), cell, juce::Justification::centred, false);
     }
 
     void setHovered(Hit h)

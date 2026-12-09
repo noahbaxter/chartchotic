@@ -22,10 +22,10 @@
 #include "Utils/ChartTypes.h"
 #include "Midi/Utils/TimeConverter.h"
 #include "Visual/Utils/LatencySmoother.h"
+#include "Visual/Utils/WaveformTuning.h"
 #include "UI/UpdateChecker.h"
 #include "UI/LookAndFeel/ChartchoticLookAndFeel.h"
 #include "UI/ToolbarComponent.h"
-#include "UI/Controls/WriteModeIcon.h"
 #include "UI/Controls/StripTab.h"
 #include "UI/UpdateBannerComponent.h"
 #include "UI/FooterComponent.h"
@@ -299,6 +299,19 @@ private:
             fn(*slots[i].highway);
     }
 
+    // Every pooled highway of this instance shares the bemani flag, so slot 0 speaks for all.
+    bool bemaniView() const { return slots[0].highway->getViewGeometry().bemani; }
+
+    void applyBemaniMode(bool on)
+    {
+        forAllHighways([on](auto& hw) {
+            auto v = hw.getViewGeometry();
+            v.bemani = on;
+            v.bemaniHwyScale = ViewGeometry::DEFAULT_BEMANI_HWY_SCALE;
+            hw.setViewGeometry(v);
+        });
+    }
+
     void propagateToSlots(const juce::Identifier& prop, const juce::var& value)
     {
         for (int i = 0; i < activeSlotCount; i++)
@@ -309,13 +322,12 @@ private:
     // Custom look and feel
     ChartchoticLookAndFeel chartPreviewLnF;
 
-    // Interaction controller (must be declared before toolbar — toolbar holds a reference)
+    // Interaction controller (must be declared before toolbar, toolbar holds a reference)
     InteractionController interactionController;
 
     // UI Components
     ToolbarComponent toolbar;
-    // Nothing in the app displayed a tooltip before this: the controls stored them and no window
-    // existed to show them. Owned by the editor so every control under it is covered.
+    // The one tooltip window, owned by the editor so every control under it is covered.
     juce::TooltipWindow tooltipWindow { this, TOOLTIP_DELAY_MS };
 
     // Song-scoped time axis beside the highways. Toggleable, so the grid reflows for it
@@ -407,8 +419,6 @@ private:
     // Mirrors the Waveform layer. Off by default: the peak cache costs real time to build, and
     // it builds only while the layer is on.
     bool waveformVisible = false;
-    // Nothing reads the waveform_* properties an old tuning session may have saved: the drawing
-    // comes from the DrawingConstants.h defaults plus the footer's gain.
 
     // No track to read: either the project has no audio yet, or REAPER is not answering.
     static constexpr int WAVEFORM_TRACK_NONE = -1;
@@ -433,8 +443,9 @@ private:
     // master can still overrun it.
     static constexpr double waveformBuildBudgetMs = 1.5;
 
-    // The waveform's gain, in dB off the footer button's wheel, and its focus view. Both saved
-    // per project.
+    // The waveform's gain, opacity and focus view, live for this instance's highways. Each is
+    // mirrored into state on change and read back from it on open, so it saves with the project.
+    Waveform::Tuning waveformTuning;
     void initWaveformGain();
     void initWaveformFocus();
 
@@ -471,13 +482,12 @@ private:
     }
 
     // The two strips of editor chrome that actually change while playing. onFrame repaints
-    // these rather than the whole window, which used to drag the background, toolbar, footer
-    // and strip through the rasteriser on every vblank for nothing.
+    // these rather than the whole window, so the static chrome is not rasterised every vblank.
     juce::Rectangle<int> sectionBannerBounds() const
     {
         return { utilityStripWidth, toolbar.getHeight(),
                  getWidth() - utilityStripWidth,
-                 sectionBannerReserve() + sectionBannerShadowPx + 2 };
+                 sectionBannerReserve() + sectionBannerShadowPx + sectionBannerRepaintSlackPx };
     }
 
     juce::Rectangle<int> fpsOverlayBounds() const
@@ -518,6 +528,9 @@ private:
     static constexpr float sectionBannerMinPt = 13.0f;
     static constexpr float sectionBannerTopGap = 0.5f;    // of its own text height
     static constexpr int sectionBannerShadowPx = 2;
+    static constexpr int sectionBannerRepaintSlackPx = 2;   // antialiased edge below the shadow
+    static constexpr int fpsOverlayRepaintSlackPx = 8;      // the rounded pill drawn outside the text rect
+    static constexpr float minTrackBakeScale = 0.1f;
     // Enough below the section to read as its heading rather than as a second title.
     static constexpr float songBannerScale = 0.62f;
     static constexpr float bannerLineGap = 1.15f;         // of the line's own text height
@@ -653,6 +666,9 @@ private:
     /** Opens the export window, or brings it forward when already open. */
     void showExportDialog();
     std::unique_ptr<ExportWindow> exportWindow;
+    // Read fresh each call: the project keeps being edited while the window is open.
+    ChartExporter liveExporter() { return ChartExporter(audioProcessor.getReaperMidiProvider()); }
+    void rememberExportState(const juce::ValueTree& remembered);
     void applyLatencySetting(int latencyValue);
 
     FrameContext buildFrameContext();
@@ -699,8 +715,7 @@ private:
     // Cache invalidation throttling (for REAPER MIDI edit detection while paused)
     juce::int64 lastCacheInvalidationTicks = 0;
 
-    // Audio monitor: rebuilt from the focused highway's chart a few times a second, or at once
-    // when what it plays changes.
+    // Audio monitor: rebuilt from the focused highway's chart only when what it plays changes.
     void updateMonitor();
 
     // REAPER's master playrate, driven by the toolbar's speed control.

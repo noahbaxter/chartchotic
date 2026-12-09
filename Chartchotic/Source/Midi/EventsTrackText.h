@@ -8,8 +8,8 @@
 
         The track carries far more than song structure: crowd cues, camera
         shots, lighting, hand maps, drum mixes. Matching a prefix at each place
-        that cares is how `[chorus]` and `[verse]` — which are singalong cues,
-        not sections — end up one typo away from being treated as structure.
+        that cares is how `[chorus]` and `[verse]`, which are singalong cues,
+        not sections, end up one typo away from being treated as structure.
         So every event is classified once, here, and each caller takes the kinds
         it wants.
 

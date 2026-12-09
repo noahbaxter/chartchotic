@@ -4,14 +4,7 @@
 
 #include "../Theme.h"
 
-/**
-    The look for the small menus that open off a value or a gear.
-
-    JUCE's default popup is a system-grey list, which beside a dark coral
-    window looks like something another application opened. These menus are
-    part of the control that opened them, so they are drawn the way the rest
-    of the window is: dark, quiet, coral where something is chosen.
-*/
+// The small menus that open off a value or a gear, drawn dark with coral for the chosen item.
 class MenuLookAndFeel : public juce::LookAndFeel_V4
 {
 public:
@@ -32,7 +25,7 @@ public:
         g.setColour(juce::Colour(Theme::darkBg));
         g.fillRoundedRectangle(bounds, corner);
 
-        g.setColour(juce::Colours::white.withAlpha(Theme::borderAlpha));
+        g.setColour(Theme::border());
         g.drawRoundedRectangle(bounds.reduced(0.5f), corner, 1.0f);
     }
 
@@ -70,7 +63,7 @@ public:
         {
             auto line = area.reduced(itemHeight / 2, 0).withHeight(1)
                             .withY(area.getCentreY());
-            g.setColour(juce::Colours::white.withAlpha(Theme::borderAlpha));
+            g.setColour(Theme::border());
             g.fillRect(line);
             return;
         }
@@ -114,7 +107,7 @@ public:
         }
 
         g.setColour(juce::Colour(isActive ? Theme::textWhite : Theme::textDim)
-                        .withMultipliedAlpha(isActive ? 1.0f : 0.4f));
+                        .withMultipliedAlpha(isActive ? 1.0f : Theme::disabledMenuItemAlpha));
         g.drawText(label, row, juce::Justification::centredLeft, true);
     }
 

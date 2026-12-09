@@ -85,9 +85,9 @@ public:
     }
 
 private:
-    static constexpr int itemCount = 5;
     static constexpr int tracksIndex = (int)Page::Tracks;
-    static constexpr int exportIndex = 4;
+    static constexpr int exportIndex = (int)Page::Settings + 1;   // after the last page
+    static constexpr int itemCount = exportIndex + 1;
     static constexpr float cellRef = 52.0f;
     static constexpr float iconRef = 20.0f;
     static constexpr float iconCentreRef = 20.0f;     // from the cell's top
@@ -113,7 +113,12 @@ private:
     std::array<juce::String, itemCount> labels { "Layers", "Look", "Tracks", "Settings", "Export" };
 
     bool shown(int i) const { return reaperItems || (i != tracksIndex && i != exportIndex); }
-    int pageCount() const { return reaperItems ? 4 : 3; }
+    int pageCount() const
+    {
+        int n = 0;
+        for (int i = 0; i < exportIndex; ++i) if (shown(i)) ++n;
+        return n;
+    }
 
     // The pages stack from the top, skipping any not shown; Export sits at the foot.
     juce::Rectangle<float> cellBounds(int i) const

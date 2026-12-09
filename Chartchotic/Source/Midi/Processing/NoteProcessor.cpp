@@ -2,7 +2,7 @@
   ==============================================================================
 
     NoteProcessor.cpp
-    Raw MIDI note storage — no gem calculation, no pitch filtering.
+    Raw MIDI note storage, no gem calculation, no pitch filtering.
 
   ==============================================================================
 */

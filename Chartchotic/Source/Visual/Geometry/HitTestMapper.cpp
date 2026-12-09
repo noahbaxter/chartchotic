@@ -24,17 +24,17 @@ using namespace PositionConstants;
 HitTestResult HitTestMapper::hitTest(float screenX, float screenY,
                                      uint viewportWidth, uint viewportHeight,
                                      double windowStartTime, double windowEndTime,
-                                     Part activePart, float farFadeEnd,
+                                     Part activePart, const ViewGeometry& view, float farFadeEnd,
                                      float fretboardScale,
                                      const PositionConstants::NormalizedCoordinates* laneCoords) const
 {
     HitTestResult result;
 
     float position = invertYToPosition(screenY, viewportWidth, viewportHeight,
-                                       activePart, farFadeEnd);
+                                       activePart, view, farFadeEnd);
 
     // Clamp at the visible highway bottom (HIGHWAY_POS_START).
-    // Negative positions are valid — they're "in front of" the strikeline.
+    // Negative positions are valid, they're "in front of" the strikeline.
     // PPQ floor at 0 is applied downstream when converting to absolute time.
     if (position < HIGHWAY_POS_START)
         position = HIGHWAY_POS_START;
@@ -43,7 +43,7 @@ HitTestResult HitTestMapper::hitTest(float screenX, float screenY,
     result.normalizedPosition = position;
     result.timeFromCursor = (double)position * windowTimeSpan + windowStartTime;
     result.laneIndex = identifyLane(screenX, position, viewportWidth, viewportHeight,
-                                    activePart, fretboardScale, laneCoords);
+                                    activePart, view, fretboardScale, laneCoords);
     result.valid = true;
 
     return result;
@@ -53,11 +53,11 @@ HitTestResult HitTestMapper::hitTest(float screenX, float screenY,
 // Bemani mode Y inversion (linear)
 // =============================================================================
 
-static float invertYBemani(float screenY, uint viewportHeight, float farFadeEnd)
+static float invertYBemani(float screenY, uint viewportHeight, float bemaniHwyScale)
 {
     float strikePixelY = (float)viewportHeight * bemaniConfig.strikelinePos;
     float pixelsPerUnit = REFERENCE_HEIGHT * bemaniConfig.strikelinePos
-                        / std::max(0.1f, farFadeEnd);
+                        / std::max(0.1f, bemaniHwyScale);
 
     // Forward: yPos = strikePixelY - position * pixelsPerUnit
     // Inverse: position = (strikePixelY - yPos) / pixelsPerUnit
@@ -84,7 +84,7 @@ static float invertYBemani(float screenY, uint viewportHeight, float farFadeEnd)
 //
 // Forward/inverse divergence above the vanishing-point line (yPos < A):
 //   The forward path compresses position 1..farFadeEnd into a tiny screen
-//   strip ([0, A] — typically ~2px). The asymptotic inverse can technically
+//   strip ([0, A], typically ~2px). The asymptotic inverse can technically
 //   resolve clicks in that strip back to position > 1, but the user can't
 //   reliably target 2 pixels. Instead, we linearly interpolate position
 //   from 1.0 (at progress=0) to farFadeEnd (at the viewport top edge,
@@ -144,10 +144,10 @@ static float invertYPerspective(float screenY, uint viewportWidth, uint viewport
 // =============================================================================
 
 float HitTestMapper::invertYToPosition(float screenY, uint viewportWidth, uint viewportHeight,
-                                       Part activePart, float farFadeEnd) const
+                                       Part activePart, const ViewGeometry& view, float farFadeEnd) const
 {
-    if (PositionMath::bemaniMode)
-        return invertYBemani(screenY, viewportHeight, farFadeEnd);
+    if (view.bemani)
+        return invertYBemani(screenY, viewportHeight, view.bemaniHwyScale);
     else
         return invertYPerspective(screenY, viewportWidth, viewportHeight, activePart, farFadeEnd);
 }
@@ -158,7 +158,7 @@ float HitTestMapper::invertYToPosition(float screenY, uint viewportWidth, uint v
 
 int HitTestMapper::identifyLane(float screenX, float position,
                                 uint viewportWidth, uint viewportHeight,
-                                Part activePart, float fretboardScale,
+                                Part activePart, const ViewGeometry& view, float fretboardScale,
                                 const PositionConstants::NormalizedCoordinates* laneCoordsOverride) const
 {
     // Lane count comes from the part's render config. Lane coords come from the caller's
@@ -171,9 +171,9 @@ int HitTestMapper::identifyLane(float screenX, float position,
     const auto* laneCoords = laneCoordsOverride ? laneCoordsOverride : config->bezierLaneCoords;
     const bool isDrums = isDrumLike(activePart);
 
-    // Outside fretboard — left = open/kick, right = last lane (or the 2x-kick column).
+    // Outside fretboard, left = open/kick, right = last lane (or the 2x-kick column).
     auto fbEdge = PositionMath::getFretboardEdge(
-        rt, position, viewportWidth, viewportHeight,
+        view, rt, position, viewportWidth, viewportHeight,
         HIGHWAY_POS_START, HIGHWAY_POS_END);
 
     if (screenX < fbEdge.leftX)
@@ -191,10 +191,10 @@ int HitTestMapper::identifyLane(float screenX, float position,
     for (int i = numLanes - 1; i >= 1; i--)
     {
         auto corners = PositionMath::getColumnPosition(
-            rt, position, viewportWidth, viewportHeight,
+            view, rt, position, viewportWidth, viewportHeight,
             HIGHWAY_POS_START, HIGHWAY_POS_END,
             laneCoords[i], GEM_SIZE, fretboardScale,
-            PositionMath::bemaniMode ? i : -1);
+            view.bemani ? i : -1);
         if (screenX >= corners.leftX)
             return i;
     }

@@ -15,7 +15,7 @@ public:
     void paintButton(juce::Graphics& g, bool hovered, bool held) override
     {
         if (isPanelVisible())
-            paintOpenTab(g, getLocalBounds().toFloat(), Theme::cornerRadius);
+            paintOpenTab(g, getLocalBounds().toFloat(), Theme::metrics(*this).cornerRadius);
         else
             getLookAndFeel().drawButtonBackground(g, *this, juce::Colour(Theme::darkBg),
                                                   hovered, held);

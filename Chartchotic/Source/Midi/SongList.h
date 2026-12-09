@@ -11,8 +11,8 @@
  *
  * Items MAY NOT OVERLAP. One position is in at most one song, so which song you are in is a
  * fact about where the playhead is rather than something to choose, and the feature carries no
- * selection state at all. `UtilityStripComponent::songAt` depends on this directly: it returns
- * the first match and stops.
+ * selection state at all. `indexAt` depends on this directly: the only tie it settles is a
+ * shared boundary.
  *
  * An earlier draft allowed overlap, so that a gapless album could be twelve per-song items plus
  * one spanning all of them. That bought one arrangement and cost a selection model, column
@@ -20,7 +20,7 @@
  * end to end is the arrangement people actually build.
  *
  * Nothing here rejects an overlapping item; the invariant is assumed, not enforced. Two items
- * that do overlap resolve to whichever sorts first, which is a wrong answer rather than a
+ * that do overlap resolve to whichever starts later, which is a wrong answer rather than a
  * crash.
  */
 class SongList
@@ -62,6 +62,19 @@ public:
     {
         return index >= 0 && index < (int)songs.size() ? &songs[(size_t)index] : nullptr;
     }
+
+    // The song `qn` is in, or -1 in a gap. Both edges count, to the tick; where one song ends
+    // exactly as the next starts, the point is the next song's. Searched from the back so the
+    // later start wins that tie.
+    int indexAt(double qn) const
+    {
+        for (int i = (int)songs.size() - 1; i >= 0; --i)
+            if (GridMath::within(qn, songs[(size_t)i].startQN, songs[(size_t)i].endQN))
+                return i;
+        return -1;
+    }
+
+    const Song* songAt(double qn) const { return at(indexAt(qn)); }
 
 private:
     // Nothing anyone chose. Blank is the obvious case; "EVENTS" is the one REAPER hands you,

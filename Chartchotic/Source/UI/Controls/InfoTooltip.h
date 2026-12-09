@@ -58,7 +58,7 @@ public:
 
         // Measure text to size the card
         int maxW = juce::jmin(280, topLevel->getWidth() - 20);
-        float fontH = juce::jmax(10.0f, Theme::fontSize * 0.85f);
+        float fontH = juce::jmax(10.0f, Theme::metrics(relativeTo).fontSize * 0.85f);
         auto font = Theme::getUIFont(fontH);
 
         int padX = juce::roundToInt(fontH * 0.8f);

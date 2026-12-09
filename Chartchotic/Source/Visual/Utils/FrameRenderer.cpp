@@ -34,14 +34,12 @@ namespace Render
 
             juce::Rectangle<float> rect(cx - w * 0.5f, cy - h * 0.5f, w, h);
 
-            int order = sprite.drawOrder;
-            int col   = juce::jlimit(0, MAX_DRAW_COLUMNS - 1, sprite.drawColumn);
             float opacity = sprite.opacity;
             const juce::Image* img = sprite.image;
 
             juce::Colour tint = sprite.tint;
             auto clipHalf = sprite.clipHalf;
-            drawCalls[order][col].push_back([img, opacity, rect, tint, clipHalf](juce::Graphics& g) {
+            drawCallBucket(drawCalls, sprite.drawOrder, sprite.drawColumn).push_back([img, opacity, rect, tint, clipHalf](juce::Graphics& g) {
                 g.setOpacity(opacity);
                 if (clipHalf != ClipHalf::None)
                 {

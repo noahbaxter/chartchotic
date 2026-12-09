@@ -1,7 +1,11 @@
 #include "Shortcuts.h"
+#include "../Utils/SupportPaths.h"
 
 namespace
 {
+    // F1 to F12, the function keys every keyboard has.
+    constexpr int kFunctionKeyCount = 12;
+
     struct NamedKey { const char* name; int code; };
 
     // The first name for a code is the one written back out.
@@ -105,12 +109,7 @@ Shortcuts::Shortcuts()
 
 juce::File Shortcuts::file()
 {
-    auto dir = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory);
-#if JUCE_MAC
-    return dir.getChildFile("Application Support/Chartchotic/shortcuts.ini");
-#else
-    return dir.getChildFile("Chartchotic/shortcuts.ini");
-#endif
+    return chartchoticSupportDir().getChildFile("shortcuts.ini");
 }
 
 void Shortcuts::reloadIfChanged()
@@ -127,9 +126,19 @@ void Shortcuts::reloadIfChanged()
     if (modTime == loadedModTime) return;
     loadedModTime = modTime;
 
-    juce::StringArray errors;
-    loadFromText(f.loadFileAsString(), &errors);
-    for (const auto& e : errors) DBG("shortcuts.ini: " + e);
+    loadErrors.clear();
+    loadFromText(f.loadFileAsString(), &loadErrors);
+}
+
+juce::String Shortcuts::takeLoadErrors()
+{
+    if (loadErrors.isEmpty()) return {};
+
+    auto summary = "shortcuts.ini " + loadErrors[0];
+    if (loadErrors.size() > 1)
+        summary << " (and " << (loadErrors.size() - 1) << " more)";
+    loadErrors.clear();
+    return summary;
 }
 
 WriteCommand Shortcuts::resolve(bool writeModeActive, const juce::KeyPress& key)
@@ -254,7 +263,7 @@ std::optional<Shortcuts::Chord> Shortcuts::parseChord(const juce::String& text)
     if (key.length() >= 2 && (key[0] == 'F' || key[0] == 'f') && key.substring(1).containsOnly("0123456789"))
     {
         const int n = key.substring(1).getIntValue();
-        if (n < 1 || n > 12) return std::nullopt;
+        if (n < 1 || n > kFunctionKeyCount) return std::nullopt;
         chord.keyCode = juce::KeyPress::F1Key + n - 1;
         return chord;
     }
@@ -274,7 +283,8 @@ juce::String Shortcuts::chordText(const Chord& chord)
 
     for (const auto& n : kNamedKeys)
         if (n.code == chord.keyCode) return out + n.name;
-    if (chord.keyCode >= juce::KeyPress::F1Key && chord.keyCode <= juce::KeyPress::F1Key + 11)
+    if (chord.keyCode >= juce::KeyPress::F1Key
+        && chord.keyCode < juce::KeyPress::F1Key + kFunctionKeyCount)
         return out + "F" + juce::String(chord.keyCode - juce::KeyPress::F1Key + 1);
     return out + juce::String::charToString((juce::juce_wchar)chord.keyCode);
 }

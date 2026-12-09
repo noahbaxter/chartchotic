@@ -24,6 +24,7 @@
 #include "../Utils/Frame.h"
 #include "../Utils/FrameRenderer.h"
 #include "../Utils/GemLookup.h"
+#include "../Utils/VisibleBounds.h"
 #include "HighwayRenderer.h"
 
 namespace PositionConstants { struct RenderTypeConfig; }
@@ -49,7 +50,7 @@ public:
     PositionConstants::ElementScale gemScale = PositionConstants::GEM_SCALE;
     PositionConstants::ElementScale barScale = PositionConstants::BAR_SCALE;
     PositionConstants::GemTypeScales gemTypeScales;
-    // Scene-side arrays referenced via const-pointer — no per-frame copy.
+    // Scene-side arrays referenced via const-pointer, no per-frame copy.
     // Initialized to compile-time defaults; SceneRenderer::paint repoints
     // to its (mutable) arrays so debug-panel edits flow through.
     const PositionConstants::OverlayAdjust* overlayAdjusts = PositionConstants::OVERLAY_DEFAULTS;
@@ -58,7 +59,7 @@ public:
     // Active highway's lane coords are held by HighwayRenderer (set per-part by
     // SceneRenderer); resScale (ColumnAdjust::z reads) too.
     float gemZOffset = 0.0f;
-    float cymZOffset = 0.0f;  // Drums only — cymbals tuned separately from toms
+    float cymZOffset = 0.0f;  // Drums only, cymbals tuned separately from toms
     float barZOffset = 0.0f;
     float strikePosGem = 0.0f;
     float strikePosBar = 0.0f;
@@ -161,6 +162,12 @@ private:
     juce::Rectangle<float> overviewTickRect(uint column, const GemWrapper& gw, float position) const;
     static void pushOverviewTick(DrawCallMap& map, DrawOrder order, uint column,
                                  juce::Rectangle<float> tick, juce::Colour colour);
+    // Tick sizes as fractions of the lane's width at its row.
+    static constexpr float OVERVIEW_TICK_INSET = 0.08f;         // each side, hand lanes only
+    static constexpr float OVERVIEW_TICK_HEIGHT = 0.16f;
+    static constexpr float OVERVIEW_BAR_TICK_HEIGHT = 0.012f;   // a bar's lane is the whole board
+    static constexpr float OVERVIEW_TICK_MIN_HEIGHT_PX = 1.5f;
+    static constexpr float OVERVIEW_HITBOX_MIN_HEIGHT_PX = 8.0f;
     void appendGemSprites(uint gemColumn, const GemWrapper& gemWrapper, float position,
                           double frameTime, const SharedFrameContext& ctx,
                           Render::Frame& outFrame,
@@ -169,13 +176,14 @@ private:
                           FlamHalf flamHalf = FlamHalf::None);
     // Bemani path: flat / no perspective. Builds and draws its own single-gem
     // Frame directly (anchor at gem's screen position, scale 1.0). Doesn't
-    // contribute to the shared composite — bemani has no chord-stack drift.
+    // contribute to the shared composite, bemani has no chord-stack drift.
     void drawGemBemani(uint gemColumn, const GemWrapper& gemWrapper, float position,
                        double frameTime, juce::Image* glyphImage, bool barNote, float opacity,
                        bool kickFlam);
 
     const PositionConstants::OverlayAdjust& getOverlayAdjustForGem(Gem gem, bool isDrums, bool hiHat, bool hiHatOpen) const;
     juce::Image* activationRecut(juce::Image* image, uint gemColumn, Gem gem) const;
+    juce::Image* overlayFor(uint gemColumn, const GemWrapper& gemWrapper, bool barNote, bool isDrums) const;
 
     // True when this gem renders the elite Hi-Hat gem art (col 2, not star-power, not Indifferent)
     // -- mirrors getDrumGlyphImage's hi-hat branch so the overlay adjust matches the drawn glyph.
@@ -186,7 +194,7 @@ private:
 
     // Replace gem (and optional overlay) sprite images with cached curved variants
     // and adjust their height/offsetY accordingly. Shared between perspective and
-    // bemani paths — anchorX/anchorY supply the path-specific overlay baseline
+    // bemani paths, anchorX/anchorY supply the path-specific overlay baseline
     // (strikeOffsetX / zOff+arc for perspective; 0 / 0 for bemani).
     struct CurvedSwapArgs
     {
@@ -206,28 +214,25 @@ private:
     void applyCurvedImageSwap(Render::Frame& frame, int gemIdx, int ovlIdx,
                               const CurvedSwapArgs& args);
 
-    // Curved note image cache (per (image, column, isDrums))
-    //
-    // Every field is a fraction of the gem's FULL source canvas as drawn, so the draw site
-    // rebuilds the rect without knowing what the bake trimmed or padded. Expressing it against
-    // the canvas rather than against the bake is what makes the numbers scale-invariant: the
-    // old `contentFraction = srcH/destH` was a ratio against a padding of `ceil(maxShift) + 2`
-    // whole pixels, which is 6.25% of a 32px bake and 3.1% of a 64px one, so both the height
-    // and the offset stepped at every bucket boundary and the gem jumped as it travelled.
+    // Curved note image cache. Every field is a fraction of the gem's FULL source canvas as drawn,
+    // not of the bake, so the numbers stay put across size buckets and the gem does not jump.
     struct CurvedImageEntry
     {
         juce::Image image;
+        // Pins the source pixels so their address, the cache key, cannot be reused while cached.
+        juce::ImagePixelData::Ptr source;
         float wFraction = 1.0f;        // baked width  / full canvas width
         float hFraction = 1.0f;        // baked height / full canvas height
         float xOffsetFraction = 0.0f;  // bake centre - canvas centre, over canvas width
         float yOffsetFraction = 0.0f;  // bake centre - canvas centre, over canvas height
     };
 
-    // Cache key includes curvature (quantized to 1e-4) so dragging the curvature
-    // slider between two values doesn't thrash the cache on every change.
+    // Keyed by pixel data, not the juce::Image*: highways share one AssetManager, and another
+    // highway's rescale can free and reuse an image node this cache still holds.
+    // Curvature is quantized to 1e-4 so dragging the slider doesn't thrash the cache.
     struct CurveKey
     {
-        juce::Image* src;
+        const juce::ImagePixelData* src;
         int column;
         bool isDrums;
         int curvatureQ;   // curvature * 10000, rounded
@@ -257,8 +262,7 @@ private:
     // 43.5% visible and hopos 22.9%, so 2.3x of every gem blit was blending nothing. The bake
     // keeps only the visible box and the entry's fractions put it back where it belongs.
     static constexpr juce::uint8 CURVE_VISIBLE_ALPHA = 2;
-    const juce::Rectangle<int>& visibleBoundsOf(juce::Image* src);
-    std::map<std::tuple<void*, int, int>, juce::Rectangle<int>> visibleBoundsCache;
+    VisibleBoundsCache visibleBounds { CURVE_VISIBLE_ALPHA };
 
     // When set, getCurvedImage warps across THESE coords instead of a single lane's. Only the
     // elite Stomp/Splash bar uses it, which spans the ~3-lane pedal zone (off-centre), so its

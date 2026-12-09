@@ -92,8 +92,8 @@ public:
 
     // The colours this part is drawn with, from the process-wide store. Nothing has to be
     // told a palette changed: the cache is keyed by the colour itself, so an edited lane asks
-    // for a colour that simply has no bake yet and the old entry is left alone rather than
-    // freed under a pointer the renderer is still holding.
+    // for a colour that simply has no bake yet, and that bake is when colours no palette uses
+    // any more give up their pixels.
     const LaneColours::Palette& paletteFor(Part part) const
     {
         return PartPalettes::global().forPart(part);
@@ -113,43 +113,27 @@ public:
     // Bar/Open notes. The coloured ones name the default palette's entry; a part's own kick
     // and open colours come through barGem from the glyph getters, which know the part.
     juce::Image* getBarKickImage()   { return barGem(BarVariant::Kick,   LaneColours::kick); }
-    juce::Image* getBarKick2xImage() { return barGem(BarVariant::Kick2x, LaneColours::kick2x); }
     juce::Image* getBarOpenImage()   { return barGem(BarVariant::Open,   LaneColours::openBar); }
     juce::Image* getBarWhiteImage() { return &barWhiteImage; }
     juce::Image* getBarKickEliteImage()   { return barGem(BarVariant::KickElite,   LaneColours::kick); }
-    juce::Image* getBarKick2xEliteImage() { return barGem(BarVariant::Kick2xElite, LaneColours::kick2x); }
     juce::Image* getBarWhiteEliteImage()  { return &barWhiteEliteImage; }
     juce::Image* getBarKickAccentImage()   { return barGem(BarVariant::KickAccent,   LaneColours::kick); }
-    juce::Image* getBarKick2xAccentImage() { return barGem(BarVariant::Kick2xAccent, LaneColours::kick2x); }
-    juce::Image* getBarKickGhostImage()    { return barGem(BarVariant::KickGhost,    LaneColours::kick); }
-    juce::Image* getBarKick2xGhostImage()  { return barGem(BarVariant::Kick2xGhost,  LaneColours::kick2x); }
     juce::Image* getBarWhiteAccentImage()  { return &barWhiteAccentImage; }
     // Elite hi-hat pedal bars, drawn on cols 10 / 11.
     juce::Image* getBarStompImage() { return &barStompImage; }
     juce::Image* getBarSplashImage() { return &barSplashImage; }
 
-    // Cymbal notes. The colours are bakes off the metallic master, so these name the default
-    // palette's entry rather than an image of their own; white keeps its PNG.
-    juce::Image* getCymBlueImage() { return laneGem(GemFamily::Cymbal, LaneColours::blue); }
-    juce::Image* getCymGreenImage() { return laneGem(GemFamily::Cymbal, LaneColours::green); }
-    juce::Image* getCymRedImage() { return laneGem(GemFamily::Cymbal, LaneColours::red); }
+    // Cymbal notes. The colours are bakes off the metallic master, so yellow names the default
+    // palette's entry rather than an image of its own; white keeps its PNG.
     juce::Image* getCymWhiteImage() { return &cymWhiteImage; }
     juce::Image* getCymYellowImage() { return laneGem(GemFamily::Cymbal, LaneColours::yellow); }
-    juce::Image* getCymPurpleImage() { return laneGem(GemFamily::Cymbal, LaneColours::purple); }
     // Elite hi-hat: extracted gold art used as-is (not tinted), replaces the yellow cym on the Hi-Hat lane.
     juce::Image* getCymHiHatClosedImage() { return &cymHiHatClosedImage; }
     juce::Image* getCymHiHatOpenImage() { return &cymHiHatOpenImage; }
 
     // HOPO notes
-    juce::Image* getHopoBarOpenImage() { return barGem(BarVariant::OpenHopo, LaneColours::openBar); }
     juce::Image* getHopoBarWhiteImage() { return &barWhiteImage; }  // TODO: create unique asset
-    juce::Image* getHopoBlueImage() { return laneGem(GemFamily::Hopo, LaneColours::blue); }
-    juce::Image* getHopoGreenImage() { return laneGem(GemFamily::Hopo, LaneColours::green); }
-    juce::Image* getHopoOrangeImage() { return laneGem(GemFamily::Hopo, LaneColours::orange); }
-    juce::Image* getHopoRedImage() { return laneGem(GemFamily::Hopo, LaneColours::red); }
     juce::Image* getHopoWhiteImage() { return &hopoWhiteImage; }
-    juce::Image* getHopoYellowImage() { return laneGem(GemFamily::Hopo, LaneColours::yellow); }
-    juce::Image* getHopoPurpleImage() { return laneGem(GemFamily::Hopo, LaneColours::purple); }
 
     // Lane graphics
     juce::Image* getLaneEndImage() { return &laneEndImage; }
@@ -160,19 +144,13 @@ public:
     juce::Image* getMarkerBeatImage() { return &markerBeatImage; }
     juce::Image* getMarkerHalfBeatImage() { return &markerHalfBeatImage; }
     juce::Image* getMarkerMeasureImage() { return &markerMeasureImage; }
-    // Write-mode boosted variants — alpha amplified at load time so write
+    // Write-mode boosted variants, alpha amplified at load time so write
     // mode anchors render at full opacity through the same sprite path.
     juce::Image* getMarkerMeasureWriteImage() { return &markerMeasureWriteImage; }
     juce::Image* getMarkerBeatWriteImage()    { return &markerBeatWriteImage; }
 
     // Regular notes
-    juce::Image* getNoteBlueImage() { return laneGem(GemFamily::Note, LaneColours::blue); }
-    juce::Image* getNoteGreenImage() { return laneGem(GemFamily::Note, LaneColours::green); }
-    juce::Image* getNoteOrangeImage() { return laneGem(GemFamily::Note, LaneColours::orange); }
-    juce::Image* getNoteRedImage() { return laneGem(GemFamily::Note, LaneColours::red); }
     juce::Image* getNoteWhiteImage() { return &noteWhiteImage; }
-    juce::Image* getNoteYellowImage() { return laneGem(GemFamily::Note, LaneColours::yellow); }
-    juce::Image* getNotePurpleImage() { return laneGem(GemFamily::Note, LaneColours::purple); }
 
     // Ghost cursor blanks (write-mode hover preview)
     juce::Image* getNoteBlankImage() { return &noteBlankImage; }
@@ -188,7 +166,7 @@ public:
     juce::Image* getOverlayNoteGhostImage() { return &overlayNoteGhostImage; }
     juce::Image* getOverlayNoteTapImage() { return &overlayNoteTapImage; }
 
-    // Sustain graphics (open only — colored sustains drawn flat by SustainRenderer)
+    // Sustain graphics (open only, colored sustains drawn flat by SustainRenderer)
     juce::Image* getSustainOpenWhiteImage() { return &sustainOpenWhiteImage; }
     juce::Image* getSustainOpenImage() { return &sustainOpenImage; }
 
@@ -206,7 +184,7 @@ public:
     juce::Image* getHitAnimationFrameTinted(int frameNumber, juce::Colour tint);
     // Star-power flare is the untinted greyscale "smoke" master itself.
     juce::Image* getHitFlareWhiteImage() { return &hitFlareWhite; }
-    // Guitar tap flare — the shared purple.
+    // Guitar tap flare, the shared purple.
     juce::Image* getHitFlarePurpleImage();
     // Per-lane flare: tint the one greyscale smoke master by the lane's colour
     // (getLaneColour is part- and lane-count-generic), so any highway lights up
@@ -235,6 +213,7 @@ public:
         const auto& stock = open ? LaneColours::openBar
                                  : (twoX ? LaneColours::kick2x : LaneColours::kick);
 
+        // Bright alone: the re-hue only reads the bright end, so a dark-only edit changes nothing.
         if (live.bright == stock.bright) return base;
         return getTintedGlyph(base, LaneColours::bright(live), 0.0f);
     }
@@ -275,7 +254,16 @@ private:
     juce::Image barSplashImage;          // Elite hi-hat pedal bar, white body + gold keyline (col 11)
 
     // Tinted glyph cuts, keyed by the glyph they came from, the colour applied, and the pull.
-    std::map<std::tuple<const juce::Image*, juce::uint32, int>, juce::Image> tintedGlyphs;
+    // A source pointer only means the same pixels until rescaleForWidth swaps or frees them, so
+    // the map is emptied there. Between resizes an over-limit cut gives up its pixels but keeps
+    // its node, so a pointer already handed out never dangles.
+    struct TintedGlyph { juce::Image image; juce::uint64 lastUsed = 0; };
+    std::map<std::tuple<const juce::Image*, juce::uint32, int>, TintedGlyph> tintedGlyphs;
+    juce::uint64 tintUseClock = 0;
+    // Well above one frame's working set (activation recuts plus toolbar icons), so the cut
+    // released is never one already drawn this frame.
+    static constexpr size_t tintedGlyphLiveLimit = 64;
+    void releaseOldestTintedGlyph();
 
     // The greyscale masters every lane colour is baked from, kept at full resolution: a bake
     // for a colour nobody has asked for yet has to come from somewhere.
@@ -292,14 +280,26 @@ private:
     std::map<std::pair<int, juce::uint32>, LaneGem> laneGems;
     std::map<std::pair<int, juce::uint32>, LaneGem> barGems;   // board-wide, so scaled differently
 
-    // Colours nobody is drawing any more just sit there, so the cache is trimmed at the one
-    // moment every pointer into it is being replaced anyway: a resize.
+    // A colour no palette uses loses its pixels on the next new bake (releaseUnusedColours);
+    // its emptied node, and everything past the limit, goes on a resize, the one moment every
+    // pointer into the cache is being replaced anyway.
     static constexpr size_t laneGemCacheLimit = 64;
+    void releaseUnusedColours();
 
     // One answer to how wide a lane-class source should be, so a gem baked mid-session lands
     // at the same size as one rescaled on resize.
-    static int laneWidthFor(int viewportWidth) { return std::max(200, viewportWidth / 3); }
-    static int fullBoardWidthFor(int viewportWidth) { return std::max(200, viewportWidth / 2); }
+    static constexpr int minScaledAssetWidth = 200;
+    // Widest lane gem box: 4-lane drums, at roughly a third of the board.
+    static constexpr int laneWidthDivisor = 3;
+    static constexpr int fullBoardWidthDivisor = 2;
+    static int laneWidthFor(int viewportWidth)
+    {
+        return std::max(minScaledAssetWidth, viewportWidth / laneWidthDivisor);
+    }
+    static int fullBoardWidthFor(int viewportWidth)
+    {
+        return std::max(minScaledAssetWidth, viewportWidth / fullBoardWidthDivisor);
+    }
 
     // Cymbal notes
     juce::Image cymWhiteImage;

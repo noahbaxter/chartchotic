@@ -53,8 +53,8 @@ private:
 
     int writerTrack() const;
     int sessionTrack() const;
-    void invalidatePart();
-    void invalidateEvents();
+    // A batch delete of the note starting exactly at qn, never one whose body merely covers it.
+    void deleteNoteStartingAt(int track, double qn, int pitch);
 
     std::optional<double> codaQN(double qn) const;
 

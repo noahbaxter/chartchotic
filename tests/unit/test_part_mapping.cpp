@@ -419,6 +419,29 @@ TEST_CASE("PartMapping - an old single-track waveform setting becomes the global
     REQUIRE(restored.audioSources(Part::GUITAR) == std::vector<int>{ 5 });
 }
 
+TEST_CASE("PartMapping - a track saved twice still loads as picked", "[partmapping]")
+{
+    juce::ValueTree tree("partPins");
+    tree.setProperty("waveform", 5, nullptr);
+
+    juce::ValueTree global("audio");
+    global.setProperty("track", 5, nullptr);
+    tree.appendChild(global, nullptr);
+
+    for (int copy = 0; copy < 2; ++copy)
+    {
+        juce::ValueTree row("partaudio");
+        row.setProperty("part", trackNameFor(Part::DRUMS), nullptr);
+        row.setProperty("track", 3, nullptr);
+        tree.appendChild(row, nullptr);
+    }
+
+    PartMapping::Map restored;
+    restored.readFrom(tree);
+    REQUIRE(restored.globalAudioSources() == std::vector<int>{ 5 });
+    REQUIRE(restored.audioSources(Part::DRUMS) == std::vector<int>{ 3 });
+}
+
 TEST_CASE("PartMapping - only mappable parts get a column", "[partmapping]")
 {
     const auto parts = PartMapping::columnParts();

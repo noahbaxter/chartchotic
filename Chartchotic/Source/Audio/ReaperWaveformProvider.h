@@ -59,8 +59,6 @@ public:
         releaseAccessor();
     }
 
-    const std::vector<int>& getSources() const { return sources; }
-
     static juce::String describe(const std::vector<int>& set)
     {
         if (set.empty()) return "nothing";
@@ -85,25 +83,14 @@ public:
     // cache alone would miss the moment of peak use, which is exactly the moment that matters.
     size_t approxBytes() const { return peaks.approxBytes() + staging.approxBytes(); }
 
-    // Whether the cache covers the whole source yet. The renderer draws what exists either
-    // way; this is for the debug readout.
-    bool isComplete() const { return complete; }
-
 private:
     // How much audio one read asks for. Small on purpose: the budget is only checked between
     // chunks, so a chunk is the longest the build can overrun by, and reading the master means
     // REAPER rendering that much of the mix on the message thread.
     static constexpr double CHUNK_SECONDS = 0.25;
 
-    /*
-        Read order. Front to back made a source change late in a song a wait of several seconds
-        for audio nobody was looking at, so each chunk is the first unread one from a little
-        behind the playhead onwards, then wrapping round to the start. Asked again for every
-        chunk, so a seek mid-build turns the build to follow it.
-
-        The stretch behind covers the bottom of the board and a short step back; the board shows
-        what is ahead, so that is where nearly all of the reading goes first.
-    */
+    // Each chunk is the first unread one from this far behind the playhead onwards, then wrapping
+    // to the start, so what is on screen fills first and a seek mid-build turns the build with it.
     static constexpr double FOCUS_BEHIND_SECONDS = 2.0;
 
     // How much audio to run through the band filters, and throw away, before a chunk that does
@@ -114,6 +101,9 @@ private:
     // How often to ask whether the audio moved. Every frame would be a needless API call for
     // an answer that changes when someone edits, not when someone looks.
     static constexpr double CHANGE_POLL_MS = 250.0;
+
+    // How often to retry a set that would not open, on the same reasoning as the change poll.
+    static constexpr double OPEN_RETRY_MS = CHANGE_POLL_MS;
 
 public:
     /*
@@ -169,22 +159,19 @@ private:
     // like. Either way there is nothing to open. One accessor per source, in the same order.
     std::vector<int>   sources;
     std::vector<void*> accessors;
+    // The front of a set that has not fully opened yet, kept across retries, with the track each
+    // opened on so a reorder in the meantime is caught.
+    std::vector<void*> pendingAccessors;
+    std::vector<void*> pendingTracks;
+    bool   openAttempted     = false;
+    double lastOpenAttemptMs = 0.0;
 
     /*
-        The published cache, and the one being filled when a rebuild is refreshing a cache that
-        already exists.
+        The published cache, and staging, which a refresh fills and swaps in only when whole so
+        a change never blanks the waveform. The first build fills the published cache directly.
 
-        A rebuild used to reset the published cache and refill it, so any change at all blanked
-        the waveform and it crawled back up the board over the next second. Nothing about the
-        audio was unknown during that second; the data was thrown away and re-read.
-
-        So a refresh fills staging and swaps only when it is whole. The FIRST build for a source
-        still fills the published cache directly, because filling in from the bottom is the
-        right thing to show when there is genuinely nothing yet.
-
-        getPeaks() hands out a reference to the member, which the swap does not invalidate: the
-        object stays, its contents change. Both live on the message thread, so a frame cannot
-        read a half-swapped cache.
+        getPeaks() hands out a reference to the member, which the swap does not invalidate. Both
+        live on the message thread, so a frame cannot read a half-swapped cache.
     */
     Waveform::Peaks peaks;
     Waveform::Peaks staging;
@@ -211,10 +198,6 @@ private:
 
     // Reused across chunks: interleaved doubles, sized once for a full chunk. sampleBuffer
     // takes one source's read; mixBuffer accumulates them.
-    //
-    // Summed as SAMPLES, before the reduction to buckets, which is the only correct place for
-    // it: max(a) + max(b) is not max(a + b), so adding finished caches together would overstate
-    // every transient, and transients are the whole content of this view.
     std::vector<double> sampleBuffer;
     std::vector<double> mixBuffer;
     std::vector<double> warmBuffer;   // the warm-up's own pair, sized for its shorter read

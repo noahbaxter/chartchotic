@@ -54,15 +54,6 @@ static void appendSectionMarkers(TimeBasedEventMarkers& markers, const FrameCont
                             GateKind::Section });
 }
 
-// The part's phrases plus the active difficulty's fill activation bands, which live apart
-// because the note a fill activates on differs per difficulty.
-static SustainWindow allPhrases(const PartWindow& partWindow, const DifficultyWindow& diffWindow)
-{
-    SustainWindow out = partWindow.phraseWindow;
-    out.insert(out.end(), diffWindow.phraseWindow.begin(), diffWindow.phraseWindow.end());
-    return out;
-}
-
 // Phrases for one part, read off that part's own track in the session. Returned inactive when
 // there is no session, which leaves the interpreter's own parse alone.
 static MidiInterpreter::PhraseOverride sessionPhrases(const FrameContext& ctx, Part part)
@@ -124,7 +115,7 @@ void FrameDataBuilder::buildReaper(HighwayFrameData& out,
     PPQ latencyBufferEnd = trackWindowStartPPQ;
     PPQ extendedStart = trackWindowStartPPQ - ctx.displaySizeInPPQ;
 
-    // Wire disco flip state — prefer InstrumentSession (multi-track), fall back to pipeline (single-track)
+    // Wire disco flip state, prefer InstrumentSession (multi-track), fall back to pipeline (single-track)
     const DiscoFlipState* flipState = nullptr;
     auto* reaperPipeline = dynamic_cast<ReaperMidiPipeline*>(ctx.processor.getMidiPipeline());
     if (!ctx.processor.getInstrumentSession())
@@ -141,7 +132,7 @@ void FrameDataBuilder::buildReaper(HighwayFrameData& out,
         flipState = interpreter.getDiscoFlipState();
     }
 
-    // Resolve all 4 difficulties in one lock — extract the active one
+    // Resolve all 4 difficulties in one lock, extract the active one
     interpreter.setPhraseOverride(sessionPhrases(ctx, interpreter.instrumentPart));
     PartWindow partWindow = interpreter.resolveAllDifficulties(extendedStart, trackWindowEndPPQ, latencyBufferEnd);
     SkillLevel activeSkill = (SkillLevel)((int)interpreter.getState().getProperty("skillLevel"));
@@ -159,7 +150,7 @@ void FrameDataBuilder::buildReaper(HighwayFrameData& out,
     PPQ cursorPPQ = trackWindowStartPPQ;
     out.trackWindow = TimeConverter::convertTrackWindow(diffWindow.trackWindow, cursorPPQ, ppqToTime);
     out.sustainWindow = TimeConverter::convertSustainWindow(diffWindow.sustainWindow, cursorPPQ, ppqToTime);
-    out.phraseWindow = TimeConverter::convertSustainWindow(allPhrases(partWindow, diffWindow), cursorPPQ, ppqToTime);
+    out.phraseWindow = TimeConverter::convertSustainWindow(partWindow.phrasesWith(diffWindow), cursorPPQ, ppqToTime);
     out.gridlines = GridlineGenerator::generateGridlines(tempoTimeSigMap, extendedStart, trackWindowEndPPQ, cursorPPQ, ppqToTime, ctx.writeGridConfig);
     out.eventMarkers = TempoTimeSignatureEventHelper::buildTempoEventMarkers(tempoTimeSigMap, cursorPPQ, ppqToTime);
     appendSectionMarkers(out.eventMarkers, ctx, cursorPPQ, ppqToTime);
@@ -239,7 +230,7 @@ void FrameDataBuilder::buildReaperBatched([[maybe_unused]] HighwayFrameData& pri
         cfg.kick2x = (bool)firstInterp.getState().getProperty("kick2x");
         cfg.discoFlip = (bool)firstInterp.getState().getProperty("discoFlip");
         cfg.starPower = (bool)firstInterp.getState().getProperty("starPower");
-        cfg.bemaniMode = PositionMath::bemaniMode;
+        cfg.bemaniMode = (bool)firstInterp.getState().getProperty("bemaniMode", false);
         cfg.discoFlipState = firstInterp.getDiscoFlipState();
         cfg.strictHatPedalState = firstInterp.getStrictHatPedalState();
 
@@ -292,7 +283,7 @@ void FrameDataBuilder::buildReaperBatched([[maybe_unused]] HighwayFrameData& pri
             HighwayFrameData frameData;
             frameData.trackWindow = TimeConverter::convertTrackWindow(diffWindow.trackWindow, cursorPPQ, ppqToTime);
             frameData.sustainWindow = TimeConverter::convertSustainWindow(diffWindow.sustainWindow, cursorPPQ, ppqToTime);
-            frameData.phraseWindow = TimeConverter::convertSustainWindow(allPhrases(partWindow, diffWindow), cursorPPQ, ppqToTime);
+            frameData.phraseWindow = TimeConverter::convertSustainWindow(partWindow.phrasesWith(diffWindow), cursorPPQ, ppqToTime);
             frameData.gridlines = sharedGridlines;
             frameData.eventMarkers = sharedMarkers;
             frameData.windowStartTime = 0.0;
@@ -386,7 +377,7 @@ void FrameDataBuilder::buildStandard(HighwayFrameData& out,
     PPQ cursorPPQ = trackWindowStartPPQ;
     out.trackWindow = TimeConverter::convertTrackWindow(diffWindow.trackWindow, cursorPPQ, ppqToTime);
     out.sustainWindow = TimeConverter::convertSustainWindow(diffWindow.sustainWindow, cursorPPQ, ppqToTime);
-    out.phraseWindow = TimeConverter::convertSustainWindow(allPhrases(partWindow, diffWindow), cursorPPQ, ppqToTime);
+    out.phraseWindow = TimeConverter::convertSustainWindow(partWindow.phrasesWith(diffWindow), cursorPPQ, ppqToTime);
     out.gridlines = GridlineGenerator::generateGridlines(tempoTimeSigMap, extendedStart, trackWindowEndPPQ, cursorPPQ, ppqToTime, ctx.writeGridConfig);
     out.eventMarkers = TempoTimeSignatureEventHelper::buildTempoEventMarkers(tempoTimeSigMap, cursorPPQ, ppqToTime);
     out.windowStartTime = 0.0;

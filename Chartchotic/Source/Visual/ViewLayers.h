@@ -63,7 +63,7 @@ namespace ViewLayers
         { Layer::Activation,     Group::Markings, "Activation",         "activation",     true,  false, DEFAULT_SHOW_ACTIVATION, "showActivation" },
         { Layer::Bre,            Group::Markings, "BRE",                "bre",            true,  true,  DEFAULT_SHOW_BRE, "showBre" },
         { Layer::BeatLines,      Group::Timing,   "Beat lines",         "beatLines",      true,  true,  true,  "showGridlines" },
-        { Layer::MeasureNumbers, Group::Timing,   "Measure numbers",    "measureNumbers", true,  true,  true,  "" },
+        { Layer::MeasureNumbers, Group::Timing,   "Measure numbers",    "measureNumbers", true,  true,  false, "" },
         { Layer::SectionGates,   Group::Gates,    "Section",            "sectionGates",   true,  false, false, "" },
         { Layer::TimeSigGates,   Group::Gates,    "Time signature",     "timeSigGates",   true,  false, false, "" },
         { Layer::TempoGates,     Group::Gates,    "Tempo",              "tempoGates",     true,  false, false, "" },
@@ -83,6 +83,18 @@ namespace ViewLayers
     inline constexpr const char* groupKeys[groupCount]   = { "notes", "phrases", "timing", "gates", "board" };
 
     inline const LayerInfo& info(Layer l) { return table[(size_t)l]; }
+
+    // The layer behind each GateKind, in that enum's order.
+    inline constexpr std::array<Layer, GATE_KIND_COUNT> gateLayers {
+        Layer::SectionGates, Layer::TimeSigGates, Layer::TempoGates, Layer::DiscoGates };
+
+    inline constexpr std::array<bool, GATE_KIND_COUNT> gateDefaults()
+    {
+        std::array<bool, GATE_KIND_COUNT> on {};
+        for (size_t k = 0; k < on.size(); ++k)
+            on[k] = table[(size_t)gateLayers[k]].defaultOn;
+        return on;
+    }
 
     inline bool applies(Layer l, Surface s)
     {
@@ -127,9 +139,6 @@ public:
             v.set(row.id, Surface::Strip, row.defaultOn);
         }
         v.set(Layer::Fills, Surface::Strip, DEFAULT_SHOW_FILLS_STRIP);
-        // Watching keeps the board as the game draws it.
-        v.set(Layer::MeasureNumbers, Surface::Highway, false);
-        v.set(Layer::MeasureNumbers, Surface::Strip, false);
         v.groups.set();
         return v;
     }

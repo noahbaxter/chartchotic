@@ -150,7 +150,7 @@ void ToolbarComponent::initTopBar()
     metronomeButton.setOpensUpward(true);
 
 
-    // Note Speed stepper (no label — tooltip on hover)
+    // Note Speed stepper (no label, tooltip on hover)
     noteSpeedStepper.setDisplayValue(noteSpeedLabel(noteSpeed));
     noteSpeedStepper.setLabelRatio(0.0f);
     noteSpeedStepper.setCaption("NOTE SPEED");
@@ -165,13 +165,13 @@ void ToolbarComponent::initTopBar()
     };
     addAndMakeVisible(noteSpeedStepper);
 
-    // Highway Length stepper (no label — tooltip on hover, % suffix)
+    // Highway Length stepper (no label, tooltip on hover, % suffix)
     highwayLengthStepper.setLabelRatio(0.0f);
     highwayLengthStepper.setCaption("HWY LENGTH");
     highwayLengthStepper.setTooltip("Highway Length");
     addAndMakeVisible(highwayLengthStepper);
 
-    // Sub-toolbar — only shown while write mode is active. PluginEditor's
+    // Sub-toolbar, only shown while write mode is active. PluginEditor's
     // resized() reads getReportedHeight() to give the row its space and
     // reflow the highway accordingly.
     writeSubToolbar.setVisible(interactionController.writeModeActive());
@@ -304,7 +304,7 @@ void ToolbarComponent::initMenu()
     tracksPanel.onAddPart = [this](Part p, juce::Rectangle<int> area) { showTrackMenu(p, area); };
     tracksPanel.onAudio = [this](std::optional<Part> p, juce::Rectangle<int> area) { showAudioMenu(p, area); };
     menuButton.setTooltip("Menu");
-    menuButton.setPanelSize((int)menuLayersWidthPx, 300);
+    menuButton.setPanelSize((int)menuLayersWidthPx, menuPanelInitialH);
     menuButton.onLayoutPanel = [this](juce::Component* panel) { layoutMenuPanel(panel); };
     menuButton.setMenuGroup(&squareMenuGroup);
     squareMenuGroup.add(&menuButton, [this]() { menuButton.dismissPanel(); });
@@ -505,7 +505,7 @@ void ToolbarComponent::initLookAndSettings()
         // Bemani has no stretch, and hides the length stepper in the header
         resized();
         relayoutMenu();
-        // Speed stays the same — internal ratio handles the visual equivalence
+        // Speed stays the same, internal ratio handles the visual equivalence
         if (onNoteSpeedChanged) onNoteSpeedChanged(noteSpeed);
         if (onBemaniModeChanged) onBemaniModeChanged(on);
     };
@@ -553,6 +553,16 @@ void ToolbarComponent::paint(juce::Graphics& g)
     g.fillRect(getLocalBounds());
 }
 
+// The first resize can land before the toolbar sits under the editor's look and feel, so the
+// metrics are handed over again once it does.
+void ToolbarComponent::parentHierarchyChanged() { applyThemeMetrics(); }
+void ToolbarComponent::lookAndFeelChanged()     { applyThemeMetrics(); }
+
+void ToolbarComponent::applyThemeMetrics()
+{
+    if (controlHeight > 0.0f) Theme::setControlHeight(*this, controlHeight);
+}
+
 void ToolbarComponent::resized()
 {
     if (getHeight() == 0) return;
@@ -576,7 +586,8 @@ void ToolbarComponent::resized()
     }
 
     int h = juce::roundToInt((float)stripH * HEADER_BUTTON_RATIO);
-    Theme::setControlHeight((float)h);
+    controlHeight = (float)h;
+    applyThemeMetrics();
     int gap = juce::roundToInt(6.0f * scale);
     int y = (stripH - h) / 2;
 
@@ -680,14 +691,9 @@ void ToolbarComponent::setPlaybackSpeed(double rate, bool keepPitch, bool pitchT
 
 void ToolbarComponent::refreshAudioReadouts()
 {
-    // Whole dB where the value is whole, one place where it sits on a half.
-    auto db = [](double v) {
-        const bool whole = std::abs(v - std::round(v)) < 0.01;
-        return (v > 0.0 ? "+" : "") + juce::String(v, whole ? 0 : 1) + " dB";
-    };
-    speedReadout.setText(juce::String(speedSlider.getValue(), 2) + "x", juce::dontSendNotification);
-    clickReadout.setText(db(monitorClickLevel.getValue()), juce::dontSendNotification);
-    notesReadout.setText(db(monitorNotesLevel.getValue()), juce::dontSendNotification);
+    speedReadout.setText(juce::String(speedSlider.getValue(), PlayRateMath::kDisplayDecimals) + "x", juce::dontSendNotification);
+    clickReadout.setText(formatDb(monitorClickLevel.getValue()) + " dB", juce::dontSendNotification);
+    notesReadout.setText(formatDb(monitorNotesLevel.getValue()) + " dB", juce::dontSendNotification);
 
     const bool clickOn = monitorClickToggle.getToggleState(), notesOn = monitorNotesToggle.getToggleState();
     clickLabel.setLit(clickOn);
@@ -696,8 +702,8 @@ void ToolbarComponent::refreshAudioReadouts()
     speedReadout.setColour(juce::Label::textColourId, ink(true));
     clickReadout.setColour(juce::Label::textColourId, ink(clickOn));
     notesReadout.setColour(juce::Label::textColourId, ink(notesOn));
-    monitorClickLevel.setAlpha(clickOn ? 1.0f : offLevelAlpha);
-    monitorNotesLevel.setAlpha(notesOn ? 1.0f : offLevelAlpha);
+    monitorClickLevel.setAlpha(clickOn ? 1.0f : Theme::offAlpha);
+    monitorNotesLevel.setAlpha(notesOn ? 1.0f : Theme::offAlpha);
 }
 
 void ToolbarComponent::layoutMetronomePanel(juce::Component* panel)
@@ -725,22 +731,11 @@ void ToolbarComponent::layoutMetronomePanel(juce::Component* panel)
     for (auto* h : { &speedHeader, &monitorHeader })
         h->setScale(s);
     levelScale.setScale(s);
-    auto sliderSize = [s](juce::Slider& slider, float trackPx, float thumbPx)
-    {
-        slider.getProperties().set(ChartchoticLookAndFeel::sliderTrackPxProperty, trackPx * s);
-        slider.getProperties().set(ChartchoticLookAndFeel::sliderThumbPxProperty, thumbPx * s);
-    };
-    sliderSize(speedSlider, speedTrackPx, speedThumbPx);
-    sliderSize(monitorClickLevel, levelTrackPx, levelThumbPx);
-    sliderSize(monitorNotesLevel, levelTrackPx, levelThumbPx);
+    ChartchoticLookAndFeel::setSliderSizePx(speedSlider, speedTrackPx * s, speedThumbPx * s);
+    ChartchoticLookAndFeel::setSliderSizePx(monitorClickLevel, levelTrackPx * s, levelThumbPx * s);
+    ChartchoticLookAndFeel::setSliderSizePx(monitorNotesLevel, levelTrackPx * s, levelThumbPx * s);
 
     int y = margin;
-    auto header = [&](PanelSectionHeader& h)
-    {
-        y += px(menuHeaderTopPx);
-        h.setBounds(margin, y, w, px(menuHeaderPx));
-        y += px(menuHeaderPx) + px(menuHeaderBottomPx);
-    };
 
     // Speed is the host's playrate, so outside REAPER there is nothing to set.
     for (auto* c : std::initializer_list<juce::Component*>{ &speedHeader, &speedSlider, &speedReadout })
@@ -749,7 +744,7 @@ void ToolbarComponent::layoutMetronomePanel(juce::Component* panel)
     keepPitchToggle.setVisible(speedAvailable && pitchToggleKnown);
     if (speedAvailable)
     {
-        header(speedHeader);
+        menuHeader(speedHeader, margin, y, w, s);
 
         // The full width, thicker than the levels: speed is the panel's first control. The value
         // sits at the right end; the bubble shows it too while dragging.
@@ -819,7 +814,7 @@ void ToolbarComponent::loadState()
     setNoteSpeed(state.hasProperty("noteSpeed") ? (int)state["noteSpeed"] : NOTE_SPEED_DEFAULT);
 
     // Drum type → the PRO chip on the Drums row (Pro = 2)
-    drumsPro = (int)state["drumType"] == 2;
+    drumsPro = (int)state["drumType"] == (int)DrumType::PRO;
     refreshPartPicker();
 
     // Auto HOPO
@@ -938,7 +933,7 @@ void ToolbarComponent::loadState()
 
 void ToolbarComponent::updateVisibility()
 {
-    // No top-bar visibility changes needed anymore — drum type moved to chart panel
+    // No top-bar visibility changes needed anymore, drum type moved to chart panel
 }
 
 void ToolbarComponent::setReaperMode(bool isReaper)
@@ -985,13 +980,13 @@ bool ToolbarComponent::refreshFromWriteController()
     bool nowVisible = interactionController.writeModeActive();
     if (writeSubToolbar.isVisible() != nowVisible)
     {
-        // Visibility flipped — relayout the toolbar internally and signal
+        // Visibility flipped, relayout the toolbar internally and signal
         // the caller so the parent (PluginEditor) reflows the highway.
         resized();
         return true;
     }
 
-    // Visibility didn't change, but content might have — make sure the row
+    // Visibility didn't change, but content might have, make sure the row
     // is laid out and repainted.
     resized();
     return false;
@@ -1132,15 +1127,11 @@ int ToolbarComponent::layoutSettingsPage(int x, int y, int w, float s)
 //==============================================================================
 // Part picker and part menu
 
-// Grid column for a difficulty: Expert first, Easy last.
-static int columnOf(SkillLevel s) { return 4 - (int)s; }
-static SkillLevel skillOfColumn(int c) { return (SkillLevel)(4 - c); }
-
 void ToolbarComponent::initPartPicker()
 {
     partPicker.setTooltip("Part and difficulty");
     partPicker.setPanelAlignedToButtonLeft(true);
-    partPicker.setPanelSize(partMenuWidthPx, 300);
+    partPicker.setPanelSize(partMenuWidthPx, partMenuInitialH);
     partPicker.addPanelChild(&partGrid);
     for (auto* c : std::initializer_list<juce::Component*>{ &drumRulesDivider, &drumRulesHeader, &dynamicsToggle,
                                                             &kick2xToggle, &discoFlipToggle, &guitarRulesDivider,
@@ -1153,7 +1144,7 @@ void ToolbarComponent::initPartPicker()
 
     partGrid.onCell = [this](int row, int column, bool shift) {
         const auto rows = partRows();
-        if (row < (int)rows.size()) partCellClicked(rows[(size_t)row], skillOfColumn(column), shift);
+        if (row < (int)rows.size()) partCellClicked(rows[(size_t)row], skillAtColumn(column), shift);
     };
     // A row tab: that part at every difficulty. A column tab: every part at that difficulty.
     partGrid.onRowTab = [this](int row) {
@@ -1164,13 +1155,13 @@ void ToolbarComponent::initPartPicker()
         if (onAllDifficultiesClicked) onAllDifficultiesClicked();
     };
     partGrid.onColumnTab = [this](int column) {
-        if (!showMultiInstrument) { if (onSkillChanged) onSkillChanged((int)skillOfColumn(column)); refreshPartPicker(); return; }
+        if (!showMultiInstrument) { if (onSkillChanged) onSkillChanged((int)skillAtColumn(column)); refreshPartPicker(); return; }
         if (onAllInstrumentsClicked) onAllInstrumentsClicked();
-        if (onDifficultyClicked) onDifficultyClicked(skillOfColumn(column), false);
+        if (onDifficultyClicked) onDifficultyClicked(skillAtColumn(column), false);
     };
     partGrid.onPro = [this]() {
         drumsPro = !drumsPro;
-        if (onDrumTypeChanged) onDrumTypeChanged(drumsPro ? 2 : 1);   // Pro = 2, Normal = 1
+        if (onDrumTypeChanged) onDrumTypeChanged((int)(drumsPro ? DrumType::PRO : DrumType::NORMAL));
         refreshPartPicker();
     };
 
@@ -1217,7 +1208,8 @@ std::set<Part> ToolbarComponent::partsOn() const
 std::set<SkillLevel> ToolbarComponent::difficultiesOn() const
 {
     if (showMultiInstrument && !enabledDifficulties.empty()) return enabledDifficulties;
-    const int skill = juce::jlimit(1, 4, state.hasProperty("skillLevel") ? (int)state["skillLevel"] : 4);
+    const int skill = juce::jlimit((int)SkillLevel::EASY, (int)SkillLevel::EXPERT,
+                                   state.hasProperty("skillLevel") ? (int)state["skillLevel"] : (int)SkillLevel::EXPERT);
     return { (SkillLevel)skill };
 }
 
@@ -1274,11 +1266,11 @@ void ToolbarComponent::refreshPartPicker()
         gridRows.push_back({ getPartDisplayName(part), icon, part == Part::DRUMS });
         if (parts.count(part) == 0) continue;
         icons.push_back(icon);
-        for (auto s : skills) lit.insert(r * 4 + columnOf(s));
+        for (auto s : skills) lit.insert(PartMenuGrid::cellIndex(r, difficultyColumn(s)));
     }
 
     std::set<int> columns;
-    for (auto s : skills) columns.insert(columnOf(s));
+    for (auto s : skills) columns.insert(difficultyColumn(s));
     partPicker.setParts(std::move(icons));
     partPicker.setDifficulties(std::move(columns));
     partGrid.setRows(std::move(gridRows));
@@ -1484,7 +1476,7 @@ void ToolbarComponent::layoutPartMenu(juce::Component* panel)
             menuRow(*t, margin, y, w, menuRowPx, s);
         // Disco flip swaps the cymbal lanes, so it means nothing without pro drums.
         discoFlipToggle.setEnabled(drumsPro);
-        discoFlipToggle.setAlpha(drumsPro ? 1.0f : 0.4f);
+        discoFlipToggle.setAlpha(drumsPro ? 1.0f : Theme::disabledMenuItemAlpha);
     }
 
     guitarRulesDivider.setVisible(hasGuitar);

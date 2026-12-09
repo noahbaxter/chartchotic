@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 #include <optional>
 #include "Theme.h"
+#include "FloatingDialog.h"
 #include "ControlConstants.h"
 #include "LookAndFeel/ChartchoticLookAndFeel.h"
 #include "../Visual/Utils/PaletteLanes.h"
@@ -13,20 +14,19 @@
 //
 // Its own window at a fixed size, for the same reason the confirm prompt is: a colour wheel
 // squeezed into a plugin scaled down inside a DAW is not a colour wheel.
-class PalettePicker : public juce::Component,
+class PalettePicker : public FloatingDialog,
                       public juce::FileDragAndDropTarget,
-                      private juce::ChangeListener
+                      private juce::ChangeListener,
+                      private juce::Timer
 {
 public:
     // Called after every change, so the highway repaints while the wheel is being dragged
     // rather than when the window shuts.
     std::function<void()> onChanged;
 
-    PalettePicker()
+    PalettePicker() : FloatingDialog(panelW, panelH)
     {
         setWantsKeyboardFocus(true);
-        setVisible(false);
-        setSize(panelW, panelH);
 
         selector = std::make_unique<juce::ColourSelector>(
             juce::ColourSelector::showColourspace | juce::ColourSelector::showSliders);
@@ -44,6 +44,8 @@ public:
 
     ~PalettePicker() override
     {
+        flushSave();
+
         // Every child pointed at the look and feel has to let go before it dies with us.
         if (selector != nullptr) selector->setLookAndFeel(nullptr);
         for (auto& box : hexBoxes) box->setLookAndFeel(nullptr);
@@ -59,19 +61,12 @@ public:
 
         working = PartPalettes::global().forPart(part);
         selected = 0;
+        // Its own window, so it borrows the opening editor's sizes rather than inheriting them.
+        if (owner != nullptr) lookAndFeel.setThemeMetrics(Theme::metrics(*owner));
+        // The sliders built their readouts before the sizes arrived; rebuild them at these.
+        selector->sendLookAndFeelChange();
 
-        if (!isOnDesktop())
-            addToDesktop(juce::ComponentPeer::windowIsTemporary
-                         | juce::ComponentPeer::windowHasDropShadow);
-
-        const auto over = owner != nullptr
-                        ? owner->getScreenBounds()
-                        : juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userArea;
-        setBounds(juce::Rectangle<int>(panelW, panelH).withCentre(over.getCentre()));
-
-        setAlwaysOnTop(true);
-        setVisible(true);
-        toFront(true);
+        showCentredOver(owner);
         grabKeyboardFocus();
 
         rebuildHexBoxes();
@@ -83,19 +78,13 @@ public:
 
     void paint(juce::Graphics& g) override
     {
-        const auto panel = getLocalBounds().reduced(1).toFloat();
-        g.setColour(juce::Colour(Theme::panelNeutralBg));
-        g.fillRoundedRectangle(panel, corner);
-        g.setColour(juce::Colour(Theme::textDim).withAlpha(outlineAlpha));
-        g.drawRoundedRectangle(panel, corner, 1.0f);
+        paintPanel(g);
 
-        // A bar to grab. The window has no host chrome of its own, so without one there is
-        // nothing to move it by, and a colour picker you cannot move covers the thing you are
-        // picking colours for.
+        // A bar to grab: the window has no host chrome to move it by.
         const auto bar = titleBarBounds();
         g.setColour(juce::Colour(Theme::darkBgLighter));
         g.fillRect(bar);
-        g.setColour(juce::Colour(Theme::textDim).withAlpha(0.25f));
+        g.setColour(juce::Colour(Theme::textDim).withAlpha(titleRuleAlpha));
         g.drawLine((float)bar.getX(), (float)bar.getBottom(),
                    (float)bar.getRight(), (float)bar.getBottom(), 1.0f);
 
@@ -107,15 +96,15 @@ public:
         paintCloseButton(g);
 
         paintSwatches(g);
-        paintButton(g, resetBounds(), "Reset", hovered == Hit::Reset);
-        paintButton(g, doneBounds(),  "Done",  hovered == Hit::Done);
+        paintSecondaryButton(g, resetBounds(), "Reset", hovered == Hit::Reset, bodyFontH);
+        paintSecondaryButton(g, doneBounds(),  "Done",  hovered == Hit::Done,  bodyFontH);
 
         // Says the drop will land, and says it in the app's own accent rather than leaving the
         // OS cursor to be the only sign anything is happening.
         if (dropTarget)
         {
             g.setColour(juce::Colour(Theme::coral));
-            g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(2.0f), corner, 2.0f);
+            g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(dropRingPx), corner, dropRingPx);
         }
     }
 
@@ -242,12 +231,24 @@ private:
     static constexpr float titleFontH = 21.0f;
     static constexpr float labelFontH = 11.0f;
     static constexpr float bodyFontH = 14.0f;
-    static constexpr float corner = 6.0f;
-    static constexpr float outlineAlpha = 0.5f;
+    static constexpr float hexFontH = labelFontH + 1.0f;
+    static constexpr int swatchGap = 4;
+    static constexpr int darkStripParts = 4;       // the dark end's strip is 1/n of a swatch's height
+    static constexpr int darkStripInset = 2;
+    static constexpr float titleRuleAlpha = 0.25f;
+    static constexpr float swatchEdgeAlpha = 0.3f;
+    static constexpr float swatchHoverEdgeAlpha = 0.8f;
+    static constexpr float selectedEdgePx = 2.0f;
+    static constexpr float hexEdgeAlpha = 0.3f;
+    static constexpr float closeGlyphInset = 3.0f;
+    static constexpr float closeStroke = 1.4f;
+    static constexpr float dropRingPx = 2.0f;
     // How far the pad gradient's top sits under the colour that was picked. The stock pairs
     // run about this far apart, so a picked colour gets a gradient of the same character
     // rather than a flat slab.
     static constexpr float darkBrightness = 0.62f;
+    // How long the colours have to sit still before they are written to disk.
+    static constexpr int saveDelayMs = 500;
 
     juce::Rectangle<int> titleBarBounds() const
     { return getLocalBounds().removeFromTop(titleH); }
@@ -260,10 +261,10 @@ private:
 
     void paintCloseButton(juce::Graphics& g)
     {
-        const auto x = closeBounds().toFloat().reduced(3.0f);
+        const auto x = closeBounds().toFloat().reduced(closeGlyphInset);
         g.setColour(juce::Colour(hovered == Hit::Close ? Theme::coral : Theme::textDim));
-        g.drawLine(x.getX(), x.getY(), x.getRight(), x.getBottom(), 1.4f);
-        g.drawLine(x.getRight(), x.getY(), x.getX(), x.getBottom(), 1.4f);
+        g.drawLine(x.getX(), x.getY(), x.getRight(), x.getBottom(), closeStroke);
+        g.drawLine(x.getRight(), x.getY(), x.getX(), x.getBottom(), closeStroke);
     }
 
     juce::Rectangle<int> swatchRow() const
@@ -278,7 +279,7 @@ private:
         const auto row = swatchRow();
         const int n = juce::jmax(1, (int)lanes.size());
         const int w = row.getWidth() / n;
-        return { row.getX() + index * w, row.getY(), w - 4, swatchH };
+        return { row.getX() + index * w, row.getY(), w - swatchGap, swatchH };
     }
 
     juce::Rectangle<int> paletteBoxBounds() const
@@ -328,13 +329,14 @@ private:
             // The pad gradient's dark end as a strip along the bottom, so the swatch shows
             // what will actually be drawn rather than one flat colour.
             g.setColour(LaneColours::dark(lane));
-            g.fillRect(box.removeFromBottom(box.getHeight() / 4).reduced(2, 0));
+            g.fillRect(box.removeFromBottom(box.getHeight() / darkStripParts).reduced(darkStripInset, 0));
 
             const auto outline = swatchBounds(i).toFloat();
             const bool live = i == selected;
             g.setColour(juce::Colour(live ? Theme::coral : Theme::textDim)
-                            .withAlpha(live ? 1.0f : (i == hoveredIndex && hovered == Hit::Swatch ? 0.8f : 0.3f)));
-            g.drawRoundedRectangle(outline, corner, live ? 2.0f : 1.0f);
+                            .withAlpha(live ? 1.0f : (i == hoveredIndex && hovered == Hit::Swatch ? swatchHoverEdgeAlpha
+                                                                                                  : swatchEdgeAlpha)));
+            g.drawRoundedRectangle(outline, corner, live ? selectedEdgePx : 1.0f);
 
             g.setColour(juce::Colour(Theme::textDim));
             g.setFont(juce::FontOptions().withHeight(labelFontH));
@@ -343,18 +345,6 @@ private:
                            .toNearestInt(),
                        juce::Justification::centred, false);
         }
-    }
-
-    void paintButton(juce::Graphics& g, juce::Rectangle<int> box, const juce::String& label, bool isHovered)
-    {
-        g.setColour(juce::Colour(Theme::darkBgLighter).withAlpha(isHovered ? 1.0f : 0.6f));
-        g.fillRoundedRectangle(box.toFloat(), corner);
-        g.setColour(juce::Colour(Theme::textDim).withAlpha(0.4f));
-        g.drawRoundedRectangle(box.toFloat(), corner, 1.0f);
-
-        g.setColour(juce::Colour(isHovered ? Theme::textWhite : Theme::textDim));
-        g.setFont(juce::FontOptions().withHeight(bodyFontH));
-        g.drawText(label, box, juce::Justification::centred, false);
     }
 
     // One box per lane holding that lane's colour as hex, and one holding the whole part as
@@ -384,13 +374,12 @@ private:
     void styleBox(juce::TextEditor& box)
     {
         box.setLookAndFeel(&lookAndFeel);
-        box.setFont(juce::FontOptions().withHeight(labelFontH + 1.0f));
+        box.setFont(juce::FontOptions().withHeight(hexFontH));
         box.setJustification(juce::Justification::centred);
-        // One click takes the whole value. These boxes exist to be copied out of and pasted
-        // into, and a hex that needs a double click or a drag first is a hex nobody copies.
+        // One click takes the whole value, since these boxes exist to be copied and pasted.
         box.setSelectAllWhenFocused(true);
         box.setColour(juce::TextEditor::backgroundColourId, juce::Colour(Theme::darkBg));
-        box.setColour(juce::TextEditor::outlineColourId, juce::Colour(Theme::textDim).withAlpha(0.3f));
+        box.setColour(juce::TextEditor::outlineColourId, juce::Colour(Theme::textDim).withAlpha(hexEdgeAlpha));
     }
 
     static juce::String hexOf(const LaneColours::Lane& lane)
@@ -470,9 +459,7 @@ private:
     {
         if (selector == nullptr || selected < 0 || selected >= (int)lanes.size()) return;
 
-        // Setting the selector fires its own change message, which would write straight back
-        // over the palette with what we just handed it. Harmless in value but it would mark a
-        // part customised for merely being looked at.
+        // Guarded, or the selector's change message would mark the part customised for being looked at.
         juce::ScopedValueSetter<bool> guard(loading, true);
         selector->setCurrentColour(LaneColours::bright(PaletteLanes::colourOf(working, lanes[(size_t)selected])),
                                    juce::dontSendNotification);
@@ -488,19 +475,29 @@ private:
         repaint();
     }
 
-    // Saved on every change rather than on Done: there is no Cancel here, and a colour scheme
-    // people spent ten minutes on should not depend on how they closed the window.
+    // Live in memory on every change; written to disk once a drag settles, and on close.
     void commit()
     {
         PartPalettes::global().set(part, working);
-        PartPalettes::global().save();
+        startTimer(saveDelayMs);
         if (onChanged) onChanged();
+    }
+
+    void timerCallback() override
+    {
+        stopTimer();
+        PartPalettes::global().save();
+    }
+
+    void flushSave()
+    {
+        if (isTimerRunning()) timerCallback();
     }
 
     void close()
     {
-        setVisible(false);
-        removeFromDesktop();
+        flushSave();
+        hideWindow();
         hovered = Hit::None;
         hoveredIndex = -1;
     }

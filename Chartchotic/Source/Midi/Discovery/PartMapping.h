@@ -87,19 +87,14 @@ namespace PartMapping
     {
         const auto key = normalise(name).trim();
 
-        // The names that are not a Part at all, so there is nowhere to point them. EVENTS used
-        // to be in here too, which is exactly why it could never be mapped and why sections
-        // went empty: it has a Part and resolves through guessPart like any other track.
-        //
-        // Whole name, because these are short words an instrument track can legitimately
-        // contain: "Beat Box Gtr" is a guitar, not the BEAT track.
+        // The names that are not a Part at all, matched whole since an instrument can contain
+        // them: "Beat Box Gtr" is a guitar, not the BEAT track.
         static const char* exact[] = { "beat", "master", "tempo map" };
         for (const auto* u : exact)
             if (key == u) return true;
 
         // Venue is matched as a word anywhere instead, since no instrument is ever called one
-        // and templates prefix it freely ("MV VENUE"). The format only documents the bare
-        // name (`_refs/midi/overview.md:51`), so the prefix is a template's, not the spec's.
+        // and templates prefix it freely ("MV VENUE").
         for (const auto& token : juce::StringArray::fromTokens(key, " ", {}))
             if (token == "venue") return true;
 
@@ -117,14 +112,8 @@ namespace PartMapping
         return !(hasAudioItems && !hasMidiItems);
     }
 
-    // Whether a part can be mapped at all. The others are shown so the table says what exists,
-    // but nothing reads them, so pointing a track at one would map into a dead end.
-    //
-    // NOT the same question as isHighwayRenderable, though it was an alias for it until the
-    // EVENTS track went missing: EVENTS has no highway and never gets a slot, but something
-    // does read it (sections and the song list, InstrumentSession.cpp:143), so it has to be
-    // mappable. Conflating "can I draw it" with "can I point a track at it" is what silently
-    // dropped it from discovery.
+    // Whether a part can be mapped at all: one something reads. EVENTS has no highway, but
+    // sections and the song list read it, so it counts.
     inline bool isMappable(Part p) { return isHighwayRenderable(p) || p == Part::EVENTS; }
 
     // The parts almost every chart has. The rest are real but rare, and burying them behind a
@@ -141,10 +130,8 @@ namespace PartMapping
         }
     }
 
-    // Every part that gets a column, in the app's usual order. Only the ones a track can
-    // actually be pointed at: the GHL and Pro entries used to show struck through so the table
-    // read as the full list, but a column you cannot use is a column in the way, and they made
-    // the row wider than the useful part of it.
+    // Every part that gets a column, in the app's usual order. Only mappable ones: a column
+    // you cannot use is a column in the way.
     inline std::vector<Part> columnParts()
     {
         std::vector<Part> parts;
@@ -406,7 +393,7 @@ namespace PartMapping
             // A state written before the waveform could read more than one track. Its single
             // track becomes the global set, which is what it always meant.
             if (tree.hasProperty("waveform"))
-                toggleGlobalAudioSource((int)tree.getProperty("waveform"));
+                addIn(globalAudio, (int)tree.getProperty("waveform"));
 
             for (int i = 0; i < tree.getNumChildren(); ++i)
             {
@@ -416,7 +403,7 @@ namespace PartMapping
                 // part a row belongs to.
                 if (row.hasType("audio"))
                 {
-                    toggleGlobalAudioSource((int)row.getProperty("track"));
+                    addIn(globalAudio, (int)row.getProperty("track"));
                     continue;
                 }
 
@@ -425,7 +412,7 @@ namespace PartMapping
                     continue;
 
                 if      (row.hasType("off"))       clearPart(part);
-                else if (row.hasType("partaudio")) toggleAudioSource(part, (int)row.getProperty("track"));
+                else if (row.hasType("partaudio")) addIn(audioPins[part], (int)row.getProperty("track"));
                 else                               pin(part, (int)row.getProperty("track"));
             }
         }
@@ -445,6 +432,13 @@ namespace PartMapping
             if (it != set.end()) { set.erase(it); return; }
 
             set.insert(std::upper_bound(set.begin(), set.end(), value), value);
+        }
+
+        // Loading only ever adds, so a row saved twice cannot toggle its track back off.
+        static void addIn(std::vector<int>& set, int value)
+        {
+            if (!contains(set, value))
+                set.insert(std::upper_bound(set.begin(), set.end(), value), value);
         }
 
         // Drops a deleted track and shifts everything above it down, in place.

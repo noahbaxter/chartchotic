@@ -18,7 +18,7 @@
 using namespace PositionConstants;
 
 void WaveformRenderer::populate(DrawCallMap& drawCallMap, const Waveform::Peaks& peaks,
-                                double windowStartTime, double windowEndTime,
+                                const Waveform::Tuning& tuning, double windowStartTime, double windowEndTime,
                                 double windowOriginTime,
                                 uint width, uint height, float posEnd,
                                 float farFadeEnd, float farFadeLen, float farFadeCurve)
@@ -30,13 +30,12 @@ void WaveformRenderer::populate(DrawCallMap& drawCallMap, const Waveform::Peaks&
 
     // How far up the board to draw. NOT posEnd: that is the fixed reference the perspective is
     // built against (HIGHWAY_POS_END), while farFadeEnd is the highway length the user set, so
-    // at 250% the board keeps going long after posEnd. GridlineRenderer.cpp:86 culls against
+    // at 250% the board keeps going long after posEnd. GridlineRenderer::populate culls against
     // farFadeEnd for the same reason.
     const float drawEnd = juce::jmax(posEnd, farFadeEnd);
     if (drawEnd <= HIGHWAY_POS_START) return;
 
     const auto renderType = getRenderType(activePart);
-    const auto& tuning = Waveform::tuning();
 
     /*
         Sampled in the audio's own time, then projected onto the board, not the other way
@@ -160,7 +159,7 @@ void WaveformRenderer::populate(DrawCallMap& drawCallMap, const Waveform::Peaks&
         const float position = (float)((rowStart + groupSeconds * 0.5 - viewOrigin)
                                        / windowTimeSpan);
 
-        const auto edge = PositionMath::getFretboardEdge(renderType, position, width, height,
+        const auto edge = PositionMath::getFretboardEdge(view, renderType, position, width, height,
                                                          HIGHWAY_POS_START, posEnd);
         auto& row = rows[(size_t)i];
         row.centreX   = (edge.leftX + edge.rightX) * 0.5f;

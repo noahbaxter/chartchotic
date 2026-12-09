@@ -11,12 +11,14 @@
 namespace PartIcon
 {
     inline constexpr float badgeScale = 0.42f;   // of the icon box
+    inline constexpr float badgeDiscAlpha = 0.95f;
+    inline constexpr float badgeGlyphShare = 0.8f;   // of the badge
+    inline constexpr size_t cacheCap = 128;
 
     inline juce::Image render(Part part, int sizePx)
     {
         // A part with no art returns nothing rather than a blank square, so a caller can tell
-        // "no icon" from "transparent icon" and draw whatever it wants instead. Returning the
-        // blank made every isValid() check pass and hid the fact that EVENTS had no icon.
+        // "no icon" from "transparent icon" and draw whatever it wants instead.
         const auto icon = getPartIcon(part);
         if (icon.data == nullptr) return {};
 
@@ -37,10 +39,10 @@ namespace PartIcon
         const int side = juce::roundToInt((float)sizePx * badgeScale);
         const auto bBox = juce::Rectangle<int>(sizePx - side, sizePx - side, side, side);
 
-        g.setColour(juce::Colour(Theme::darkBg).withAlpha(0.95f));
+        g.setColour(juce::Colour(Theme::darkBg).withAlpha(badgeDiscAlpha));
         g.fillEllipse(bBox.toFloat());
         g.setColour(juce::Colour(Theme::textWhite));
-        g.setFont(juce::Font(juce::FontOptions().withHeight((float)side * 0.8f).withStyle("Bold")));
+        g.setFont(juce::Font(juce::FontOptions().withHeight((float)side * badgeGlyphShare).withStyle("Bold")));
         g.drawText(badge, bBox, juce::Justification::centred, false);
 
         return out;
@@ -52,7 +54,6 @@ namespace PartIcon
     {
         if (sizePx <= 0) return {};
 
-        struct Key { Part part; int size; };
         static std::map<std::pair<int, int>, juce::Image> cache;
 
         const auto key = std::make_pair((int)part, sizePx);
@@ -61,7 +62,7 @@ namespace PartIcon
 
         // The working set is one entry per part per drawn size, so this only grows when the
         // window is resized through a lot of sizes. Clearing wholesale is fine at that point.
-        if (cache.size() > 128) cache.clear();
+        if (cache.size() > cacheCap) cache.clear();
 
         auto image = render(part, sizePx);
         cache[key] = image;

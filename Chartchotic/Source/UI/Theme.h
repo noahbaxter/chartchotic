@@ -3,11 +3,36 @@
 #include <JuceHeader.h>
 
 //==============================================================================
-// Theme — single source of truth for all UI styling.
+// Theme: single source of truth for all UI styling.
 //
-// Colors and fixed constants are constexpr. Scaled values (fonts, sizes) are
-// recalculated once per resize via setControlHeight(). Components access
-// everything the same way: Theme::coral, Theme::controlFont, Theme::arrowZone.
+// Colors and fixed constants are constexpr. Scaled values (fonts, sizes) live in a
+// ThemeMetrics per editor, held by its look and feel and read with Theme::metrics(component).
+
+// Fonts and sizes scaled off one editor's toolbar height.
+struct ThemeMetrics
+{
+    juce::Font controlFont {};  // steppers, segments
+    juce::Font buttonFont {};   // text buttons
+    juce::Font smallFont {};    // compact pills, small buttons
+    float arrowZone    = 0;     // arrow hit-zone width (px)
+    float pillCorner   = 0;     // pill/stepper corner radius (px)
+    float fontSize     = 0;     // label/slider text font size (px)
+    float cornerRadius = 0;     // small controls (buttons, text editors)
+    float panelRadius  = 0;     // popup panel corner radius
+    float cardRadius   = 0;     // modal card corner radius
+};
+
+// Mixed into a look and feel so every component under it shares one editor's metrics.
+class ThemeMetricsHolder
+{
+public:
+    virtual ~ThemeMetricsHolder() = default;
+    const ThemeMetrics& getThemeMetrics() const { return themeMetrics; }
+    void setThemeMetrics(const ThemeMetrics& m) { themeMetrics = m; }
+
+private:
+    ThemeMetrics themeMetrics;
+};
 
 class Theme {
 public:
@@ -31,9 +56,7 @@ public:
     // Edit are told apart by which segment is lit, not by the bar changing hue under you.
     static constexpr juce::uint32 controlSelected  = coral;
 
-    // The parts menu's utility block (EVENTS, BEAT, VENUE). A wash a shade off the panel
-    // ground plus a brighter rule where it starts, so the block reads as a different kind of
-    // thing from the instrument columns without introducing another hue to the chrome.
+    // The write row's ground, a shade off the panel ground, and its brighter zone rule.
     static constexpr juce::uint32 panelGroupBg     = 0xFF1B1B20;
     static constexpr juce::uint32 panelGroupLine   = 0xFF4A4A56;
 
@@ -71,10 +94,14 @@ public:
     static constexpr juce::uint32 blue   = 0xFF3A7BD5;
     static constexpr juce::uint32 orange = 0xFFE8853A;
 
-    // The lane band in the LANE pill's art. Deliberately NOT controlSelected: the pill fills
-    // with that colour when it is on, so a band painted the same vanished into it exactly when
-    // the tool was active. Yellow reads against both that fill and the dark ground.
-    // Declared down here because it borrows from the accent palette above.
+    // A difficulty's colour by its menu column, Expert first.
+    static inline juce::Colour difficultyColour(int column)
+    {
+        static constexpr juce::uint32 cols[] = { red, orange, yellow, green };
+        return juce::Colour(cols[juce::jlimit(0, (int)std::size(cols) - 1, column)]);
+    }
+
+    // The write row's key art. Not controlSelected, which a lit key is filled with.
     static constexpr juce::uint32 controlLaneArt = yellow;
 
     // The waveform layer over the highway. Off-white rather than an accent colour: it sits
@@ -88,7 +115,7 @@ public:
     static constexpr juce::uint32 waveformHigh = 0xFFF2C94C;
 
     //==========================================================================
-    // Overlay parent — returns the AudioProcessorEditor so overlays inherit
+    // Overlay parent, returns the AudioProcessorEditor so overlays inherit
     // the host DPI scale transform. Falls back to getTopLevelComponent() for
     // standalone mode where the editor IS the top-level.
 
@@ -106,6 +133,16 @@ public:
     static constexpr float overlayDimAlpha = 0.65f;
     static constexpr float borderAlpha     = 0.12f;
     static constexpr int   hoverDismissMs  = 120;
+    static constexpr float disabledAlpha   = 0.35f;   // a control that cannot be used right now
+    static constexpr float disabledMenuItemAlpha = 0.4f;   // a menu row that cannot be picked
+    static constexpr float offAlpha        = 0.35f;   // a control whose feature is off but still usable
+
+    // Hairline edge of a popup and its separators.
+    static inline juce::Colour border() { return juce::Colours::white.withAlpha(borderAlpha); }
+
+    // Secondary text set back behind its highlights, like the footer's help line.
+    static constexpr float dimTextAlpha = 0.35f;
+    static inline juce::Colour dimText() { return juce::Colours::white.withAlpha(dimTextAlpha); }
 
     //==========================================================================
     // Typeface
@@ -125,11 +162,6 @@ public:
 
     static inline void clearTypefaces()
     {
-        controlFont = {};
-        pillFont = {};
-        buttonFont = {};
-        headerFont = {};
-        smallFont = {};
         getUITypefaceRef() = nullptr;
     }
 
@@ -152,55 +184,49 @@ public:
 
 
     //==========================================================================
-    // Scaled values — set once per resize, read everywhere like constants.
-    //
-    // Usage:
-    //   Theme::setControlHeight(h);   // call once in toolbar resized()
-    //   g.setFont(Theme::controlFont); // use anywhere
+    // Scaled values, per editor. The toolbar sets them from its control height on resize;
+    // everything under that editor reads them through its look and feel.
 
-    static inline juce::Font controlFont {};  // steppers, segments
-    static inline juce::Font pillFont {};     // pill toggles
-    static inline juce::Font buttonFont {};   // text buttons
-    static inline juce::Font headerFont {};   // section headers
-    static inline juce::Font smallFont {};    // compact pills, small buttons
-    static inline float arrowZone     = 0;    // arrow hit-zone width (px)
-    static inline float arrowFontSize = 0;    // arrow glyph size (px)
-    static inline float pillCorner    = 0;    // pill/stepper corner radius (px)
-    static inline float fontSize      = 0;    // label/slider text font size (px)
-    static inline float cornerRadius  = 0;    // small controls (buttons, text editors)
-    static inline float panelRadius   = 0;    // popup panel corner radius
-    static inline float cardRadius    = 0;    // modal card corner radius
-
-    static inline void setControlHeight(float h)
+    static inline ThemeMetrics metricsForControlHeight(float h)
     {
-        controlFont  = getUIFont(h * controlFontR_);
-        pillFont     = getUIFont(h * pillFontR_);
-        buttonFont   = getUIFont(h * buttonFontR_);
-        headerFont   = getUIFont(h * headerFontR_);
-        smallFont    = getUIFont(h * smallFontR_);
-        arrowZone    = h * arrowZoneR_;
-        arrowFontSize = h * arrowFontR_;
-        pillCorner   = h * pillRadiusR_;
-        fontSize     = h * fontSizeR_;
-        cornerRadius = h * cornerRadiusR_;
-        panelRadius  = h * panelRadiusR_;
-        cardRadius   = h * cardRadiusR_;
+        ThemeMetrics m;
+        m.controlFont  = getUIFont(h * controlFontR_);
+        m.buttonFont   = getUIFont(h * buttonFontR_);
+        m.smallFont    = getUIFont(h * smallFontR_);
+        m.arrowZone    = h * arrowZoneR_;
+        m.pillCorner   = h * pillRadiusR_;
+        m.fontSize     = h * fontSizeR_;
+        m.cornerRadius = h * cornerRadiusR_;
+        m.panelRadius  = h * panelRadiusR_;
+        m.cardRadius   = h * cardRadiusR_;
+        return m;
+    }
+
+    // By value: a component outside any editor's look and feel gets the unscaled defaults.
+    static inline ThemeMetrics metrics(const juce::Component& c)
+    {
+        if (auto* holder = dynamic_cast<const ThemeMetricsHolder*>(&c.getLookAndFeel()))
+            return holder->getThemeMetrics();
+        return {};
+    }
+
+    static inline void setControlHeight(const juce::Component& within, float h)
+    {
+        if (auto* holder = dynamic_cast<ThemeMetricsHolder*>(&within.getLookAndFeel()))
+            holder->setThemeMetrics(metricsForControlHeight(h));
     }
 
 private:
     Theme() = delete;
 
     //==========================================================================
-    // Design ratios — tune these, components never reference them directly.
+    // Design ratios, tune these, components never reference them directly.
 
     static constexpr float uiFontScale_   = 1.2f;
     static constexpr float chakraLineEm_  = 1.3f;   // (ascent + descent) / em, from the font file
     static constexpr float controlFontR_  = 0.393f;
-    static constexpr float pillFontR_     = 0.5f;
     static constexpr float buttonFontR_   = 0.46f;
-    static constexpr float headerFontR_   = 0.625f;
     static constexpr float arrowZoneR_    = 0.571f;
-    static constexpr float arrowFontR_    = 0.321f;
     static constexpr float smallFontR_    = 0.36f;
     static constexpr float pillRadiusR_   = 0.35f;
     static constexpr float fontSizeR_     = 0.393f;  // 11/28

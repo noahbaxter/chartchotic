@@ -16,6 +16,9 @@
 
 namespace
 {
+    // Value scale on the stock green cymbal bake; see laneGem.
+    constexpr float STOCK_GREEN_CYMBAL_VALUE = 0.68f;
+
     // Recolour a COLOURED gem master (note / hopo / cymbal / bar) to a target lane colour by
     // re-hueing only the saturated part. A pixel's saturation is the mask: the neutral chrome
     // caps, white rims and specular highlights (saturation ~0) pass through untouched, while the
@@ -158,11 +161,11 @@ void AssetManager::initAssets()
     markerMeasureWriteImage = makeAlphaBoostedCopy(markerMeasureImage);
     markerBeatWriteImage    = makeAlphaBoostedCopy(markerBeatImage);
 
-    // STEP gridlines reuse the half-beat marker image — same loading path,
+    // STEP gridlines reuse the half-beat marker image, same loading path,
     // same scaling, same visual treatment. They're differentiated from
     // half-beats by opacity in GridlineRenderer (STEP 0.25 vs HALF_BEAT 0.35),
     // not by a separate asset. Adding a dedicated thinner PNG is an asset-pack
-    // task tracked in BACKLOG.md — do not invent parallel rendering paths.
+    // task tracked in BACKLOG.md, do not invent parallel rendering paths.
 
     noteBlankImage = juce::ImageCache::getFromMemory(BinaryData::note_blank_png, BinaryData::note_blank_pngSize);
     hopoBlankImage = juce::ImageCache::getFromMemory(BinaryData::hopo_blank_png, BinaryData::hopo_blank_pngSize);
@@ -226,7 +229,7 @@ void AssetManager::initAssets()
         {&cymHiHatClosedImage, cymHiHatClosedImage}, {&cymHiHatOpenImage, cymHiHatOpenImage},
         // HOPOs
         {&hopoWhiteImage, hopoWhiteImage},
-        // Bars — full board width, so they keep a full-width master
+        // Bars, full board width, so they keep a full-width master
         {&barWhiteImage, barWhiteImage, FULL},
         {&barWhiteEliteImage, barWhiteEliteImage, FULL},
         {&barWhiteAccentImage, barWhiteAccentImage, FULL},
@@ -241,17 +244,17 @@ void AssetManager::initAssets()
         {&hitAnimationFrames[4], hitAnimationFrames[4]},
         // Hit flare: only the greyscale master is scaled; lane tints derive from it.
         {&hitFlareWhite, hitFlareWhite},
-        // Kick animation frames — the kick flash spans the board like its bar
+        // Kick animation frames, the kick flash spans the board like its bar
         {&kickAnimationFrames[0], kickAnimationFrames[0], FULL}, {&kickAnimationFrames[1], kickAnimationFrames[1], FULL},
         {&kickAnimationFrames[2], kickAnimationFrames[2], FULL}, {&kickAnimationFrames[3], kickAnimationFrames[3], FULL},
         {&kickAnimationFrames[4], kickAnimationFrames[4], FULL}, {&kickAnimationFrames[5], kickAnimationFrames[5], FULL},
         {&kickAnimationFrames[6], kickAnimationFrames[6], FULL},
-        // Open animation frames — same, they follow the open bar
+        // Open animation frames, same, they follow the open bar
         {&openAnimationFrames[0], openAnimationFrames[0], FULL}, {&openAnimationFrames[1], openAnimationFrames[1], FULL},
         {&openAnimationFrames[2], openAnimationFrames[2], FULL}, {&openAnimationFrames[3], openAnimationFrames[3], FULL},
         {&openAnimationFrames[4], openAnimationFrames[4], FULL}, {&openAnimationFrames[5], openAnimationFrames[5], FULL},
         {&openAnimationFrames[6], openAnimationFrames[6], FULL},
-        // Gridline markers — drawn across the whole fretboard
+        // Gridline markers, drawn across the whole fretboard
         {&markerBeatImage, markerBeatImage, FULL}, {&markerHalfBeatImage, markerHalfBeatImage, FULL},
         {&markerMeasureImage, markerMeasureImage, FULL},
         {&markerMeasureWriteImage, markerMeasureWriteImage, FULL},
@@ -278,7 +281,7 @@ juce::Image AssetManager::makeAlphaBoostedCopy(const juce::Image& src)
             juce::uint8* px = line + x * bd.pixelStride;
             // ARGB byte order on macOS/Win is BGRA in memory; alpha is the
             // 4th byte regardless. juce::PixelARGB stores it as the A
-            // component — use the explicit getter for portability.
+            // component, use the explicit getter for portability.
             juce::PixelARGB* pixel = reinterpret_cast<juce::PixelARGB*>(px);
             if (pixel->getAlpha() > 0)
                 pixel->setAlpha(255);
@@ -299,6 +302,14 @@ juce::Image AssetManager::downscale(const juce::Image& src, int targetWidth)
     juce::Graphics g(scaled);
     g.drawImage(src, juce::Rectangle<float>(0, 0, (float)targetWidth, (float)targetHeight));
     return scaled;
+}
+
+// Gem cache entries whose pixels releaseUnusedColours already gave up.
+template <typename Cache>
+static void dropReleased(Cache& cache)
+{
+    for (auto it = cache.begin(); it != cache.end();)
+        it = it->second.fullRes.isValid() ? std::next(it) : cache.erase(it);
 }
 
 void AssetManager::rescaleForWidth(int viewportWidth)
@@ -322,6 +333,8 @@ void AssetManager::rescaleForWidth(int viewportWidth)
     // Baked lane gems take the same treatment. A resize is also the one safe place to drop
     // colours that have piled up from palette edits: every pointer into the cache is being
     // replaced on this pass regardless.
+    dropReleased(laneGems);
+    dropReleased(barGems);
     if (laneGems.size() > laneGemCacheLimit) laneGems.clear();
     if (barGems.size()  > laneGemCacheLimit) barGems.clear();
 
@@ -332,10 +345,11 @@ void AssetManager::rescaleForWidth(int viewportWidth)
     for (auto& [key, bar] : barGems)
         bar.scaled = downscale(bar.fullRes, fullBoardWidth);
 
-    // Flare tints derive from the (now rescaled) smoke master — drop them so they
+    // Flare tints derive from the (now rescaled) smoke master, drop them so they
     // regenerate at the new scale on next use.
     flareTintCache.clear();
     hitFrameTintCache.clear();
+    tintedGlyphs.clear();
 
     lastScaledWidth = viewportWidth;
 }
@@ -363,9 +377,11 @@ juce::Image* AssetManager::barGem(BarVariant variant, const LaneColours::Lane& l
 {
     const auto key = std::make_pair((int)variant, lane.bright);
 
-    auto it = barGems.find(key);
-    if (it == barGems.end())
+    auto& bar = barGems[key];
+    if (!bar.fullRes.isValid())
     {
+        releaseUnusedColours();
+
         const auto canvas  = GemArt::barCanvas();
         const auto content = GemArt::barContentBounds();
         const auto target  = LaneColours::bright(lane);
@@ -373,7 +389,7 @@ juce::Image* AssetManager::barGem(BarVariant variant, const LaneColours::Lane& l
         const float eliteTh  = GemArt::kEliteBarThickness;
         const float lift     = GemArt::kBarOutlineBrighten, sink = GemArt::kBarGhostDarken;
         const float rim      = GemArt::kBarOutlineAlpha,    ghostRim = GemArt::kBarGhostOutlineAlpha;
-        const auto  ghostCol = GemArt::kBarGhostOutlineColour;
+        const auto  ghostCol = TrackColours::barGhostRim;
 
         auto base = [&](BarVariant v)
         {
@@ -427,27 +443,26 @@ juce::Image* AssetManager::barGem(BarVariant variant, const LaneColours::Lane& l
             break;
         }
 
-        LaneGem bar;
         bar.fullRes = std::move(baked);
         bar.scaled  = lastScaledWidth > 0
                     ? downscale(bar.fullRes, fullBoardWidthFor(lastScaledWidth))
                     : bar.fullRes;
-
-        it = barGems.emplace(key, std::move(bar)).first;
     }
 
-    return &it->second.scaled;
+    return &bar.scaled;
 }
 
-// Baked on first ask, then kept. `dark` rides along in the key so a palette that only moves
-// a lane's gradient still gets its own bake rather than silently reusing the old one.
+// Baked on first ask, then kept. Keyed by family and bright colour: the bake reads only the
+// bright end, so a lane differing only in `dark` shares it.
 juce::Image* AssetManager::laneGem(GemFamily family, const LaneColours::Lane& lane)
 {
     const auto key = std::make_pair((int)family, lane.bright);
 
-    auto it = laneGems.find(key);
-    if (it == laneGems.end())
+    auto& gem = laneGems[key];
+    if (!gem.fullRes.isValid())
     {
+        releaseUnusedColours();
+
         const juce::Image* master = family == GemFamily::Note   ? &noteMaster
                                   : family == GemFamily::Hopo   ? &hopoMaster
                                                                 : &cymMaster;
@@ -458,17 +473,30 @@ juce::Image* AssetManager::laneGem(GemFamily family, const LaneColours::Lane& la
         const bool stockGreenCymbal = family == GemFamily::Cymbal
                                    && lane.bright == LaneColours::green.bright;
 
-        LaneGem gem;
-        gem.fullRes = recolorGem(*master, LaneColours::bright(lane), stockGreenCymbal ? 0.68f : 1.0f);
+        gem.fullRes = recolorGem(*master, LaneColours::bright(lane), stockGreenCymbal ? STOCK_GREEN_CYMBAL_VALUE : 1.0f);
         // Scaled to the width already in force, so a colour first asked for mid-session is
         // not the one sprite on the board blitting from an oversized source.
         gem.scaled  = lastScaledWidth > 0 ? downscale(gem.fullRes, laneWidthFor(lastScaledWidth))
                                           : gem.fullRes;
-
-        it = laneGems.emplace(key, std::move(gem)).first;
     }
 
-    return &it->second.scaled;
+    return &gem.scaled;
+}
+
+// Every gem and bar a frame asks for comes from a live palette or the defaults, so a colour in
+// neither was not handed out this frame and its pixels can go. The node stays so a pointer
+// already handed out never dangles.
+void AssetManager::releaseUnusedColours()
+{
+    const auto& palettes = PartPalettes::global();
+    auto release = [&palettes](auto& cache)
+    {
+        for (auto& [key, gem] : cache)
+            if (gem.fullRes.isValid() && !palettes.anyUsesBright(key.second))
+                gem = {};
+    };
+    release(laneGems);
+    release(barGems);
 }
 
 // Tint the smoke master by an arbitrary lane colour, memoized per colour. Node-based
@@ -736,7 +764,7 @@ juce::Image* AssetManager::getGridlineImage(Gridline gridlineType)
     case Gridline::MEASURE: return getMarkerMeasureImage();
     case Gridline::BEAT: return getMarkerBeatImage();
     case Gridline::HALF_BEAT: return getMarkerHalfBeatImage();
-    case Gridline::STEP: return getMarkerHalfBeatImage(); // alias — opacity differentiates
+    case Gridline::STEP: return getMarkerHalfBeatImage(); // alias, opacity differentiates
     }
 
     return nullptr;
@@ -774,11 +802,30 @@ juce::Image* AssetManager::getTintedGlyph(juce::Image* source, juce::Colour tint
     // Pull quantised into the key: a float key would miss on rounding and rebake every frame.
     const auto key = std::make_tuple((const juce::Image*)source, tint.getARGB(),
                                      (int)std::lround(juce::jlimit(0.0f, 1.0f, neutralPull) * 100.0f));
-    auto it = tintedGlyphs.find(key);
-    if (it == tintedGlyphs.end())
-        it = tintedGlyphs.emplace(key, recolorGem(*source, tint, 1.0f, neutralPull)).first;
+    auto& entry = tintedGlyphs[key];
+    entry.lastUsed = ++tintUseClock;
+    if (!entry.image.isValid())
+    {
+        releaseOldestTintedGlyph();
+        entry.image = recolorGem(*source, tint, 1.0f, neutralPull);
+    }
 
-    return &it->second;
+    return &entry.image;
+}
+
+void AssetManager::releaseOldestTintedGlyph()
+{
+    TintedGlyph* oldest = nullptr;
+    size_t live = 0;
+    for (auto& [key, entry] : tintedGlyphs)
+    {
+        if (!entry.image.isValid()) continue;
+        ++live;
+        if (oldest == nullptr || entry.lastUsed < oldest->lastUsed) oldest = &entry;
+    }
+
+    if (live >= tintedGlyphLiveLimit && oldest != nullptr)
+        oldest->image = {};
 }
 
 // Which hue a lane wears. This is the lane's identity, not its colour: what that hue is
@@ -863,7 +910,7 @@ juce::Colour AssetManager::getLaneColour(uint gemColumn, Part part, bool starPow
 {
     if (starPowerActive)
     {
-        return juce::Colours::white;
+        return LaneColours::starPowerWhite;
     }
 
     return LaneColours::bright(laneEntry(gemColumn, part, kind));

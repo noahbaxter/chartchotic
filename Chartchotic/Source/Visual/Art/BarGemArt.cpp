@@ -315,7 +315,7 @@ juce::Image bakeStompBar(float arch, float thickness, juce::Colour face,
         g.setColour(c); g.fillPath(p);
     };
 
-    // Flat white plane: a parallelogram — full-width BACK edge, front edge inset by `depth` so
+    // Flat white plane: a parallelogram, full-width BACK edge, front edge inset by `depth` so
     // both ends are diagonals (implying the flat slab receding in perspective).
     quad(WHITE, 0.0f, planeTop, (float) W, planeTop, (float) W - depth, planeBot, depth, planeBot);
     const float capW = depth;
@@ -542,7 +542,7 @@ juce::Image bakeBar(const BarRamp& ramp,
                 auto base = bd.getPixelColour(px, py);
                 if (base.getAlpha() == 0) continue;   // never widen the bar
                 bd.setPixelColour(px, py,
-                    base.interpolatedWith(juce::Colours::white, centreLineAlpha));
+                    base.interpolatedWith(TrackColours::barRimWhite, centreLineAlpha));
             }
         }
     }

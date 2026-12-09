@@ -2,7 +2,7 @@
   ==============================================================================
 
     ReaperIntegration.cpp
-    REAPER timeline MIDI processing — raw storage only, no gem calculation.
+    REAPER timeline MIDI processing, raw storage only, no gem calculation.
 
   ==============================================================================
 */

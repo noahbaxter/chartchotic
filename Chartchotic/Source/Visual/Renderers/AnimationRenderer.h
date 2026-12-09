@@ -45,7 +45,7 @@ public:
      */
     void updateSustainStates(const TimeBasedSustainWindow& sustainWindow, bool isPlaying);
 
-    // Tuning params — set by SceneRenderer before calling renderToDrawCallMap.
+    // Tuning params, set by SceneRenderer before calling renderToDrawCallMap.
     // Active highway's lane coords + count live in HighwayRenderer (generic;
     // any number of lanes).
     float hitGemZOffset = 0.0f;
@@ -54,7 +54,7 @@ public:
     PositionConstants::HitScale hitGemScale = PositionConstants::HIT_GEM_SCALE;
     PositionConstants::HitScale hitBarScale = PositionConstants::HIT_BAR_SCALE;
     PositionConstants::HitTypeConfig hitTypeConfig;
-    // Pointer into scene-side drumColAdjust — multiply ca.z * resScale (HighwayRenderer)
+    // Pointer into scene-side drumColAdjust, multiply ca.z * resScale (HighwayRenderer)
     // at use site so we don't pre-bake the full array per frame.
     const PositionConstants::ColumnAdjust* drumColAdjust = PositionConstants::DRUM_COL_ADJUST;
 
@@ -91,6 +91,19 @@ private:
 
     // Helper: Trigger animation for a specific gem column
     void triggerAnimationForColumn(uint gemColumn, Gem gemType = Gem::NOTE, bool starPower = false);
+
+    // Elite's 2x kick has its own virtual column; col 6 there is Tom 3.
+    uint kick2xColumn() const
+    {
+        return activePart == Part::ELITE_DRUMS ? (uint)ELITE_KICK_2X_COLUMN : (uint)DRUM_KICK_2X_COLUMN;
+    }
+
+    // Pedal columns have no lane coords; their flash sits on the hi-hat lane the pedal zone centres on.
+    uint animLaneIndex(uint lane) const
+    {
+        const bool pedal = activePart == Part::ELITE_DRUMS && isElitePedalColumn(lane);
+        return pedal ? (uint)ELITE_HIHAT_COLUMN : resolveLaneIndex(lane);
+    }
 
     // Rendering helpers
     void renderKickAnimation(juce::Graphics &g, const AnimationConstants::HitAnimation& anim, uint width, uint height, const PositionConstants::CoordinateOffset& offset,

@@ -130,6 +130,19 @@ juce::Image* NoteRenderer::activationRecut(juce::Image* image, uint gemColumn, G
         PHRASE_ACTIVATION_VIVID_NEUTRAL_PULL);
 }
 
+juce::Image* NoteRenderer::overlayFor(uint gemColumn, const GemWrapper& gemWrapper,
+                                      bool barNote, bool isDrums) const
+{
+    // A drum bar carries its dynamic in its own bake, and the overlay is sized off the column,
+    // which for a bar is the whole board: the chevron would stretch the width of the highway.
+    if (barNote && isDrums) return nullptr;
+    juce::Image* overlay = assetManager.getOverlayImage(
+        gemWrapper.gem, isGuitarLike(activePart) ? Part::GUITAR : Part::DRUMS);
+    if (showActivation && gemWrapper.activation)
+        overlay = activationRecut(overlay, gemColumn, gemWrapper.gem);
+    return overlay;
+}
+
 bool NoteRenderer::isEliteHiHatGlyph(const GemWrapper& gemWrapper, uint gemColumn, bool starPowerActive) const
 {
     if (activePart != Part::ELITE_DRUMS || gemColumn < 1 || gemColumn > 8) return false;
@@ -235,8 +248,8 @@ void NoteRenderer::populate(DrawCallMap& drawCallMap, const TimeBasedTrackWindow
 NoteRenderer::SharedFrameContext NoteRenderer::buildFrameContext(float position)
 {
     bool isDrums = isDrumLike(activePart);
-    auto fbStrike = PositionMath::getFretboardEdge(getRenderType(activePart), 0.0f, width, height, HIGHWAY_POS_START, posEnd);
-    auto fbCur    = PositionMath::getFretboardEdge(getRenderType(activePart), position, width, height, HIGHWAY_POS_START, posEnd);
+    auto fbStrike = PositionMath::getFretboardEdge(view, getRenderType(activePart), 0.0f, width, height, HIGHWAY_POS_START, posEnd);
+    auto fbCur    = PositionMath::getFretboardEdge(view, getRenderType(activePart), position, width, height, HIGHWAY_POS_START, posEnd);
     float fbSW = fbStrike.rightX - fbStrike.leftX;
     float wRatio = (fbSW > 0.0f) ? ((fbCur.rightX - fbCur.leftX) / fbSW) : 1.0f;
 
@@ -324,7 +337,7 @@ juce::Rectangle<float> NoteRenderer::overviewTickRect(uint column, const GemWrap
     {
         const uint laneIdx = resolveLaneIndex(c);
         return getColumnEdge(position, laneCoords[laneIdx], 1.0f, PositionConstants::FRETBOARD_SCALE,
-                             PositionMath::bemaniMode ? (int)laneIdx - 1 : -1);
+                             view.bemani ? (int)laneIdx - 1 : -1);
     };
 
     const bool barNote = isOverviewBar(column, gw);
@@ -337,7 +350,7 @@ juce::Rectangle<float> NoteRenderer::overviewTickRect(uint column, const GemWrap
     }
     else if (barNote)
     {
-        const auto fb = PositionMath::getFretboardEdge(getRenderType(activePart), position, width, height,
+        const auto fb = PositionMath::getFretboardEdge(view, getRenderType(activePart), position, width, height,
                                                        HIGHWAY_POS_START, posEnd);
         left = fb.leftX; right = fb.rightX; centerY = fb.centerY;
     }
@@ -349,15 +362,16 @@ juce::Rectangle<float> NoteRenderer::overviewTickRect(uint column, const GemWrap
 
     // Thin enough that a dense run stays separate ticks, thick enough to see far back.
     const float laneWidth = right - left;
-    const float inset = barNote ? 0.0f : laneWidth * 0.08f;
-    const float tickH = std::max(1.5f, barNote ? laneWidth * 0.012f : laneWidth * 0.16f);
+    const float inset = barNote ? 0.0f : laneWidth * OVERVIEW_TICK_INSET;
+    const float tickH = std::max(OVERVIEW_TICK_MIN_HEIGHT_PX, barNote ? laneWidth * OVERVIEW_BAR_TICK_HEIGHT
+                                                                      : laneWidth * OVERVIEW_TICK_HEIGHT);
     return { left + inset, centerY - tickH * 0.5f, laneWidth - inset * 2.0f, tickH };
 }
 
 void NoteRenderer::pushOverviewTick(DrawCallMap& map, DrawOrder order, uint column,
                                     juce::Rectangle<float> tick, juce::Colour colour)
 {
-    map[(int)order][juce::jlimit(0, MAX_DRAW_COLUMNS - 1, (int)column)].push_back([tick, colour](juce::Graphics& g)
+    drawCallBucket(map, (int)order, (int)column).push_back([tick, colour](juce::Graphics& g)
     {
         g.setColour(colour);
         g.fillRect(tick);
@@ -393,7 +407,7 @@ void NoteRenderer::drawNoteRowOverview(const TimeBasedTrackFrame& gems, float po
         // A tick is a few pixels tall; the box is padded so it can still be clicked.
         if (!ghostPass)
             hitBoxes.push_back({ (int)col, frameTime, tick.withSizeKeepingCentre(tick.getWidth(),
-                                                                         std::max(tick.getHeight(), 8.0f)) });
+                                                                         std::max(tick.getHeight(), OVERVIEW_HITBOX_MIN_HEIGHT_PX)) });
     }
 }
 
@@ -485,11 +499,6 @@ void NoteRenderer::appendGemSprites(uint gemColumn, const GemWrapper& gemWrapper
         glyphImage = assetManager.getDrumGlyphImage(gemWrapper, gemColumn, starPowerActive, elite, activePart);
     }
 
-    // The activation gem swaps in a more vivid cut of its own art. Not a tint sprite over the
-    // top: the gem is already its lane's colour, so a flat wash of that colour barely moves it,
-    // and the pixels that would move most -- the neutral highlights -- are the ones recolorGem
-    // deliberately leaves alone. Recolouring the source reaches them, and goes through the same
-    // cache and curve bake as every other glyph.
     if (showActivation && gemWrapper.activation)
         glyphImage = activationRecut(glyphImage, gemColumn, gemWrapper.gem);
 
@@ -519,7 +528,7 @@ void NoteRenderer::appendGemSprites(uint gemColumn, const GemWrapper& gemWrapper
     if (phraseDim < 1.0f && !gemWrapper.activation && !isHighlighted(gemColumn, frameTime))
         opacity *= phraseDim;
 
-    if (PositionMath::bemaniMode)
+    if (view.bemani)
     {
         // Bemani has no flam treatment yet, so the two halves would stack as one gem drawn
         // twice. Draw the left call only and skip its twin.
@@ -594,7 +603,7 @@ void NoteRenderer::appendGemSprites(uint gemColumn, const GemWrapper& gemWrapper
         strikeOffsetX = (flamEdge.leftX + flamEdge.rightX) * 0.5f - ctx.fbStrikeCenterX;
     }
 
-    // userScale (settings popup) — sprite-size multiplier; center stays at lane
+    // userScale (settings popup), sprite-size multiplier; center stays at lane
     float userScale = userSpriteScale(barNote);
 
     // Per-gem-type scale + star-power multiplier
@@ -639,7 +648,6 @@ void NoteRenderer::appendGemSprites(uint gemColumn, const GemWrapper& gemWrapper
     // lane's distance (the pedal zone is centred on the hi-hat). A flam half uses its own
     // sub-lane's distance, which is what lifts the two copies onto the arc separately instead
     // of parking both at the parent lane's height.
-    constexpr int ELITE_HIHAT_COLUMN = 2;
     float curvature = (barNote && !pedalBar) ? PositionConstants::BAR_CURVATURE : currentNoteCurvature;
     float arcOffsetStrike = 0.0f;
     if (curvature != 0.0f && (!barNote || pedalBar))
@@ -681,14 +689,7 @@ void NoteRenderer::appendGemSprites(uint gemColumn, const GemWrapper& gemWrapper
     }
 
     // --- Append overlay sprite if present ---
-    juce::Image* overlayImage = assetManager.getOverlayImage(
-        gemWrapper.gem, isGuitarLike(activePart) ? Part::GUITAR : Part::DRUMS);
-    // A drum bar carries its dynamic in its own bake now, and the overlay is sized off the
-    // column, which for a bar is the whole board: the chevron stretched the width of the
-    // highway. The rim says accent on its own.
-    if (barNote && isDrums) overlayImage = nullptr;
-    if (showActivation && gemWrapper.activation)
-        overlayImage = activationRecut(overlayImage, gemColumn, gemWrapper.gem);
+    juce::Image* overlayImage = overlayFor(gemColumn, gemWrapper, barNote, isDrums);
     const OverlayAdjust* overlayAdjPtr = nullptr;
     int ovlIdx = -1;
     // Single-overlay flams: the left copy draws no overlay, and the right one draws it centred
@@ -801,7 +802,7 @@ void NoteRenderer::drawGemBemani(uint gemColumn, const GemWrapper& gemWrapper, f
     if (barNote)
     {
         glyphRect = PositionMath::computeBemaniBarRect(
-            isDrums, position, width, height, posEnd,
+            view, isDrums, position, width, height, posEnd,
             sizeScale, imageAspect);
     }
     else
@@ -833,7 +834,7 @@ void NoteRenderer::drawGemBemani(uint gemColumn, const GemWrapper& gemWrapper, f
     float nudge = barNote ? bemaniConfig.barNudge
                           : (isCymbal ? bemaniConfig.cymNudge : config->bemaniGemNudge());
     float pixelsPerUnit = PositionConstants::REFERENCE_HEIGHT * bemaniConfig.strikelinePos
-                        / std::max(0.1f, PositionMath::bemaniHwyScale);
+                        / std::max(0.1f, view.bemaniHwyScale);
     glyphRect.translate(0.0f, pixelsPerUnit * nudge);
 
     // --- Per-gem-type scale + star-power multiplier ---
@@ -873,14 +874,7 @@ void NoteRenderer::drawGemBemani(uint gemColumn, const GemWrapper& gemWrapper, f
         frame.sprites.push_back(s);
     }
 
-    juce::Image* overlayImage = assetManager.getOverlayImage(
-        gemWrapper.gem, isGuitarLike(activePart) ? Part::GUITAR : Part::DRUMS);
-    // A drum bar carries its dynamic in its own bake now, and the overlay is sized off the
-    // column, which for a bar is the whole board: the chevron stretched the width of the
-    // highway. The rim says accent on its own.
-    if (barNote && isDrums) overlayImage = nullptr;
-    if (showActivation && gemWrapper.activation)
-        overlayImage = activationRecut(overlayImage, gemColumn, gemWrapper.gem);
+    juce::Image* overlayImage = overlayFor(gemColumn, gemWrapper, barNote, isDrums);
     const OverlayAdjust* overlayAdjPtr = nullptr;
     int ovlIdx = -1;
     if (overlayImage != nullptr)
@@ -964,31 +958,6 @@ int NoteRenderer::curveSizeBucket(float drawnWidthPx, int sourceWidth)
     return juce::jmin(bucket, juce::jmax(1, sourceWidth));
 }
 
-// Visible box of a gem master, scanned once. Keyed on the pixel buffer AND its size: a rescale
-// frees the old data and the allocator can hand the same address straight back, which would
-// otherwise serve bounds belonging to an image that had changed size.
-const juce::Rectangle<int>& NoteRenderer::visibleBoundsOf(juce::Image* src)
-{
-    const auto key = std::make_tuple((void*)src->getPixelData().get(),
-                                     src->getWidth(), src->getHeight());
-    auto hit = visibleBoundsCache.find(key);
-    if (hit != visibleBoundsCache.end()) return hit->second;
-
-    juce::Image::BitmapData bmp(*src, juce::Image::BitmapData::readOnly);
-    int x0 = src->getWidth(), y0 = src->getHeight(), x1 = -1, y1 = -1;
-    for (int y = 0; y < src->getHeight(); ++y)
-        for (int x = 0; x < src->getWidth(); ++x)
-            if (bmp.getPixelColour(x, y).getAlpha() > CURVE_VISIBLE_ALPHA)
-            {
-                x0 = juce::jmin(x0, x); x1 = juce::jmax(x1, x);
-                y0 = juce::jmin(y0, y); y1 = juce::jmax(y1, y);
-            }
-
-    auto bounds = x1 < 0 ? src->getBounds()
-                         : juce::Rectangle<int>(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
-    return visibleBoundsCache.emplace(key, bounds).first->second;
-}
-
 const NoteRenderer::CurvedImageEntry& NoteRenderer::getCurvedImage(
     juce::Image* src, int column, bool isDrums, float drawnWidthPx)
 {
@@ -996,10 +965,10 @@ const NoteRenderer::CurvedImageEntry& NoteRenderer::getCurvedImage(
 
     // Bucket on the width the VISIBLE part is drawn at, not the canvas: a gem whose art fills
     // half its canvas needs half the bake to hit the same on-screen resolution.
-    const auto vis = visibleBoundsOf(src);
+    const auto vis = visibleBounds.of(*src);
     const float visWFrac = (float)vis.getWidth() / (float)src->getWidth();
     int bucket = curveSizeBucket(drawnWidthPx * visWFrac, vis.getWidth());
-    CurveKey key{src, column, isDrums, (int)std::lround(curv * 10000.0f), bucket};
+    CurveKey key{src->getPixelData().get(), column, isDrums, (int)std::lround(curv * 10000.0f), bucket};
     auto it = curvedCache.find(key);
     if (it != curvedCache.end())
         return it->second;
@@ -1082,7 +1051,7 @@ const NoteRenderer::CurvedImageEntry& NoteRenderer::getCurvedImage(
 
     juce::Image dest(juce::Image::ARGB, srcW, destH, true);
 
-    // Per-pixel warp via BitmapData — inverse mapping: for each dest pixel, sample source
+    // Per-pixel warp via BitmapData, inverse mapping: for each dest pixel, sample source
     {
         juce::Image::BitmapData srcData(downSrc, juce::Image::BitmapData::readOnly);
         juce::Image::BitmapData dstData(dest, juce::Image::BitmapData::writeOnly);
@@ -1126,6 +1095,7 @@ const NoteRenderer::CurvedImageEntry& NoteRenderer::getCurvedImage(
 
     CurvedImageEntry entry;
     entry.image = std::move(dest);
+    entry.source = src->getPixelData();
     entry.wFraction = (float)srcW / canvasWpx;
     entry.hFraction = (float)destH / canvasHpx;
     entry.xOffsetFraction = (visXpx + (float)srcW * 0.5f - canvasWpx * 0.5f) / canvasWpx;

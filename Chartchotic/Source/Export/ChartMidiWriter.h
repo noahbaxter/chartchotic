@@ -22,14 +22,6 @@ class ChartMidiWriter
 public:
     explicit ChartMidiWriter(ReaperMidiProvider& provider);
 
-    /**
-        What REAPER's own MIDI export writes, and what the charts we ship are
-        already at. 480 also works and is what click-midi normalises to, but
-        measured against a shipped chart it cost a tick: one tempo marker
-        landed a tick early and the shortest notes came out a tick long.
-    */
-    static constexpr int kTicksPerQuarter = 960;
-
     struct Result
     {
         bool ok = false;
@@ -64,9 +56,9 @@ public:
         Which kind of drum track this is, read off the notes.
 
         The track name cannot answer this: PART DRUMS covers standard 4-lane,
-        4-lane pro and 5-lane alike, and the format has no way to say which
-        (_refs/midi/drums.md). The notes can, and it is the same test the games
-        fall back to: tom markers mean pro, a 5th-lane green means 5-lane.
+        4-lane pro and 5-lane alike, and the format has no way to say which.
+        The notes can, and it is the same test the games fall back to: tom
+        markers mean pro, a note in the 5th lane means 5-lane.
     */
     struct DrumProfile
     {
@@ -74,7 +66,7 @@ public:
         bool proDrums = false;
         bool fiveLane = false;
         int tomMarkers = 0;
-        int fiveLaneGreens = 0;
+        int fiveLaneNotes = 0;
     };
 
     DrumProfile analyseDrums(double startSec, double endSec);

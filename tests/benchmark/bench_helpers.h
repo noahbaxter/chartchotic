@@ -5,7 +5,7 @@
         Synthetic data factories for rendering benchmark scenarios.
 
         Builds TimeBasedTrackWindow, TimeBasedSustainWindow, TimeBasedGridlineMap
-        directly — no MIDI parsing needed. Fixed-seed RNG for reproducibility.
+        directly, no MIDI parsing needed. Fixed-seed RNG for reproducibility.
 
     ==============================================================================
 */
@@ -142,7 +142,7 @@ struct ScenarioSpec
     int gridlines;
 };
 
-// Notes/sustains/gridlines are independent — tuned to realistic chart densities.
+// Notes/sustains/gridlines are independent, tuned to realistic chart densities.
 // "stress" is not a worst case that charts never reach: a tech-death drum chart
 // (Psycroptic, Job for a Cowboy) peaks at 121 notes in a 1s window and 218 in 2s,
 // so 200 is a real double-bass passage, not an invented ceiling.

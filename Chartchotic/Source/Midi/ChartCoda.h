@@ -17,14 +17,12 @@ namespace ChartCoda
         double endQN = PROJECT_END_QN;
     };
 
-    // The chart `qn` sits in, or nullopt in a gap. Half open, like the songs.
+    // The chart `qn` sits in, or nullopt in a gap.
     inline std::optional<Span> chartAt(const SongList& songs, double qn)
     {
         if (songs.size() == 0) return Span {};
 
-        for (const auto& song : songs.getSongs())
-            if (qn >= song.startQN && qn < song.endQN) return Span { song.startQN, song.endQN };
-
+        if (const auto* song = songs.songAt(qn)) return Span { song->startQN, song->endQN };
         return std::nullopt;
     }
 

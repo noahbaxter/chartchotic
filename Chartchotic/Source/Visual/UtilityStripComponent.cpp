@@ -831,11 +831,10 @@ int UtilityStripComponent::stickyIndex(const View& v) const
     return -1;
 }
 
-juce::Rectangle<int> UtilityStripComponent::sectionRowBounds(size_t index, const View& v) const
+juce::Rectangle<int> UtilityStripComponent::sectionRowBounds(size_t index) const
 {
     // Only names that made it onto the map: one that gave way has no row to hit, or hovering
     // where it would have been lit a section the pointer was not on.
-    juce::ignoreUnused(v);
     if (index >= framePlates.size()) return {};
     auto plate = framePlates[index];
     if (plate.isEmpty()) return {};
@@ -849,13 +848,12 @@ int UtilityStripComponent::sectionHeaderAt(juce::Point<int> p) const
     // Only where names are drawn. Hidden names still had rows to hit, so the pointer lit a
     // section somewhere other than the line it had snapped to: two lines lit at once.
     if (sections == nullptr || !sectionNamesShown()) return -1;
-    auto v = visibleRange();
     const auto& list = sections->getSections();
 
     // No range check: the pinned section's line sits outside the view while its label is
     // still on screen, and skipping it would make that label unclickable.
     for (size_t i = 0; i < list.size(); ++i)
-        if (sectionRowBounds(i, v).contains(p)) return (int)i;
+        if (sectionRowBounds(i).contains(p)) return (int)i;
     return -1;
 }
 
@@ -1350,7 +1348,6 @@ void UtilityStripComponent::drawSections(juce::Graphics& g, const View& v) const
 std::vector<PhraseMath::Kind> UtilityStripComponent::phraseColumns() const
 {
     using Kind = PhraseMath::Kind;
-    using L = ViewLayers::Layer;
     if (editorView == EditorView::StarPower) return { Kind::StarPower };
     if (editorView != EditorView::Phrase)    return {};
     return shownPhraseKinds();
@@ -1366,6 +1363,14 @@ std::vector<PhraseMath::Kind> UtilityStripComponent::shownPhraseKinds() const
     if (shows(L::Fills))     kinds.push_back(Kind::Fill);
     if (shows(L::Bre))       kinds.push_back(Kind::Bre);
     return kinds;
+}
+
+UtilityStripComponent::PhraseColumnSpan
+UtilityStripComponent::phraseColumnSpan(size_t source, size_t kind, size_t kindCount) const
+{
+    const float sourceW = ((float)getWidth() - PHRASE_COLUMN_INSET * 2.0f) / (float)noteSources.size();
+    const float kindW = sourceW / (float)kindCount;
+    return { PHRASE_COLUMN_INSET + (float)source * sourceW + (float)kind * kindW, kindW };
 }
 
 // Read off the first pitch of the kind, which for a fill is 120: the one pitch every part
@@ -1397,8 +1402,6 @@ void UtilityStripComponent::drawPhraseBands(juce::Graphics& g, const View& v) co
 
     const float top = (float)trackTop();
     const float bottom = top + (float)trackHeight();
-    const float inset = PHRASE_COLUMN_INSET;
-    const float sourceW = ((float)getWidth() - inset * 2.0f) / (float)noteSources.size();
 
     juce::Graphics::ScopedSaveState clip(g);
     g.reduceClipRegion(0, (int)top, getWidth(), (int)(bottom - top));
@@ -1406,14 +1409,14 @@ void UtilityStripComponent::drawPhraseBands(juce::Graphics& g, const View& v) co
     for (size_t s = 0; s < noteSources.size(); ++s)
     {
         const auto& src = noteSources[s];
-        const float x0 = inset + (float)s * sourceW;
+        const auto [x0, sourceW] = phraseColumnSpan(s, 0, 1);
         for (auto kind : kinds)
             for (const auto& span : phraseSpans(kind, src))
             {
                 const float yEnd = (float)yForQN(span.endQN, v);
                 const float yStart = (float)yForQN(span.startQN, v);
                 if (yStart < top || yEnd > bottom) continue;
-                g.setColour(phraseColour(kind, span.startQN, src.part).withMultipliedAlpha(PHRASE_BAND_ALPHA));
+                g.setColour(phraseColour(kind, src.part).withMultipliedAlpha(PHRASE_BAND_ALPHA));
                 g.fillRect(x0, yEnd, sourceW, yStart - yEnd);
             }
     }
@@ -1445,15 +1448,13 @@ std::vector<double> UtilityStripComponent::codasInView(const View& v) const
     return out;
 }
 
-juce::Colour UtilityStripComponent::phraseColour(PhraseMath::Kind kind,
-                                                 double startQN, Part part) const
+juce::Colour UtilityStripComponent::phraseColour(PhraseMath::Kind kind, Part part) const
 {
     switch (kind)
     {
         case PhraseMath::Kind::StarPower: return UtilityColours::phraseStarPower;
         case PhraseMath::Kind::Solo:      return UtilityColours::phraseSolo;
 
-        // Both read off 120, so each has to ignore the spans that belong to the other.
         case PhraseMath::Kind::Fill:
             return isDrumLike(part) ? UtilityColours::phraseFill : UtilityColours::phraseInert;
 
@@ -1475,11 +1476,9 @@ void UtilityStripComponent::drawPhrases(juce::Graphics& g, const View& v) const
 
     const float top = (float)trackTop();
     const float bottom = top + (float)trackHeight();
-    const float inset = PHRASE_COLUMN_INSET;
-    const float sourceW = ((float)getWidth() - inset * 2.0f) / (float)noteSources.size();
-    const float kindW = sourceW / (float)kindCount;
+    const float kindW = phraseColumnSpan(0, 0, (size_t)kindCount).w;
     // Room either side of a bar, so neighbouring columns read as separate.
-    const float barPad = std::min((float)m.labelInsetX, kindW * 0.2f);
+    const float barPad = std::min((float)m.labelInsetX, kindW * PHRASE_BAR_MAX_PAD);
     // Stepped back at Coarse like the notes they replace, or a short phrase squashed to a
     // couple of pixels reads as a grid line or a second playhead.
     const float fade = zoomLevel() == ZoomLevel::Coarse ? COARSE_NOTE_FADE : 1.0f;
@@ -1490,7 +1489,7 @@ void UtilityStripComponent::drawPhrases(juce::Graphics& g, const View& v) const
     for (size_t s = 0; s < noteSources.size(); ++s)
     {
         const auto& src = noteSources[s];
-        const float x0 = inset + (float)s * sourceW;
+        const float x0 = phraseColumnSpan(s, 0, (size_t)kindCount).x;
 
         if (s > 0)
         {
@@ -1501,7 +1500,7 @@ void UtilityStripComponent::drawPhrases(juce::Graphics& g, const View& v) const
         for (int k = 0; k < kindCount; ++k)
         {
             const auto kind = kinds[(size_t)k];
-            const float colX = x0 + (float)k * kindW;
+            const float colX = phraseColumnSpan(s, (size_t)k, (size_t)kindCount).x;
 
             if (k > 0)
             {
@@ -1514,7 +1513,7 @@ void UtilityStripComponent::drawPhrases(juce::Graphics& g, const View& v) const
                 float yEnd = (float)yForQN(span.endQN, v);
                 float yStart = (float)yForQN(span.startQN, v);
                 if (yStart < top || yEnd > bottom) continue;
-                g.setColour(phraseColour(kind, span.startQN, src.part).withMultipliedAlpha(fade));
+                g.setColour(phraseColour(kind, src.part).withMultipliedAlpha(fade));
                 g.fillRect(colX + barPad, yEnd, kindW - barPad * 2.0f, yStart - yEnd);
             }
         }
@@ -1547,9 +1546,6 @@ void UtilityStripComponent::drawPhraseLegend(juce::Graphics& g) const
     if (h == 0) return;
 
     const auto kinds = phraseColumns();
-    const float inset = PHRASE_COLUMN_INSET;
-    const float sourceW = ((float)getWidth() - inset * 2.0f) / (float)noteSources.size();
-    const float kindW = sourceW / (float)kinds.size();
     const int y = labelFloor();
 
     g.setColour(UtilityColours::panelFill);
@@ -1563,13 +1559,8 @@ void UtilityStripComponent::drawPhraseLegend(juce::Graphics& g) const
     {
         for (size_t k = 0; k < kinds.size(); ++k)
         {
-            const auto kind = kinds[k];
-            juce::String name = kind == PhraseMath::Kind::StarPower ? "SP"
-                              : kind == PhraseMath::Kind::Solo      ? "solo"
-                              : kind == PhraseMath::Kind::Fill      ? "fill"
-                                                                    : "BRE";
-            const float colX = inset + (float)s * sourceW + (float)k * kindW;
-            g.drawFittedText(name, (int)colX, y, (int)kindW, h,
+            const auto col = phraseColumnSpan(s, k, kinds.size());
+            g.drawFittedText(PhraseMath::phraseShortLabel(kinds[k]), (int)col.x, y, (int)col.w, h,
                              juce::Justification::centred, 1, PHRASE_LEGEND_MIN_SCALE);
         }
     }
@@ -1600,9 +1591,9 @@ void UtilityStripComponent::drawFollowButton(juce::Graphics& g) const
     // The DAW follow glyph: an arrowhead with a dashed trail running out ahead of it.
     auto glyph = r.toFloat().reduced(r.getWidth() * FOLLOW_GLYPH_INSET);
     const float midY = glyph.getCentreY();
-    const float stroke = std::max(1.0f, m.scale * 1.5f);
-    const float headX = glyph.getX() + glyph.getWidth() * 0.45f;
-    const float headH = glyph.getHeight() * 0.5f;
+    const float stroke = std::max(1.0f, m.scale * FOLLOW_GLYPH_STROKE);
+    const float headX = glyph.getX() + glyph.getWidth() * FOLLOW_GLYPH_HEAD_X;
+    const float headH = glyph.getHeight() * FOLLOW_GLYPH_HEAD_H;
 
     g.setColour(held ? UtilityColours::followHeldText
                      : on ? UtilityColours::uiText
@@ -1614,8 +1605,9 @@ void UtilityStripComponent::drawFollowButton(juce::Graphics& g) const
     g.fillPath(head);
 
     const float dashStart = headX + headH + stroke;
-    const float dashW = (glyph.getRight() - dashStart) / 3.0f;
-    for (int d = 0; d < 2; ++d)
+    // Dashes and the gaps between them share one width, the last dash ending at the edge.
+    const float dashW = (glyph.getRight() - dashStart) / (float)(FOLLOW_GLYPH_DASHES * 2 - 1);
+    for (int d = 0; d < FOLLOW_GLYPH_DASHES; ++d)
         g.fillRect(dashStart + dashW * 2.0f * (float)d, midY - stroke * 0.5f, dashW, stroke);
 }
 

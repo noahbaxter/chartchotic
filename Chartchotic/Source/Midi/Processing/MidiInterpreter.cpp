@@ -33,7 +33,7 @@ MidiInterpreter::~MidiInterpreter()
 }
 
 //================================================================================
-// resolveAllDifficulties — one lock, one pass, all 4 difficulties
+// resolveAllDifficulties, one lock, one pass, all 4 difficulties
 //================================================================================
 
 PartWindow MidiInterpreter::resolveAllDifficulties(PPQ windowStart, PPQ windowEnd, PPQ latencyEnd)
@@ -47,7 +47,7 @@ PartWindow MidiInterpreter::resolveAllDifficulties(PPQ windowStart, PPQ windowEn
     cfg.kick2x = (bool)state.getProperty("kick2x");
     cfg.discoFlip = (bool)state.getProperty("discoFlip");
     cfg.starPower = (bool)state.getProperty("starPower");
-    cfg.bemaniMode = PositionMath::bemaniMode;
+    cfg.bemaniMode = (bool)state.getProperty("bemaniMode", false);
     cfg.discoFlipState = discoFlip;
     cfg.strictHatPedalState = strictHatPedal;
 
@@ -81,6 +81,6 @@ PartWindow MidiInterpreter::resolveAllDifficulties(PPQ windowStart, PPQ windowEn
         shared.modifiers.bre       = phraseOverride.bre;
     }
 
-    // Resolve on local data — no locks
+    // Resolve on local data, no locks
     return TrackResolver::resolve(shared, cfg);
 }

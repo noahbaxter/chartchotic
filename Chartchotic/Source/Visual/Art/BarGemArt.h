@@ -62,12 +62,8 @@ namespace GemArt
     // without turning into a different colour.
     constexpr float kBarOutlineBrighten = 0.12f;
 
-    // A ghost rims the other way: a near-black edge on a tube pulled down, so it reads quieter
-    // than a plain kick where the accent reads louder than one.
-    // Dark against the tube but clearly lighter than the board. At the board's own colour the rim
-    // read as a hole rather than an edge: the bar measured full height and looked a third of it,
-    // because the eye only counts the coloured core.
-    inline const juce::Colour kBarGhostOutlineColour { 0xff4a4a54 };
+    // A ghost rims the other way: a near-black edge (TrackColours::barGhostRim) on a tube pulled
+    // down, so it reads quieter than a plain kick where the accent reads louder than one.
     constexpr float kBarGhostOutlineAlpha = 0.8f;
     // Enough to read quieter than a plain kick, not enough to lose it against the board. The rim
     // is a fraction of tube height, so on the thin ghost bake it already takes a good share of
@@ -83,7 +79,7 @@ namespace GemArt
                         float thickness = 1.0f,
                         float centreLineAlpha = 0.0f,
                         float outlineAlpha = 0.0f,
-                        juce::Colour outlineColour = juce::Colours::white);
+                        juce::Colour outlineColour = TrackColours::barRimWhite);
 
     inline juce::Rectangle<int> barCanvas()        { return { 0, 0, 2432, 152 }; }
     inline juce::Rectangle<int> barContentBounds() { return { 86, 0, 2260, 152 }; }

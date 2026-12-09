@@ -19,6 +19,7 @@
 #include <vector>
 #include <functional>
 #include "../Geometry/BemaniConfig.h"
+#include "../../Utils/LaneCount.h"
 
 // Windows compatibility
 #if defined(_WIN32) || defined(_WIN64) || defined(__WINDOWS__) || defined(_MSC_VER)
@@ -35,15 +36,15 @@ constexpr float SUSTAIN_OPACITY = 0.7f;      // Sustain note opacity
 // most likely to carry one. Sustains can afford to be quieter: they sit under a single note.
 constexpr float LANE_OPACITY = 0.6f;         // Lane sustain opacity
 
-// SP view: each star power phrase as one white lane across the highway, faint enough that the
-// gems it covers still read through it.
-// A literal, not juce::Colours::white: that is a static in another translation unit, so a
-// namespace-scope copy of it can initialise first and come out black.
 // What sits beside the board when the highway is letterboxed. Matches the editor's own backdrop,
 // so an opaque highway is indistinguishable from a transparent one wherever no background image
 // is showing through.
 inline const juce::Colour HIGHWAY_LETTERBOX_COLOUR { 0xFF000000 };
 
+// SP view: each star power phrase as one white lane across the highway, faint enough that the
+// gems it covers still read through it.
+// A literal, not juce::Colours::white: that is a static in another translation unit, so a
+// namespace-scope copy of it can initialise first and come out black.
 inline const juce::Colour PHRASE_STAR_POWER_COLOUR { 0xFFFFFFFF };
 constexpr float PHRASE_STAR_POWER_OPACITY = 0.3f;
 // Star power is the one phrase drawn in pure white, so the shared phrase-view boost blows it out
@@ -51,8 +52,7 @@ constexpr float PHRASE_STAR_POWER_OPACITY = 0.3f;
 constexpr float PHRASE_STAR_POWER_VIEW_OPACITY = 0.4f;
 
 // Phrase view: a solo covers the whole board too, in the blue the games light it. Bright enough
-// to survive a dense section: at the old dark 0x1E3F78 over 0.22 the wash all but vanished under
-// a double kick run, where the bars and gems leave little board showing.
+// to survive a double kick run, where the bars and gems leave little board showing.
 inline const juce::Colour PHRASE_SOLO_COLOUR { 0xFF2F6BC8 };
 constexpr float PHRASE_SOLO_OPACITY = 0.34f;
 
@@ -64,6 +64,17 @@ inline const juce::Colour GATE_TIME_SIG_COLOUR { 0xFF8FE0C0 };
 inline const juce::Colour GATE_TEMPO_COLOUR { 0xFFF2B866 };
 // How far a gate's label may be squeezed sideways to fit its lane before it wraps or truncates.
 constexpr float GATE_LABEL_MIN_SCALE = 0.7f;
+
+// Overview speed: a faint wash over every other section, and each name where its section starts.
+inline const juce::Colour OVERVIEW_SECTION_COLOUR { 0xFFFFFFFF };
+constexpr float OVERVIEW_SECTION_WASH_ALPHA = 0.09f;
+constexpr float OVERVIEW_SECTION_LABEL_ALPHA = 0.85f;
+constexpr float OVERVIEW_SECTION_FONT_SIZE = 13.0f;
+constexpr int OVERVIEW_SECTION_BAND_STEPS = 8;              // rows the wash is traced through
+constexpr float OVERVIEW_SECTION_LABEL_INSET_X = 4.0f;
+constexpr float OVERVIEW_SECTION_LABEL_RISE = 16.0f;        // label box top above the section line
+constexpr float OVERVIEW_SECTION_LABEL_HEIGHT = 15.0f;
+constexpr float OVERVIEW_SECTION_LABEL_MIN_WIDTH = 10.0f;
 
 // Bar mode: how far the lanes that are not bar notes fade back.
 constexpr float BAR_MODE_DIM = 0.3f;
@@ -163,6 +174,8 @@ constexpr float PHRASE_FILL_INNER_OPACITY = 0.92f;
 // Depth step the border's pixel thickness is measured against, to inset the two ends by as much
 // as the sides.
 constexpr float PHRASE_FILL_DEPTH_PROBE = 0.002f;
+// Points along a phrase quad's curved ends, enough for the gridline arc to read smooth.
+constexpr int PHRASE_EDGE_SAMPLES = 24;
 
 // Whether each phrase kind is drawn at all. Here rather than with the other control defaults so
 // the renderers can default their own members from the same constant the saved state is seeded
@@ -198,8 +211,8 @@ constexpr float PHRASE_ACTIVATION_HOLE_FRACTION_BAR = 0.07f;
 
 // Each rail also fades across its width, solid at the lane's outer edge to nothing at the inner.
 // It is banded because a fill takes one gradient and the length fade already has it: enough strips
-// to read as smooth, each overlapping the next by a fraction of a strip to hide the seams. The
-// curve bends the falloff -- above 1 holds the colour out at the edge and drops off later.
+// to read as smooth. Strips abut rather than overlap: overlapping translucent fills stack to
+// roughly double alpha in the shared strip, which reads louder than the thin seam it would hide.
 // Hand lanes cut lengthwise into vertical strips, sized in pixels so a wider lane gets more of
 // them rather than wider ones. A kick's board-wide lane cuts across depth instead.
 constexpr float PHRASE_ACTIVATION_EDGE_STRIP_PX = 5.0f;
@@ -207,10 +220,6 @@ constexpr int PHRASE_ACTIVATION_EDGE_STRIPS_MIN = 8;
 constexpr int PHRASE_ACTIVATION_EDGE_STRIPS_MAX = 80;
 constexpr int PHRASE_ACTIVATION_DEPTH_BANDS = 28;
 constexpr int PHRASE_ACTIVATION_EDGE_CURVE_STOPS = 6;
-// Bands abut rather than overlap. Overlapping translucent fills stack to roughly double alpha in
-// the shared strip, and that jump reads far louder than the thin antialiased seam it was hiding.
-constexpr float PHRASE_ACTIVATION_EDGE_OVERLAP = 0.0f;
-constexpr float PHRASE_ACTIVATION_EDGE_FADE_CURVE = 1.0f;
 
 // The bar closing the band's top end at the note, as a fraction of the lane's width there, so it
 // keeps its thickness relative to the lane at any depth.
@@ -247,7 +256,7 @@ constexpr float WRITE_STEP_OPACITY      = 0.25f;  // baked-in 0.50 -> ~0.13 effe
 
 // Maximum non-MEASURE gridlines rendered per frame. Budget is filled
 // by subdivision priority (coarsest first) front-to-back, so zooming
-// out naturally drops finer divisions. This is a ceiling — fewer render
+// out naturally drops finer divisions. This is a ceiling, fewer render
 // when fewer exist.
 constexpr int MAX_HIGHWAY_GRIDLINES = 150;
 
@@ -257,17 +266,17 @@ constexpr double GRID_VIEW_MAX_LINES = 48.0;
 
 // Side-of-highway protrusions: flat white tabs at write-mode MEASURE/BEAT
 // gridlines, sticking horizontally outward from each highway edge. STEP
-// gets no protrusion. The protrusion is THE structural anchor indicator —
+// gets no protrusion. The protrusion is THE structural anchor indicator,
 // the on-highway lines stay subtle (same look as the placement grid).
 //
-// All sizes are fractions of strike-reference highway width — they scale
+// All sizes are fractions of strike-reference highway width, they scale
 // with the highway like gems/glyphs do, NOT with absolute window pixels.
 // Multiplied by widthRatio at render time for perspective foreshortening.
 constexpr float WRITE_PROTRUSION_MEASURE_LENGTH_FRAC    = 0.080f;
 constexpr float WRITE_PROTRUSION_BEAT_LENGTH_FRAC       = 0.045f;
 constexpr float WRITE_PROTRUSION_MEASURE_THICKNESS_FRAC = 0.008f;
 constexpr float WRITE_PROTRUSION_BEAT_THICKNESS_FRAC    = 0.008f;
-// Small downward (closer-to-camera) Y nudge — protrusions are flat 2D, so
+// Small downward (closer-to-camera) Y nudge, protrusions are flat 2D, so
 // they draw at the gridline's projected centerY, but the marker PNG's
 // visible alpha line sits slightly below sprite center on the highway
 // plane. This nudges the tabs to visually meet the line as drawn.
@@ -280,14 +289,14 @@ constexpr float WRITE_PROTRUSION_Z_NUDGE_FRAC           = 0.006f;
 // consistently. REAPER-style 1-indexed display.
 constexpr float WRITE_MEASURE_LABEL_FONT_FRAC      = 0.075f;
 constexpr float WRITE_MEASURE_LABEL_GAP_FRAC       = 0.030f;
-constexpr float WRITE_MEASURE_LABEL_MIN_FONT_PX    = 9.0f;   // screen-pixel readability floor — kept absolute
+constexpr float WRITE_MEASURE_LABEL_MIN_FONT_PX    = 9.0f;   // screen-pixel readability floor, kept absolute
 
 // Single visibility knob: approximate maximum number of labels visible
 // across the rendered highway at once.
 //
 // Higher = more labels (denser, sub-divisions fill in). Lower = fewer
 // (sparser, only structural beats). Internally converted to a normalized-
-// position spacing threshold (1.0 / count) — labels are linear in TIME /
+// position spacing threshold (1.0 / count), labels are linear in TIME /
 // scroll speed, so faster scroll naturally fits fewer measures-of-music
 // per highway and finer divisions drop out, while the back of the
 // highway can't stack regardless of perspective compression.
@@ -406,7 +415,15 @@ struct TimeBasedEventMarker {
     GateKind kind = GateKind::Section;
 };
 using TimeBasedEventMarkers = std::vector<TimeBasedEventMarker>;
-static constexpr int MAX_DRAW_COLUMNS = 8;
+// One bucket per chart column, virtual ones included (elite's 2x kick and pedal columns).
+static constexpr int MAX_DRAW_COLUMNS = (int)LANE_COUNT;
 using DrawCallBucket = std::vector<std::function<void(juce::Graphics&)>>;
 using DrawCallGrid = std::array<std::array<DrawCallBucket, MAX_DRAW_COLUMNS>, DRAW_ORDER_COUNT>;
 using DrawCallMap = DrawCallGrid;
+
+// Every column-indexed write goes through here, so a column past the grid lands in the last
+// bucket instead of off the end.
+inline DrawCallBucket& drawCallBucket(DrawCallGrid& grid, int order, int column)
+{
+    return grid[(size_t)order][(size_t)juce::jlimit(0, MAX_DRAW_COLUMNS - 1, column)];
+}

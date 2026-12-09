@@ -101,7 +101,7 @@ examples/
 # -----------------------------------------------------------------------------
 # Third-Party Dependencies
 # -----------------------------------------------------------------------------
-# JUCE is a git submodule — don't ignore it
+# JUCE is a git submodule, don't ignore it
 # REAPER SDK header is copied at build time from .ci/reaper-headers/
 /third_party/reaper-sdk/
 !/third_party/JUCE

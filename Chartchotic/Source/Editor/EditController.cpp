@@ -619,7 +619,7 @@ void EditController::applyDrumDynamicToSelection(DrumDynamic dynamic)
     if (dynamic == DrumDynamic::Ghost) velocity = 1;
     else if (dynamic == DrumDynamic::Accent) velocity = 127;
 
-    beginBatch("Set drum dynamic");
+    beginBatch("Chartchotic: Set drum dynamic");
     for (const auto& sel : selection)
     {
         if (sel.sustainOnly) continue;
@@ -634,7 +634,7 @@ void EditController::applyGuitarForceToSelection(GuitarForce force)
     int trackIdx = resolveTrackIdx();
     if (trackIdx < 0) return;
 
-    beginBatch("Set guitar force");
+    beginBatch("Chartchotic: Set guitar force");
     for (const auto& sel : selection)
     {
         if (sel.sustainOnly) continue;
@@ -653,7 +653,7 @@ void EditController::applyCymbalModeToSelection(bool cymbal)
     int trackIdx = resolveTrackIdx();
     if (trackIdx < 0) return;
 
-    beginBatch("Set cymbal/tom");
+    beginBatch("Chartchotic: Set cymbal/tom");
     for (const auto& sel : selection)
     {
         if (sel.sustainOnly) continue;
@@ -728,7 +728,7 @@ void EditController::applyFlamModeToSelection(bool flam)
     int trackIdx = resolveTrackIdx();
     if (trackIdx < 0) return;
 
-    beginBatch("Set flam");
+    beginBatch("Chartchotic: Set flam");
     for (const auto& sel : selection)
     {
         if (sel.sustainOnly || eliteFlamMarkerPitch(sel.lane) < 0) continue;

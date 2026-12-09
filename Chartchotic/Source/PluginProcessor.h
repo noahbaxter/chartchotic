@@ -46,7 +46,7 @@ public:
     uint latencyInSamples = 0;
     void setLatencyInSeconds(float latencyInSeconds);
 
-    // MIDI data access — all goes through MidiProject
+    // MIDI data access, all goes through MidiProject
     MidiProject& getMidiProject() { return midiProject; }
     NoteStateMapArray& getNoteStateMapArray() { return midiProject.primaryTrack().notes; }
     juce::CriticalSection& getNoteStateMapLock() { return midiProject.primaryTrack().notesLock; }

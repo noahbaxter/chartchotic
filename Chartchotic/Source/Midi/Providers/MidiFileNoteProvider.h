@@ -42,7 +42,7 @@ public:
 
     std::string getTrackHash(const InstrumentTrackInfo& track) override
     {
-        // Static data — hash only changes when setTrackData is called
+        // Static data, hash only changes when setTrackData is called
         return std::to_string(hashCounter);
     }
 

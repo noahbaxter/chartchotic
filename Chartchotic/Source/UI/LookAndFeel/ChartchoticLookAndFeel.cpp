@@ -152,7 +152,7 @@ juce::Label* ChartchoticLookAndFeel::createSliderTextBox(juce::Slider& slider)
     label->setColour(juce::TextEditor::textColourId, juce::Colour(Theme::textWhite));
     label->setColour(juce::TextEditor::outlineColourId, juce::Colour(Theme::coral).withAlpha(0.5f));
     label->setColour(juce::TextEditor::focusedOutlineColourId, juce::Colour(Theme::coral));
-    label->setFont(Theme::getUIFont(Theme::fontSize));
+    label->setFont(Theme::getUIFont(getThemeMetrics().fontSize));
     label->setJustificationType(juce::Justification::centred);
     return label;
 }
@@ -222,7 +222,7 @@ void ChartchoticLookAndFeel::fillTextEditorBackground(juce::Graphics& g, int wid
                                                         juce::TextEditor& editor)
 {
     g.setColour(editor.findColour(juce::TextEditor::backgroundColourId));
-    g.fillRoundedRectangle(0.0f, 0.0f, (float)width, (float)height, Theme::cornerRadius);
+    g.fillRoundedRectangle(0.0f, 0.0f, (float)width, (float)height, getThemeMetrics().cornerRadius);
 }
 
 void ChartchoticLookAndFeel::drawTextEditorOutline(juce::Graphics& g, int width, int height,
@@ -233,7 +233,7 @@ void ChartchoticLookAndFeel::drawTextEditorOutline(juce::Graphics& g, int width,
         : editor.findColour(juce::TextEditor::outlineColourId);
     g.setColour(colour);
     g.drawRoundedRectangle(0.5f, 0.5f, (float)width - 1.0f, (float)height - 1.0f,
-                           Theme::cornerRadius, 1.0f);
+                           getThemeMetrics().cornerRadius, 1.0f);
 }
 
 //==============================================================================
@@ -246,29 +246,31 @@ void ChartchoticLookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Butto
 {
     auto bounds = button.getLocalBounds().toFloat().reduced(0.5f);
     bool toggled = button.getToggleState();
+    const float corner = getThemeMetrics().cornerRadius;
 
     // The steppers' grey edge, so the toolbar's buttons and steppers read as one set.
     if (toggled || shouldDrawButtonAsHighlighted)
     {
         g.setColour(juce::Colour(Theme::darkBgHover));
-        g.fillRoundedRectangle(bounds, Theme::cornerRadius);
+        g.fillRoundedRectangle(bounds, corner);
 
         g.setColour(juce::Colour(Theme::textDim).withAlpha(0.6f));
-        g.drawRoundedRectangle(bounds, Theme::cornerRadius, 1.0f);
+        g.drawRoundedRectangle(bounds, corner, 1.0f);
     }
     else
     {
         g.setColour(backgroundColour);
-        g.fillRoundedRectangle(bounds, Theme::cornerRadius);
+        g.fillRoundedRectangle(bounds, corner);
 
         g.setColour(juce::Colour(Theme::textDim).withAlpha(0.3f));
-        g.drawRoundedRectangle(bounds, Theme::cornerRadius, 1.0f);
+        g.drawRoundedRectangle(bounds, corner, 1.0f);
     }
 }
 
 juce::Font ChartchoticLookAndFeel::getTextButtonFont(juce::TextButton&, int buttonHeight)
 {
-    if (buttonHeight > 0 && (float)buttonHeight < Theme::buttonFont.getHeight())
-        return Theme::smallFont;
-    return Theme::buttonFont;
+    const auto& m = getThemeMetrics();
+    if (buttonHeight > 0 && (float)buttonHeight < m.buttonFont.getHeight())
+        return m.smallFont;
+    return m.buttonFont;
 }

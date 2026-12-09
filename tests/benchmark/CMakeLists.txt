@@ -39,7 +39,7 @@ target_include_directories(bench_rendering PRIVATE
 
 juce_generate_juce_header(bench_rendering)
 
-# Binary data — globbed rather than listed. A hand-copied list silently rotted here once
+# Binary data, globbed rather than listed. A hand-copied list silently rotted here once
 # already: it still pointed at the pre-rename Chartchotic/Assets long after that directory
 # was emptied. The benchmark only needs every BinaryData symbol AssetManager and
 # TrackRenderer reference to resolve, so a superset is fine and cannot go stale.

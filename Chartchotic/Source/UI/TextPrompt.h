@@ -2,33 +2,27 @@
 
 #include <JuceHeader.h>
 #include "Theme.h"
+#include "FloatingDialog.h"
 
-// A one-line text question, in its own window so it stays a fixed pixel size whatever the
-// plugin is scaled to.
-class TextPrompt : public juce::Component
+// A one-line text question.
+class TextPrompt : public FloatingDialog
 {
 public:
-    TextPrompt()
+    TextPrompt() : FloatingDialog(panelW, panelH)
     {
-        setVisible(false);
-        setSize(panelW, panelH);
-
         input.setFont(juce::FontOptions().withHeight(inputFontH));
         input.setSelectAllWhenFocused(true);
         input.setColour(juce::TextEditor::backgroundColourId, juce::Colour(Theme::darkBg));
         input.setColour(juce::TextEditor::textColourId, juce::Colour(Theme::textWhite));
-        input.setColour(juce::TextEditor::outlineColourId, juce::Colour(Theme::textDim).withAlpha(0.4f));
+        input.setColour(juce::TextEditor::outlineColourId, juce::Colour(Theme::textDim).withAlpha(inputEdgeAlpha));
         input.setColour(juce::TextEditor::focusedOutlineColourId,
-                        juce::Colour(Theme::textWhite).withAlpha(0.6f));
+                        juce::Colour(Theme::textWhite).withAlpha(inputFocusEdgeAlpha));
         input.onReturnKey = [this] { finish(true); };
         input.onEscapeKey = [this] { finish(false); };
         addAndMakeVisible(input);
     }
 
-    ~TextPrompt() override { removeFromDesktop(); }
-
-    // `owner` is only there to centre on: the prompt is not its child. An empty answer counts
-    // as a cancel, so a section is never written with no name.
+    // An empty answer counts as a cancel, so a section is never written with no name.
     void ask(const juce::String& promptTitle,
              const juce::String& initialText,
              const juce::String& confirmLabel,
@@ -40,18 +34,7 @@ public:
         result = std::move(onResult);
         input.setText(initialText, false);
 
-        if (!isOnDesktop())
-            addToDesktop(juce::ComponentPeer::windowIsTemporary
-                         | juce::ComponentPeer::windowHasDropShadow);
-
-        const auto over = owner != nullptr
-                        ? owner->getScreenBounds()
-                        : juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userArea;
-        setBounds(juce::Rectangle<int>(panelW, panelH).withCentre(over.getCentre()));
-
-        setAlwaysOnTop(true);
-        setVisible(true);
-        toFront(true);
+        showCentredOver(owner);
         input.grabKeyboardFocus();
         repaint();
     }
@@ -65,19 +48,15 @@ public:
 
     void paint(juce::Graphics& g) override
     {
-        const auto panel = panelBounds().toFloat();
-        g.setColour(juce::Colour(Theme::panelNeutralBg));
-        g.fillRoundedRectangle(panel, corner);
-        g.setColour(juce::Colour(Theme::textDim).withAlpha(outlineAlpha));
-        g.drawRoundedRectangle(panel, corner, 1.0f);
+        paintPanel(g);
 
         auto inner = panelBounds().reduced(pad * 2);
         g.setColour(juce::Colour(Theme::textWhite));
         g.setFont(juce::Font(juce::FontOptions().withHeight(titleFontH).withStyle("Bold")));
         g.drawText(title, inner.removeFromTop(titleLineH), juce::Justification::centredLeft, false);
 
-        paintButton(g, cancelBounds(), "Cancel", false, hovered == Button::Cancel);
-        paintButton(g, confirmBounds(), confirmText, true, hovered == Button::Confirm);
+        paintSecondaryButton(g, cancelBounds(), "Cancel", hovered == Button::Cancel, buttonFontH);
+        paintConfirmButton(g, confirmBounds(), confirmText, hovered == Button::Confirm);
     }
 
     void mouseMove(const juce::MouseEvent& e) override
@@ -108,15 +87,14 @@ private:
     static constexpr float titleFontH = 23.0f;
     static constexpr float inputFontH = 20.0f;
     static constexpr float buttonFontH = 17.0f;
-    static constexpr float corner = 6.0f;
-    static constexpr float outlineAlpha = 0.5f;
+    static constexpr float inputEdgeAlpha = 0.4f;
+    static constexpr float inputFocusEdgeAlpha = 0.6f;
+    static constexpr float confirmRestAlpha = 0.85f;
 
     juce::TextEditor input;
     juce::String title, confirmText;
     Button hovered = Button::None;
     std::function<void(const juce::String&)> result;
-
-    juce::Rectangle<int> panelBounds() const { return getLocalBounds().reduced(1); }
 
     juce::Rectangle<int> confirmBounds() const
     {
@@ -128,24 +106,11 @@ private:
     juce::Rectangle<int> cancelBounds() const
     { return confirmBounds().translated(-(buttonW + pad), 0); }
 
-    void paintButton(juce::Graphics& g, juce::Rectangle<int> box, const juce::String& label,
-                     bool primary, bool isHovered)
+    void paintConfirmButton(juce::Graphics& g, juce::Rectangle<int> box, const juce::String& label, bool isHovered)
     {
-        if (primary)
-        {
-            g.setColour(juce::Colour(Theme::textWhite).withAlpha(isHovered ? 1.0f : 0.85f));
-            g.fillRoundedRectangle(box.toFloat(), corner);
-            g.setColour(juce::Colour(Theme::darkBg));
-        }
-        else
-        {
-            g.setColour(juce::Colour(Theme::darkBgLighter).withAlpha(isHovered ? 1.0f : 0.6f));
-            g.fillRoundedRectangle(box.toFloat(), corner);
-            g.setColour(juce::Colour(Theme::textDim).withAlpha(0.4f));
-            g.drawRoundedRectangle(box.toFloat(), corner, 1.0f);
-            g.setColour(juce::Colour(isHovered ? Theme::textWhite : Theme::textDim));
-        }
-
+        g.setColour(juce::Colour(Theme::textWhite).withAlpha(isHovered ? 1.0f : confirmRestAlpha));
+        g.fillRoundedRectangle(box.toFloat(), corner);
+        g.setColour(juce::Colour(Theme::darkBg));
         g.setFont(juce::FontOptions().withHeight(buttonFontH));
         g.drawText(label, box, juce::Justification::centred, false);
     }
@@ -153,8 +118,7 @@ private:
     void finish(bool confirmed)
     {
         const auto text = input.getText().trim();
-        setVisible(false);
-        removeFromDesktop();
+        hideWindow();
         hovered = Button::None;
 
         // Moved out first: the callback can raise this prompt again.

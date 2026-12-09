@@ -2,7 +2,7 @@
   ==============================================================================
 
     DifficultyWindow.h
-    Interpreted output for one difficulty — TrackWindow + SustainWindow.
+    Interpreted output for one difficulty, TrackWindow + SustainWindow.
 
   ==============================================================================
 */

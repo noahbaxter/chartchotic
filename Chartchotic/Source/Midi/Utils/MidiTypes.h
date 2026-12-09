@@ -56,26 +56,26 @@ struct MidiPitchDefinitions
         // PHRASE_2 = 106,
         // PHRASE_1 = 105,
         SOLO = 103,
-        // EXPERT_5 = 101,
+        EXPERT_5 = 101,
         EXPERT_GREEN = 100,
         EXPERT_BLUE = 99,
         EXPERT_YELLOW = 98,
         EXPERT_RED = 97,
         EXPERT_KICK = 96,
         EXPERT_KICK_2X = 95,
-        // HARD_5 = 89,
+        HARD_5 = 89,
         HARD_GREEN = 88,
         HARD_BLUE = 87,
         HARD_YELLOW = 86,
         HARD_RED = 85,
         HARD_KICK = 84,
-        // MEDIUM_5 = 77,
+        MEDIUM_5 = 77,
         MEDIUM_GREEN = 76,
         MEDIUM_BLUE = 75,
         MEDIUM_YELLOW = 74,
         MEDIUM_RED = 73,
         MEDIUM_KICK = 72,
-        // EASY_5 = 65,
+        EASY_5 = 65,
         EASY_GREEN = 64,
         EASY_BLUE = 63,
         EASY_YELLOW = 62,
@@ -93,8 +93,8 @@ struct MidiPitchDefinitions
         SP = 104,   // Overdrive / Star Power / Unison (pan-difficulty)
 
         // Hi-hat pedal state modifiers (per difficulty, -24 offset like the gems):
-        //   Pedal Down (lower-octave C) — coincident under a Yellow note => Closed Hi-Hat.
-        //   Indifferent (upper-octave E) — coincident marker => Indifferent Yellow cymbal.
+        //   Pedal Down (lower-octave C), coincident under a Yellow note => Closed Hi-Hat.
+        //   Indifferent (upper-octave E), coincident marker => Indifferent Yellow cymbal.
         EXPERT_PEDAL = 72, HARD_PEDAL = 48, MEDIUM_PEDAL = 24, EASY_PEDAL = 0,
         EXPERT_INDIFFERENT = 88, HARD_INDIFFERENT = 64, MEDIUM_INDIFFERENT = 40, EASY_INDIFFERENT = 16,
 

@@ -67,7 +67,7 @@ constexpr int GEM_SCALE_DEFAULT_PCT = 100;
 // bigger and the Gem Size setting scales from there.
 constexpr float ELITE_GEM_BASE_SCALE = 1.7f;
 
-// Bar Scale (continuous %) — kicks, opens, etc.
+// Bar Scale (continuous %), kicks, opens, etc.
 constexpr int BAR_SCALE_MIN_PCT     = 20;
 constexpr int BAR_SCALE_MAX_PCT     = 200;
 constexpr int BAR_SCALE_STEP_PCT    = 5;
@@ -112,9 +112,6 @@ constexpr bool DEFAULT_SHOW_GEMS        = true;
 constexpr bool DEFAULT_SHOW_BARS        = true;
 constexpr bool DEFAULT_SHOW_SUSTAINS    = true;
 constexpr bool DEFAULT_SHOW_LANES       = true;
-// The phrase toggles live in DrawingConstants so the renderers can default their own members
-// from them. They used to be declared here alone, leaving each renderer a hardcoded true that
-// only agreed with this by luck, and disagreed the moment one of these changed.
 constexpr bool DEFAULT_SHOW_GRIDLINES   = true;
 constexpr bool DEFAULT_SHOW_HIT_INDICATORS = true;
 constexpr bool DEFAULT_SHOW_STAR_POWER  = true;
@@ -167,7 +164,7 @@ constexpr bool DEFAULT_DISCO_FLIP       = true;
 //==============================================================================
 // Menu Enums (1-based, matching state storage)
 
-// Instrument types — organized by input family.
+// Instrument types, organized by input family.
 // Values are 1-based to match state storage.
 enum class Part
 {
@@ -183,10 +180,10 @@ enum class Part
     GHL_BASS,           // PART BASS GHL
 
     // Drums
-    DRUMS,              // PART DRUMS (4-lane, 5-lane, Pro — variant via DrumType)
+    DRUMS,              // PART DRUMS (4-lane, 5-lane, Pro, variant via DrumType)
     ELITE_DRUMS,        // PART ELITE_DRUMS (separate track, 8-lane, 2 octaves/difficulty)
 
-    // Vocals (pitch-based, not fret-based — completely different rendering)
+    // Vocals (pitch-based, not fret-based, completely different rendering)
     VOCALS,             // PART VOCALS
     HARMONIES,          // PART HARM1, PART HARM2, PART HARM3
 
@@ -201,12 +198,10 @@ enum class Part
     EVENTS,             // EVENTS
 };
 
-// The non-instrument tracks. Grouped apart from the parts in the menu, because "which track is
-// my guitar" and "which track is my EVENTS" are different questions. One member today: BEAT
-// restates the tempo map and VENUE is Rock Band staging, so neither earned a column.
+// The non-instrument tracks, grouped apart from the parts in the menu.
 inline bool isUtilityPart(Part p) { return p == Part::EVENTS; }
 
-// How a Part renders on the highway — determines interpreter, lane count, gem style
+// How a Part renders on the highway, determines interpreter, lane count, gem style
 enum class RenderType
 {
     FIVE_FRET,          // 5-fret guitar/bass/keys (6 lanes: open + 5 frets)
@@ -242,7 +237,7 @@ inline RenderType getRenderType(Part p)
     }
 }
 
-// Convenience — most code just needs "guitar-like or drum-like"
+// Convenience, most code just needs "guitar-like or drum-like"
 inline bool isGuitarLike(Part p) { return getRenderType(p) == RenderType::FIVE_FRET; }
 inline bool isDrumLike(Part p)   { auto r = getRenderType(p); return r == RenderType::FOUR_LANE_DRUMS || r == RenderType::FIVE_LANE_DRUMS || r == RenderType::ELITE_DRUMS; }
 
@@ -394,6 +389,17 @@ inline PartIconData getPartIcon(Part p)
 #endif
 }
 
-// Drum track type — variants within PART DRUMS, distinguished by heuristics / song.ini
+// Drum track type, variants within PART DRUMS, distinguished by heuristics / song.ini
 enum class DrumType { NORMAL = 1, PRO, FIVE_LANE };
 enum class SkillLevel { EASY = 1, MEDIUM, HARD, EXPERT };
+
+// Difficulties as the UI lays them out: column 0 is Expert, the last column Easy.
+constexpr int difficultyCount = (int)SkillLevel::EXPERT;
+constexpr int difficultyColumn(SkillLevel s) { return (int)SkillLevel::EXPERT - (int)s; }
+constexpr SkillLevel skillAtColumn(int column) { return (SkillLevel)((int)SkillLevel::EXPERT - column); }
+
+inline const char* difficultyLetter(int column)
+{
+    static constexpr const char* letters[difficultyCount] = { "X", "H", "M", "E" };
+    return letters[std::clamp(column, 0, difficultyCount - 1)];
+}

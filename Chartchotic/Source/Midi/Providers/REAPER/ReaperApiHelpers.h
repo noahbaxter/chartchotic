@@ -22,14 +22,7 @@
  */
 struct ReaperAPIs
 {
-    // Project/timeline functions.
-    //
-    // There is no GetCurrentProject in the REAPER API. A null project means "the current one"
-    // to every call that takes one, which is how the rest of this plugin asks for it, so
-    // nothing here needs to look one up. This used to hold a GetCurrentProject resolved from
-    // EnumProjects and declared as taking no arguments; EnumProjects takes (int, char*, int)
-    // and writes a filename into that char*, so the first code to call it wrote through a
-    // garbage pointer and took REAPER down with it.
+    // No project getter: a null project means the current one to every call that takes one.
 
     // Track/item enumeration functions
     void* (*GetTrack)(void*, int) = nullptr;
@@ -66,9 +59,8 @@ struct ReaperAPIs
 
     // Audio accessors, for reading a track's samples to draw the waveform.
     //
-    // A track accessor reads that track's own media items, NOT the audio routed through it,
-    // so there is deliberately no master accessor here: the master carries the whole mix and
-    // reads as silence, which cost a round of "why is the waveform flat" to find out.
+    // A track accessor reads that track's own media items, not the audio routed through it, so
+    // there is no master accessor: the master would read as silence.
     //
     // Accessors are MAIN THREAD ONLY: create, sample and destroy all have to happen on the
     // message thread, which is why the peak cache is built there and only the finished peaks
@@ -104,7 +96,7 @@ struct ReaperAPIs
     double (*MIDI_GetProjQNFromPPQPos)(void* take, double ppqpos) = nullptr;
     bool (*MIDI_GetTrackHash)(void* track, bool notesonly, char* hashOut, int hashOut_sz) = nullptr;
 
-    // MIDI write functions (optional — not required for read-only mode)
+    // MIDI write functions (optional, not required for read-only mode)
     bool (*MIDI_InsertNote)(void* take, bool selected, bool muted,
                             double startppqpos, double endppqpos,
                             int chan, int pitch, int vel,
@@ -120,7 +112,7 @@ struct ReaperAPIs
     void (*MIDI_DisableSort)(void* take) = nullptr;
     double (*MIDI_GetPPQPosFromProjQN)(void* take, double projqn) = nullptr;
 
-    // MIDI item extents — the correct way to resize MIDI items (handles PPQ
+    // MIDI item extents, the correct way to resize MIDI items (handles PPQ
     // mapping internally, unlike SetMediaItemInfo_Value("D_POSITION") which corrupts it).
     bool (*MIDI_SetItemExtents)(void* item, double startQN, double endQN) = nullptr;
 
@@ -128,12 +120,12 @@ struct ReaperAPIs
     double (*GetMediaItemInfo_Value)(void* item, const char* parmname) = nullptr;
     bool   (*SetMediaItemInfo_Value)(void* item, const char* parmname, double newvalue) = nullptr;
 
-    // Create a new (empty) MIDI item on a track — used when writing to a track
+    // Create a new (empty) MIDI item on a track, used when writing to a track
     // that has no MIDI items at all.
     void* (*CreateNewMIDIItemInProj)(void* track, double starttime, double endtime,
                                      const bool* qnInOptional) = nullptr;
 
-    // Text event write functions — chart-level switches are FF 01 text events,
+    // Text event write functions, chart-level switches are FF 01 text events,
     // not notes.
     bool (*MIDI_InsertTextSysexEvt)(void* take, bool selected, bool muted, double ppqpos,
                                     int type, const char* bytestr, int bytestr_sz) = nullptr;
@@ -145,15 +137,11 @@ struct ReaperAPIs
     double (*GetSetProjectInfo)(void* proj, const char* desc, double value, bool is_set) = nullptr;
     bool (*GetSetProjectInfo_String)(void* proj, const char* desc,
                                      char* valuestrNeedBig, bool is_set) = nullptr;
-    void (*GetProjectPathEx)(void* proj, char* bufOut, int bufOut_sz) = nullptr;
-    int  (*ResolveRenderPattern)(void* proj, const char* path, const char* pattern,
-                                 char* targets, int targets_sz) = nullptr;
 
     // Sink enumeration: the fourcc a format wants for RENDER_FORMAT is
     // discovered here rather than hardcoded, since which sinks exist depends on
     // the install.
     unsigned int (*PCM_Sink_Enum)(int idx, const char** descstrOut) = nullptr;
-    const char*  (*PCM_Sink_GetExtension)(const char* data, int data_sz) = nullptr;
 
     // Source file behind a take. The audio item under the export range names
     // the chart, so nothing has to be typed in.
@@ -183,7 +171,7 @@ struct ReaperAPIs
                                 double* rgnendOut, const char** nameOut,
                                 int* markrgnindexnumberOut, int* colorOut) = nullptr;
 
-    // Undo — only OnStateChange works reliably from plugin GUI threads.
+    // Undo, only OnStateChange works reliably from plugin GUI threads.
     // BeginBlock2/EndBlock2 open a block that never closes from plugin context.
     void (*Undo_OnStateChange)(const char* descchange) = nullptr;
 
@@ -214,7 +202,7 @@ struct ReaperAPIs
                TimeMap2_timeToBeats != nullptr;
     }
 
-    // Check if write APIs loaded (optional — don't gate basic operation on these)
+    // Check if write APIs loaded (optional, don't gate basic operation on these)
     bool writeApisLoaded() const
     {
         return MIDI_InsertNote != nullptr && MIDI_DeleteNote != nullptr &&
@@ -366,17 +354,12 @@ public:
             apiFunc("GetSetProjectInfo");
         outAPIs.GetSetProjectInfo_String = (bool(*)(void*, const char*, char*, bool))
             apiFunc("GetSetProjectInfo_String");
-        outAPIs.GetProjectPathEx = (void(*)(void*, char*, int))apiFunc("GetProjectPathEx");
-        outAPIs.ResolveRenderPattern = (int(*)(void*, const char*, const char*, char*, int))
-            apiFunc("ResolveRenderPattern");
         outAPIs.GetMediaItemTake_Source = (void*(*)(void*))apiFunc("GetMediaItemTake_Source");
         outAPIs.GetMediaSourceFileName = (void(*)(void*, char*, int))
             apiFunc("GetMediaSourceFileName");
         outAPIs.GetMediaFileMetadata = (int(*)(void*, const char*, char*, int))
             apiFunc("GetMediaFileMetadata");
         outAPIs.PCM_Sink_Enum = (unsigned int(*)(int, const char**))apiFunc("PCM_Sink_Enum");
-        outAPIs.PCM_Sink_GetExtension = (const char*(*)(const char*, int))
-            apiFunc("PCM_Sink_GetExtension");
         outAPIs.GetSet_LoopTimeRange2 = (void(*)(void*, bool, bool, double*, double*, bool))
             apiFunc("GetSet_LoopTimeRange2");
         outAPIs.CountProjectMarkers = (int(*)(void*, int*, int*))apiFunc("CountProjectMarkers");

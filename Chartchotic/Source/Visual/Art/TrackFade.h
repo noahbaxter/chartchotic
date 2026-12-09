@@ -18,7 +18,7 @@
 
 /** Apply per-row far-end alpha fade to an already-composed image in-place.
     overflow = extra pixels above the viewport baked into the image (0 for viewport-only). */
-inline void applyFarFade(juce::Image& image, int w, int h, int overflow,
+inline void applyFarFade(const ViewGeometry& view, juce::Image& image, int w, int h, int overflow,
                           bool isDrums, float fadeEnd, float fadeLen, float fadeCurve,
                           float posEnd)
 {
@@ -27,9 +27,9 @@ inline void applyFarFade(juce::Image& image, int w, int h, int overflow,
     int origH = h - overflow;  // perspective math uses viewport height
     float fadeStart = fadeEnd - fadeLen;
 
-    auto edgeAtFadeStart = PositionMath::getFretboardEdge(isDrums, fadeStart, w, origH,
+    auto edgeAtFadeStart = PositionMath::getFretboardEdge(view, isDrums, fadeStart, w, origH,
         PositionConstants::HIGHWAY_POS_START, posEnd);
-    auto edgeAtFadeEnd = PositionMath::getFretboardEdge(isDrums, fadeEnd, w, origH,
+    auto edgeAtFadeEnd = PositionMath::getFretboardEdge(view, isDrums, fadeEnd, w, origH,
         PositionConstants::HIGHWAY_POS_START, posEnd);
 
     int fadeStartRow = juce::jlimit(0, h - 1, (int)edgeAtFadeStart.centerY + overflow);

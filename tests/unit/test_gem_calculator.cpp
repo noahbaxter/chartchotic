@@ -3,7 +3,7 @@
 #include "Editor/AuthoringTypes.h"
 
 // ============================================================================
-// resolveGuitarGem — pure function, no locks
+// resolveGuitarGem, pure function, no locks
 
 TEST_CASE("resolveGuitarGem - modifier priority", "[gem_calculator][guitar]")
 {
@@ -70,7 +70,7 @@ TEST_CASE("resolveGuitarGem - auto-HOPO", "[gem_calculator][guitar][auto_hopo]")
 }
 
 // ============================================================================
-// resolveDrumGem — pure function, no locks
+// resolveDrumGem, pure function, no locks
 
 TEST_CASE("resolveDrumGem - cymbal vs tom", "[gem_calculator][drums]")
 {
@@ -111,7 +111,7 @@ TEST_CASE("resolveDrumGem - cymbal vs tom", "[gem_calculator][drums]")
 }
 
 // ============================================================================
-// authorsCymbal — which lanes a click should write as a cymbal, per part
+// authorsCymbal, which lanes a click should write as a cymbal, per part
 
 TEST_CASE("authorsCymbal - 4-lane drums", "[gem_calculator][drums]")
 {

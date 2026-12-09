@@ -8,19 +8,7 @@
 #include "../ControlConstants.h"
 #include "../Theme.h"
 
-/**
-    Every instrument a chart could hold, and how hard each one is.
-
-    Shows all of them rather than only the ones that exist, because what is
-    missing is as much a fact about a chart as what is there: a row of greyed
-    badges says "no guitar" in a way that an absent guitar cannot.
-
-    A badge is lit when the instrument is part of the export and grey when it
-    is not, and clicking one switches it. Instruments with notes start lit.
-
-    The rating is typed on the badge rather than into a field beside it, so
-    which number belongs to which instrument is not something to work out.
-*/
+// Every instrument a chart could hold, missing ones greyed, each lit when exported, its rating typed on its badge.
 class DifficultyGrid : public juce::Component
 {
 public:

@@ -27,10 +27,6 @@ HighwayComponent::HighwayComponent(juce::ValueTree& state, AssetManager& assetMa
     // The view flags default on here but off in the renderer, and nothing reconciled them until
     // something happened to toggle a view. Push them down once at birth so they start in step.
     applyEditorView();
-#ifdef DEBUG
-    debugColour = juce::Colour::fromHSV(
-        juce::Random::getSystemRandom().nextFloat(), 0.4f, 0.4f, 1.0f);
-#endif
 }
 
 const PositionConstants::NormalizedCoordinates* HighwayComponent::activeLaneCoords() const
@@ -70,7 +66,7 @@ void HighwayComponent::paint(juce::Graphics& g)
     PERF_SCOPE("paint/highway");
 
     // Device pixels per point, straight from the context the way JUCE's own cached-component
-    // image reads it (juce_StandardCachedComponentImage.h:47). Only knowable while painting,
+    // image reads it (StandardCachedComponentImage::paint). Only knowable while painting,
     // so it is recorded here for the async track bake, which runs nowhere near a Graphics.
     // It starts at 1 and the first paint corrects it, which costs one extra bake on open.
     physicalScale = g.getInternalContext().getPhysicalPixelScaleFactor();
@@ -82,7 +78,6 @@ void HighwayComponent::paint(juce::Graphics& g)
         g.fillAll(HIGHWAY_LETTERBOX_COLOUR);
 
 #ifdef DEBUG
-    if (showDebugColour && debugColour != juce::Colour()) g.fillAll(debugColour);
     ScopedPhaseMeasure _hwPaintMeasure(debugHighwayPaint_us, sceneRenderer.collectPhaseTiming);
 #endif
 
@@ -96,19 +91,18 @@ void HighwayComponent::paint(juce::Graphics& g)
     int overflow = debouncing ? bakedOverflow  : topOverflow;
     int totalH   = h + overflow;
 
-    if (stretchToFill && !PositionMath::bemaniMode)
+    float sx, sy;
+    getDrawScale(w, totalH, sx, sy);
+    if (stretchToFill && !viewGeometry.bemani)
     {
         // Non-uniform stretch to fill all available space (perspective only)
-        float sx = (float)getWidth()  / (float)w;
-        float sy = (float)getHeight() / (float)totalH;
         g.addTransform(juce::AffineTransform::scale(sx, sy));
     }
     else
     {
         // Uniform scale to maximize height, centered horizontally, bottom-anchored.
         // Bemani always uses uniform scale to avoid aspect ratio distortion.
-        float scale = std::min((float)getWidth() / (float)w,
-                               (float)getHeight() / (float)totalH);
+        float scale = sx;
         float scaledW = (float)w * scale;
         float scaledH = (float)totalH * scale;
         float offsetX = ((float)getWidth() - scaledW) / 2.0f;
@@ -122,7 +116,7 @@ void HighwayComponent::paint(juce::Graphics& g)
     {
         // getFor, not get: the shared bake belongs to whichever palette it was made in, and a
         // part that has been recoloured draws its own board rather than wearing another's.
-        auto* cachedTrack = (trackImageCache && !PositionMath::bemaniMode
+        auto* cachedTrack = (trackImageCache && trackImageCache->isValid() && !viewGeometry.bemani
                              && getRenderType(activePart) != RenderType::ELITE_DRUMS)
                           ? trackImageCache->getFor(activePart, w, h) : nullptr;
         bool useCache = cachedTrack != nullptr;
@@ -148,8 +142,8 @@ void HighwayComponent::paint(juce::Graphics& g)
         { PERF_SCOPE("paint/highway/texture");
           trackRenderer.paintTexture(g, frameData.scrollOffset, w, totalH); }
     }
-    // Bemani overlay (lane dividers, strikeline) always draws — independent of highway texture toggle
-    if (showHighway || PositionMath::bemaniMode)
+    // Bemani overlay (lane dividers, strikeline) always draws, independent of highway texture toggle
+    if (showHighway || viewGeometry.bemani)
         trackRenderer.paintBemaniOverlay(g, w, totalH);
 
     // Translate so scene renderer (notes, gridlines, etc.) sees viewport coordinates.
@@ -528,7 +522,7 @@ void HighwayComponent::paint(juce::Graphics& g)
         }
     }
 
-    // Apply optimistic patches — instant visual feedback before MIDI pipeline catches up.
+    // Apply optimistic patches, instant visual feedback before MIDI pipeline catches up.
     auto trackWindow = frameData.trackWindow;
     if (projectQNToSeconds)
     {
@@ -670,33 +664,6 @@ void HighwayComponent::paint(juce::Graphics& g)
                         frameData.flipRegions, eventMarkers,
                         frameData.windowStartTime, frameData.windowEndTime, frameData.isPlaying);
 
-#ifdef DEBUG
-    if (showClickZones)
-    {
-        bool dbgBarMode = overlayStateGetter && overlayStateGetter().barMode;
-        Part dbgPart = isDrumLike(activePart) ? Part::DRUMS : Part::GUITAR;
-        g.setColour(juce::Colours::lime.withAlpha(0.35f));
-        for (const auto& hb : sceneRenderer.getNoteHitBoxes())
-            if (isBarNote((uint)hb.lane, dbgPart) == dbgBarMode)
-                g.drawEllipse(hb.rect, 1.5f);
-
-        if (debugLastHitY >= 0.0f)
-        {
-            int ly = (int)debugLastHitY;
-            g.setColour(juce::Colours::red.withAlpha(0.8f));
-            g.drawHorizontalLine(ly, 0.0f, (float)w);
-            juce::String label = (formatPositionQN ? formatPositionQN(debugLastResolvedQN)
-                                                   : juce::String(debugLastResolvedQN, 2))
-                + "  lane=" + juce::String(debugLastLane);
-            g.setFont(20.0f);
-            g.setColour(juce::Colours::black.withAlpha(0.6f));
-            g.fillRect(2, ly - 26, 380, 24);
-            g.setColour(juce::Colours::red);
-            g.drawText(label, 6, ly - 26, 372, 24, juce::Justification::left);
-        }
-    }
-#endif
-
     // Edit-mode overlays (marquee, selection highlight)
     if (overlayStateGetter && projectQNToSeconds)
     {
@@ -718,7 +685,7 @@ void HighwayComponent::paint(juce::Graphics& g)
             // elite is Tom 3, and would draw a full-board rect for a tom.
             if (isDrums && isDrumKick((uint)lane, activePart))
             {
-                auto fb = PositionMath::getFretboardEdge(getRenderType(activePart), pos, (uint)w, (uint)h,
+                auto fb = PositionMath::getFretboardEdge(viewGeometry,getRenderType(activePart), pos, (uint)w, (uint)h,
                     PositionConstants::HIGHWAY_POS_START, posEnd);
                 if (splitKick)
                 {
@@ -732,7 +699,7 @@ void HighwayComponent::paint(juce::Graphics& g)
             // Same table the renderer and hit test read, so the marquee can't sit on a
             // different column than the gems it is selecting.
             int clampedLane = juce::jlimit(0, activeLaneCount() - 1, lane);
-            return PositionMath::getColumnPosition(getRenderType(activePart), pos, (uint)w, (uint)h,
+            return PositionMath::getColumnPosition(viewGeometry,getRenderType(activePart), pos, (uint)w, (uint)h,
                 PositionConstants::HIGHWAY_POS_START, posEnd,
                 activeLaneCoords()[clampedLane], 1.0f, PositionConstants::FRETBOARD_SCALE);
         };
@@ -769,9 +736,9 @@ void HighwayComponent::paint(juce::Graphics& g)
 
     }
 
-    // Bemani sidebar masks — drawn after notes/sustains to clip overflow.
+    // Bemani sidebar masks, drawn after notes/sustains to clip overflow.
     // Must cover the full component height. In Bemani mode overflow=0 so h=totalH.
-    if (PositionMath::bemaniMode)
+    if (viewGeometry.bemani)
     {
         // Undo the overflow translation to draw in component coordinates
         if (overflow > 0)
@@ -818,10 +785,10 @@ void HighwayComponent::paintOverviewSections(juce::Graphics& g, int w, int h)
     auto toPos = [&](double t) { return (float)((t - frameData.windowStartTime) / span); };
     auto edgeAt = [&](float pos)
     {
-        return PositionMath::getFretboardEdge(renderType, pos, (uint)w, (uint)h, posStart, posEnd);
+        return PositionMath::getFretboardEdge(viewGeometry,renderType, pos, (uint)w, (uint)h, posStart, posEnd);
     };
 
-    g.setFont(Theme::getUIFont(13.0f));
+    g.setFont(Theme::getUIFont(OVERVIEW_SECTION_FONT_SIZE));
     for (size_t i = 0; i < sections.size(); ++i)
     {
         const float p0 = std::max(posStart, toPos(sections[i]->time));
@@ -834,7 +801,7 @@ void HighwayComponent::paintOverviewSections(juce::Graphics& g, int w, int h)
         if (i % 2 == 0)
         {
             juce::Path band;
-            constexpr int steps = 8;
+            constexpr int steps = OVERVIEW_SECTION_BAND_STEPS;
             for (int s = 0; s <= steps; ++s)
             {
                 const auto e = edgeAt(p0 + (p1 - p0) * (float)s / steps);
@@ -847,16 +814,20 @@ void HighwayComponent::paintOverviewSections(juce::Graphics& g, int w, int h)
                 band.lineTo(e.rightX, e.centerY);
             }
             band.closeSubPath();
-            g.setColour(juce::Colours::white.withAlpha(0.09f));
+            g.setColour(OVERVIEW_SECTION_COLOUR.withAlpha(OVERVIEW_SECTION_WASH_ALPHA));
             g.fillPath(band);
         }
 
         // The name sits where the section starts, or at the bottom of the board for the one
         // already under way.
         const auto e = edgeAt(p0);
-        g.setColour(juce::Colours::white.withAlpha(0.85f));
-        g.drawText(sections[i]->label, juce::Rectangle<float>(e.leftX + 4.0f, e.centerY - 16.0f,
-                                                              std::max(10.0f, e.rightX - e.leftX - 8.0f), 15.0f),
+        g.setColour(OVERVIEW_SECTION_COLOUR.withAlpha(OVERVIEW_SECTION_LABEL_ALPHA));
+        const float labelW = std::max(OVERVIEW_SECTION_LABEL_MIN_WIDTH,
+                                      e.rightX - e.leftX - OVERVIEW_SECTION_LABEL_INSET_X * 2.0f);
+        g.drawText(sections[i]->label,
+                   juce::Rectangle<float>(e.leftX + OVERVIEW_SECTION_LABEL_INSET_X,
+                                          e.centerY - OVERVIEW_SECTION_LABEL_RISE,
+                                          labelW, OVERVIEW_SECTION_LABEL_HEIGHT),
                    juce::Justification::bottomLeft, true);
     }
 }
@@ -975,9 +946,9 @@ void HighwayComponent::paintOverChildren(juce::Graphics& g)
 
 void HighwayComponent::resized()
 {
-    if (PositionMath::bemaniMode)
+    if (viewGeometry.bemani)
     {
-        // No baked assets in Bemani mode — rebuild immediately, no debounce
+        // No baked assets in Bemani mode, rebuild immediately, no debounce
         rebuildTrack();
     }
     else
@@ -1002,9 +973,9 @@ void HighwayComponent::setFrameData(HighwayFrameData data)
 void HighwayComponent::updateOverflow()
 {
     if (renderWidth <= 0 || renderHeight <= 0) return;
-    if (PositionMath::bemaniMode) { topOverflow = 0; return; }
+    if (viewGeometry.bemani) { topOverflow = 0; return; }
     bool isDrums = isDrumLike(activePart);
-    auto farEdge = PositionMath::getFretboardEdge(
+    auto farEdge = PositionMath::getFretboardEdge(viewGeometry,
         getRenderType(activePart), sceneRenderer.farFadeEnd, renderWidth, renderHeight,
         PositionConstants::HIGHWAY_POS_START, sceneRenderer.highwayPosEnd);
     topOverflow = std::max(0, (int)std::ceil(-farEdge.centerY));
@@ -1030,7 +1001,7 @@ void HighwayComponent::rebuildTrack()
     // A recoloured part is in the same position as elite: the shared bake is not in its
     // colours, so it renders live rather than wearing someone else's strikeline.
     auto* cachedTrack = (trackImageCache && trackImageCache->isValid()
-                         && !PositionMath::bemaniMode && !isElite)
+                         && !viewGeometry.bemani && !isElite)
                       ? trackImageCache->getFor(activePart, w, h) : nullptr;
     bool useCache = cachedTrack != nullptr;
 
@@ -1064,14 +1035,14 @@ void HighwayComponent::rebuildTrack()
     }
     else
     {
-        // No cache (standalone, first frame, or Bemani mode) — full rebuild
+        // No cache (standalone, first frame, or Bemani mode), full rebuild
         trackRenderer.rebuild(w, h, topOverflow,
                               sceneRenderer.farFadeEnd, sceneRenderer.farFadeLen, sceneRenderer.farFadeCurve,
                               sceneRenderer.highwayPosEnd);
 
-        // Always reset overlays — Bemani mode uses programmatic drawing, perspective uses baked images
+        // Always reset overlays, Bemani mode uses programmatic drawing, perspective uses baked images
         sceneRenderer.clearOverlays();
-        if (PositionMath::bemaniMode)
+        if (viewGeometry.bemani)
         {
             int rw = w, rh = h + topOverflow;
             sceneRenderer.setCustomDrawCall(DrawOrder::TRACK_SIDEBARS,
@@ -1094,7 +1065,7 @@ void HighwayComponent::rebuildTrack()
 }
 
 // =============================================================================
-// Mouse dispatch (M1.3) — turns JUCE mouse events into AuthoringPoint/Context
+// Mouse dispatch (M1.3), turns JUCE mouse events into AuthoringPoint/Context
 // payloads and forwards them to write-mode callbacks. Callbacks are no-op stubs
 // in M1; this is purely the wire-up.
 // =============================================================================
@@ -1109,7 +1080,7 @@ juce::Point<float> HighwayComponent::screenToRenderCoords(juce::Point<float> scr
     if (w <= 0 || totalH <= 0)
         return screen;
 
-    if (stretchToFill && !PositionMath::bemaniMode)
+    if (stretchToFill && !viewGeometry.bemani)
     {
         float sx = (float)getWidth()  / (float)w;
         float sy = (float)getHeight() / (float)totalH;
@@ -1142,12 +1113,6 @@ void HighwayComponent::buildAuthoringPayload(const juce::MouseEvent& e,
     auto renderPt = screenToRenderCoords(local);
     float hitY = renderPt.y - (float)topOverflow;
 
-#ifdef DEBUG
-    debugLastHitY = hitY;
-    debugLastLane = -1;
-    debugLastResolvedQN = 0.0;
-#endif
-
     bool isDrums = isDrumLike(activePart);
     bool isElite = getRenderType(activePart) == RenderType::ELITE_DRUMS;
     // Hit-test against the SAME (debug-tunable) lane coords the renderers use, so click
@@ -1157,7 +1122,7 @@ void HighwayComponent::buildAuthoringPayload(const juce::MouseEvent& e,
                                      (uint)juce::jmax(0, renderWidth),
                                      (uint)juce::jmax(0, renderHeight),
                                      frameData.windowStartTime, frameData.windowEndTime,
-                                     activePart, sceneRenderer.farFadeEnd,
+                                     activePart, viewGeometry, sceneRenderer.farFadeEnd,
                                      PositionConstants::FRETBOARD_SCALE, activeHitCoords);
 
     outPoint.screenPos = local;
@@ -1192,7 +1157,7 @@ void HighwayComponent::buildAuthoringPayload(const juce::MouseEvent& e,
                                             (uint)juce::jmax(0, renderWidth),
                                             (uint)juce::jmax(0, renderHeight),
                                             frameData.windowStartTime, frameData.windowEndTime,
-                                            activePart, sceneRenderer.farFadeEnd,
+                                            activePart, viewGeometry, sceneRenderer.farFadeEnd,
                                             PositionConstants::FRETBOARD_SCALE, activeHitCoords);
         outPoint.rawProjectQN = secondsToProjectQN(barHit.timeFromCursor);
     }
@@ -1200,11 +1165,6 @@ void HighwayComponent::buildAuthoringPayload(const juce::MouseEvent& e,
     {
         outPoint.rawProjectQN = secondsToProjectQN ? secondsToProjectQN(hit.timeFromCursor) : 0.0;
     }
-
-#ifdef DEBUG
-    debugLastResolvedQN = outPoint.rawProjectQN;
-    debugLastLane = hit.laneIndex;
-#endif
 
     outPoint.overExistingNote = false;
     outPoint.hitSustainBody   = false;
@@ -1231,7 +1191,7 @@ void HighwayComponent::buildAuthoringPayload(const juce::MouseEvent& e,
             }
         }
 
-        // Sustain body check (no rendered rect — use time tolerance)
+        // Sustain body check (no rendered rect, use time tolerance)
         if (!outPoint.overExistingNote)
         {
             constexpr float kHeadHitPixels = 32.0f;
@@ -1277,7 +1237,7 @@ void HighwayComponent::mouseExit(const juce::MouseEvent&)
 {
     if (onPointerExit) onPointerExit();
 
-    // Clear the hover ghost when the cursor leaves the highway — only repaint
+    // Clear the hover ghost when the cursor leaves the highway, only repaint
     // if a ghost was actually being drawn.
     if (overlayStateGetter && lastGhost.visible)
     {
@@ -1345,12 +1305,12 @@ void HighwayComponent::onInstrumentChanged()
 {
     setActivePart(getPartFromState(state));
 
-    auto* switchedTo = (trackImageCache && trackImageCache->isValid() && !PositionMath::bemaniMode)
+    auto* switchedTo = (trackImageCache && trackImageCache->isValid() && !viewGeometry.bemani)
                      ? trackImageCache->getFor(activePart, renderWidth, renderHeight) : nullptr;
 
     if (switchedTo != nullptr)
     {
-        // Cache active and in this part's colours — just swap overlay pointers, no rebuild
+        // Cache active and in this part's colours: just swap overlay pointers, no rebuild
         sceneRenderer.clearOverlays();
         {
             auto& cached = *switchedTo;
@@ -1363,7 +1323,7 @@ void HighwayComponent::onInstrumentChanged()
     }
     else
     {
-        // No cache — full rebuild path
+        // No cache, full rebuild path
         trackRenderer.invalidate();
         rebuildTrack();
         repaint();

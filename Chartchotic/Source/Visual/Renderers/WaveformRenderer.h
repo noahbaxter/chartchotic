@@ -35,7 +35,7 @@ public:
     // clock, so every lookup here is shifted by it. Without that the view reads the opening
     // seconds of the project no matter where the cursor is.
     void populate(DrawCallMap& drawCallMap, const Waveform::Peaks& peaks,
-                  double windowStartTime, double windowEndTime, double windowOriginTime,
+                  const Waveform::Tuning& tuning, double windowStartTime, double windowEndTime, double windowOriginTime,
                   uint width, uint height, float posEnd,
                   float farFadeEnd, float farFadeLen, float farFadeCurve);
 

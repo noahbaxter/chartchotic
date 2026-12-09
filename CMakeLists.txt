@@ -149,7 +149,7 @@ juce_add_plugin(ChartchoticStd
     PLUGIN_CODE ChSt
     FORMATS VST3 AU
     PRODUCT_NAME "Chartchotic Std"
-    PLUGIN_DESC "Chartchotic — standard DAW mode (no REAPER integration)"
+    PLUGIN_DESC "Chartchotic, standard DAW mode (no REAPER integration)"
 
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT TRUE

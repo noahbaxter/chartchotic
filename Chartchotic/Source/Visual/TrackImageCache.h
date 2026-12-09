@@ -32,13 +32,15 @@ public:
         // in a 1095x597 slot at 0.563, which is 3.15x oversampled by area. Baking at the drawn
         // size makes the blit a copy.
         float scaleX = 1.0f, scaleY = 1.0f;
+        // Scales closer than this share a bake.
+        static constexpr float SCALE_TOLERANCE = 0.01f;
 
         bool operator==(const BakeSize& o) const
         {
             return width == o.width && height == o.height
                 && overflowGuitar == o.overflowGuitar && overflowDrums == o.overflowDrums
-                && std::abs(scaleX - o.scaleX) < 0.01f
-                && std::abs(scaleY - o.scaleY) < 0.01f;
+                && std::abs(scaleX - o.scaleX) < SCALE_TOLERANCE
+                && std::abs(scaleY - o.scaleY) < SCALE_TOLERANCE;
         }
     };
 
@@ -59,7 +61,7 @@ public:
 
         Size is part of the key because a bake blitted into a destination it does not match is
         resampled, and a 2x downscale of a full-viewport layer measured 4050us against 133us
-        for the same layer baked 1:1 — 30x, and about 42% of a stress frame across the five
+        for the same layer baked 1:1 (30x), and about 42% of a stress frame across the five
         track composites. */
     BakedTrack* getFor(Part part, int width, int height)
     {
@@ -74,7 +76,7 @@ public:
     /** Request an async bake of every listed slot size on a background thread.
         Drops the request if a bake is already in flight.
         onComplete is called on the message thread after staging is ready. */
-    void requestBake(TrackRenderer& renderer, std::vector<BakeSize> sizes,
+    void requestBake(TrackRenderer& renderer, const ViewGeometry& view, std::vector<BakeSize> sizes,
                      float farFadeEnd, float farFadeLen, float farFadeCurve, float posEnd,
                      const PositionConstants::NormalizedCoordinates* guitarLaneCoords, int guitarLaneCount,
                      const PositionConstants::NormalizedCoordinates* drumLaneCoords, int drumLaneCount,
@@ -97,9 +99,14 @@ public:
         std::copy_n(guitarLaneCoords, guitarLaneCount, gLanes.begin());
         std::copy_n(drumLaneCoords, drumLaneCount, dLanes.begin());
 
-        // Copy texture settings to scratch renderer before spawning thread
+        // PartPalettes is written by the picker on this thread, so the bake gets copies.
+        const auto guitarPalette = PartPalettes::global().forPart(Part::GUITAR);
+        const auto drumPalette   = PartPalettes::global().forPart(Part::DRUMS);
+
+        // Copy texture settings and view to scratch renderer before spawning thread
         renderer.textureScale = texScale;
         renderer.textureOpacity = texOpacity;
+        renderer.view = view;
 
         // Join any previous thread
         if (bakeThread.joinable())
@@ -110,7 +117,7 @@ public:
         bakeThread = std::thread([this, &renderer, sizes = std::move(sizes),
                                   farFadeEnd, farFadeLen, farFadeCurve, posEnd,
                                   gLanes, dLanes, guitarLaneCount, drumLaneCount,
-                                  requestGen, aliveFlag,
+                                  guitarPalette, drumPalette, requestGen, aliveFlag,
                                   onComplete = std::move(onComplete)]() mutable {
             std::vector<Entry> staged;
             staged.reserve(sizes.size());
@@ -121,13 +128,14 @@ public:
                 e.size = size;
                 bakeInto(renderer, e.guitar, e.drums, size,
                          farFadeEnd, farFadeLen, farFadeCurve, posEnd,
-                         gLanes.data(), guitarLaneCount, dLanes.data(), drumLaneCount);
+                         gLanes.data(), guitarLaneCount, dLanes.data(), drumLaneCount,
+                         guitarPalette, drumPalette);
                 staged.push_back(std::move(e));
             }
 
             juce::MessageManager::callAsync([this, requestGen, onComplete, aliveFlag,
                                              st = std::move(staged)]() mutable {
-                // Owner destroyed — discard silently
+                // Owner destroyed, discard silently
                 if (!aliveFlag->load(std::memory_order_relaxed))
                     return;
 
@@ -203,7 +211,8 @@ private:
                          const BakeSize& size,
                          float farFadeEnd, float farFadeLen, float farFadeCurve, float posEnd,
                          const PositionConstants::NormalizedCoordinates* guitarLaneCoords, int guitarLaneCount,
-                         const PositionConstants::NormalizedCoordinates* drumLaneCoords, int drumLaneCount)
+                         const PositionConstants::NormalizedCoordinates* drumLaneCoords, int drumLaneCount,
+                         const LaneColours::Palette& guitarPalette, const LaneColours::Palette& drumPalette)
     {
         auto bakeOne = [&](bool isDrums, BakedTrack& out) {
             // One bake per board shape, painted in that shape's canonical part. Which colours
@@ -212,6 +221,7 @@ private:
             auto* coords = isDrums ? drumLaneCoords : guitarLaneCoords;
             int count = isDrums ? drumLaneCount : guitarLaneCount;
             int ov = isDrums ? size.overflowDrums : size.overflowGuitar;
+            const auto& palette = isDrums ? drumPalette : guitarPalette;
             renderer.setLaneCoords(coords, count);
             renderer.invalidate();
 
@@ -220,14 +230,14 @@ private:
             // stops interpolating.
             const auto pxX = [&](int v) { return juce::jmax(1, (int)std::lround(v * size.scaleX)); };
             const auto pxY = [&](int v) { return juce::jmax(1, (int)std::lround(v * size.scaleY)); };
-            renderer.rebuild(pxX(size.width), pxY(size.height), pxY(ov),
+            renderer.rebuild(palette, pxX(size.width), pxY(size.height), pxY(ov),
                              farFadeEnd, farFadeLen, farFadeCurve, posEnd);
 
             out.fadedTrack = renderer.getFadedTrackImage().createCopy();
             for (int i = 0; i < TrackRenderer::NUM_LAYERS; i++)
                 out.layers[i] = renderer.getLayerImage((TrackRenderer::Layer)i).createCopy();
             out.overflow = ov;
-            out.palette = PartPalettes::global().forPart(renderer.activePart);
+            out.palette = palette;
             out.valid = true;
         };
 

@@ -18,7 +18,7 @@ public:
                  uint latencyInSamples,
                  double sampleRate);
 
-    // References into MidiProject — not owned
+    // References into MidiProject, not owned
     NoteStateMapArray &noteStateMapArray;
     juce::CriticalSection &noteStateMapLock;
 

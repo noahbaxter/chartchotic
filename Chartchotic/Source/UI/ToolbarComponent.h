@@ -4,8 +4,6 @@
 #include <set>
 #include <JuceHeader.h>
 #include "ChartchoticLogo.h"
-#include "Controls/PillToggle.h"
-#include "Controls/CheckboxToggle.h"
 #include "Controls/InfoTooltip.h"
 #include "Controls/ValueStepper.h"
 #include "Controls/SegmentedButtons.h"
@@ -50,7 +48,6 @@ public:
     static constexpr float logoFontRatio = 0.90f;
     static constexpr float logoMinShrink = 0.6f;   // below this share of full size the logo hides
     static constexpr float logoPadPx = 8.0f;
-    static constexpr float selectorPairGapShare = 0.33f;   // instrument-to-difficulty, of the gap
 
     // The header menus are specced in the mock's CSS px. A menu's scale is the header's height
     // over this, the header's height at the default window size, where the menus come out at the
@@ -66,6 +63,7 @@ public:
     // The hamburger menu: a page and the icon column.
     static constexpr float menuPageWidthPx = 360.0f;
     static constexpr float menuLayersWidthPx = 520.0f;
+    static constexpr int menuPanelInitialH = 300;        // a starting size: the layout sets the real one
     static constexpr float menuRailWidthPx = 55.0f;
     static constexpr int audioListWidthPx = 280;         // a part's audio checklist, in its dropdown
     static constexpr float menuPadTopPx = 12.0f;
@@ -80,6 +78,7 @@ public:
     static constexpr float menuSegCornerPx = 5.0f;
     // The part menu.
     static constexpr int partMenuWidthPx = 340;
+    static constexpr int partMenuInitialH = 300;         // a starting size: the layout sets the real one
     static constexpr float partMenuPadPx = 10.0f;
     // The metronome's Audio menu. The height is a starting size: the layout sets the real one.
     static constexpr int metronomePanelW = 400;
@@ -98,7 +97,6 @@ public:
     static constexpr float metronomeScaleBottomPx = 2.0f;
     static constexpr float speedTrackPx = 8.0f, speedThumbPx = 18.0f;
     static constexpr float levelTrackPx = 3.0f, levelThumbPx = 12.0f;
-    static constexpr float offLevelAlpha = 0.35f;   // a level whose sound is switched off
     static constexpr float subToolbarHeightRatio = SUBTOOLBAR_HEIGHT_RATIO;
 
     // Total height the toolbar reports to its parent. Equals baseStripHeight
@@ -120,6 +118,8 @@ public:
 
     void paint(juce::Graphics& g) override;
     void resized() override;
+    void parentHierarchyChanged() override;
+    void lookAndFeelChanged() override;
 
     void loadState();
     // The monitor pills follow their state flags, wherever those were flipped from.
@@ -179,7 +179,7 @@ public:
     void setEnabledDifficulties(const std::set<SkillLevel>& diffs);
 
     //==============================================================================
-    // Callbacks — the editor wires these
+    // Callbacks, the editor wires these
 
     std::function<void(Part part, bool modifierHeld)> onInstrumentClicked;
     std::function<void()> onAllInstrumentsClicked;
@@ -276,7 +276,7 @@ public:
     bool refreshFromWriteController();
     void refreshSelectionKinds() { writeSubToolbar.refreshSelectionKinds(); }
 
-    // Back-compat alias — equivalent to refreshFromWriteController() but
+    // Back-compat alias, equivalent to refreshFromWriteController() but
     // discards the height-changed return.
     void repaintModePill() { refreshFromWriteController(); }
 
@@ -290,7 +290,7 @@ private:
     int subToolbarLeftInset = 0;
 
     //==============================================================================
-    // Top bar — always visible
+    // Top bar, always visible
 
     ChartchoticLogo logo;
 
@@ -327,7 +327,7 @@ private:
     void partCellClicked(Part part, SkillLevel skill, bool shift);
     ValueStepper noteSpeedStepper{"Speed"};
 
-    // Second toolbar row — only visible while write mode is active.
+    // Second toolbar row, only visible while write mode is active.
     WriteSubToolbar writeSubToolbar { interactionController };
 
     // REAPER's discovered parts and which are on. Outside REAPER the picker offers the manual
@@ -456,6 +456,10 @@ private:
     void menuHeader(PanelSectionHeader& h, int x, int& y, int w, float s);
     void menuRow(juce::Component& c, int x, int& y, int w, float rowPx, float s);
     std::vector<juce::Component*> pageChildren(MenuRail::Page page);
+
+    // This editor's ThemeMetrics are scaled off the header buttons' height.
+    float controlHeight = 0.0f;
+    void applyThemeMetrics();
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ToolbarComponent)
 };

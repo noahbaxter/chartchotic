@@ -20,7 +20,7 @@ namespace PositionConstants
 {
     // POD bundle of per-render-style data. Static-lifetime singletons
     // returned by getRenderTypeConfig(). Holds data identity (which table,
-    // which accessor) only — genuine behavior branches stay in renderer
+    // which accessor) only, genuine behavior branches stay in renderer
     // code and use isDrumLike() / isGuitarLike().
     struct RenderTypeConfig
     {
@@ -52,7 +52,7 @@ namespace PositionConstants
     };
 
     // Returns nullptr for unsupported RenderTypes. Currently supplies
-    // FIVE_FRET (guitar) and FOUR_LANE_DRUMS — the only highway-renderable
+    // FIVE_FRET (guitar) and FOUR_LANE_DRUMS, the only highway-renderable
     // render types. Callers are gated upstream by isHighwayRenderable(),
     // so nullptr should never reach a renderer in practice. A deref crash
     // is intentional, to flag the gap loudly rather than render the wrong

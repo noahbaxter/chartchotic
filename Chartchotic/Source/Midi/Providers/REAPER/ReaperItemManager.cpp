@@ -39,7 +39,7 @@ ReaperItemManager::collectMidiItems(void* project, int trackIndex)
 }
 
 // =============================================================================
-// getTakeForWrite — position lookup with extend/create fallback
+// getTakeForWrite, position lookup with extend/create fallback
 // =============================================================================
 
 void* ReaperItemManager::getTakeForWrite(void* project, int trackIndex,
@@ -117,7 +117,7 @@ void* ReaperItemManager::getTakeForWrite(void* project, int trackIndex,
 }
 
 // =============================================================================
-// findNote — find a note at a position (start match or inside sustain body).
+// findNote, find a note at a position (start match or inside sustain body).
 // Closest start wins, so a note starting AT the position beats a body match.
 // =============================================================================
 
@@ -171,7 +171,7 @@ MidiWriter::NoteInfo ReaperItemManager::findNote(void* project, int trackIndex,
 }
 
 // =============================================================================
-// findNotesInRange — returns all notes matching pitch within a QN range
+// findNotesInRange, returns all notes matching pitch within a QN range
 // =============================================================================
 
 std::vector<MidiWriter::NoteInfo>

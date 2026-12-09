@@ -203,7 +203,7 @@ struct OverlayState
     bool                     moveDragVisible = false;
     std::vector<PreviewNote> movePreviewNotes;
 
-    // Marquee (select or erase) — highway-space coordinates
+    // Marquee (select or erase), highway-space coordinates
     bool        marqueeVisible = false;
     bool        marqueeErase   = false;
     // Off for a shift (toggle) box, which shows its result through the selection instead.
@@ -339,7 +339,7 @@ enum class DrumDynamic { Normal, Ghost, Accent };
 enum class GuitarForce { None, Hopo, Strum, Tap };
 
 //==============================================================================
-// Step grid math — shared between WriteController (click snap) and
+// Step grid math, shared between WriteController (click snap) and
 // GridlineGenerator (visual grid). One definition, no drift.
 
 // The tuplets on offer. Odd only: an even tuplet is an odd one at a finer division (6 is 3 at

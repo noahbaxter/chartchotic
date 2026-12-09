@@ -34,11 +34,7 @@ AnimationRenderer::~AnimationRenderer()
 void AnimationRenderer::triggerAnimationForColumn(uint gemColumn, Gem gemType, bool starPower)
 {
     bool isDrums = isDrumLike(activePart);
-    // Elite's 2x kick lives at ELITE_KICK_2X_COLUMN (9); col 6 is a real Tom lane. Pick the right
-    // 2x-kick column per part so elite 2x kicks animate and its Tom 3 isn't mistaken for one.
-    uint kick2xColumn = (activePart == Part::ELITE_DRUMS) ? (uint)ELITE_KICK_2X_COLUMN
-                                                          : (uint)DRUM_KICK_2X_COLUMN;
-    bool is2xKick = isDrums && gemColumn == kick2xColumn;
+    bool is2xKick = isDrums && gemColumn == kick2xColumn();
     // White only when the gem itself is drawn white: in a star power phrase AND with star
     // power shown. Taking the phrase flag alone flashed white over gems drawn in lane colour.
     const bool spShown = starPower && (bool)state.getProperty("starPower");
@@ -151,22 +147,22 @@ void AnimationRenderer::renderToDrawCallMap(DrawCallMap& drawCallMap, uint width
 
         if (anim.isBar)
         {
-            uint column = anim.is2xKick ? 6 : 0;
+            uint column = anim.is2xKick ? kick2xColumn() : (uint)DRUM_KICK_COLUMN;
             CoordinateOffset offset = currentConfig->animOffsets[0];
             offset.xOffset *= resScale;
             offset.yOffset *= resScale;
 
-            drawCallMap[static_cast<int>(DrawOrder::BAR_ANIMATION)][column].push_back([this, anim, width, height, offset, posEnd, strikePos](juce::Graphics &g) {
+            drawCallBucket(drawCallMap, (int)DrawOrder::BAR_ANIMATION, (int)column).push_back([this, anim, width, height, offset, posEnd, strikePos](juce::Graphics &g) {
                 this->renderKickAnimation(g, anim, width, height, offset, posEnd, strikePos);
             });
         }
         else
         {
-            CoordinateOffset offset = currentConfig->animOffsets[anim.lane];
+            CoordinateOffset offset = currentConfig->animOffsets[animLaneIndex((uint)anim.lane)];
             offset.xOffset *= resScale;
             offset.yOffset *= resScale;
 
-            drawCallMap[static_cast<int>(DrawOrder::NOTE_ANIMATION)][anim.lane].push_back([this, anim, width, height, offset, posEnd, strikePos](juce::Graphics &g) {
+            drawCallBucket(drawCallMap, (int)DrawOrder::NOTE_ANIMATION, anim.lane).push_back([this, anim, width, height, offset, posEnd, strikePos](juce::Graphics &g) {
                 this->renderFretAnimation(g, anim, width, height, offset, posEnd, strikePos);
             });
         }
@@ -197,13 +193,13 @@ void AnimationRenderer::renderKickAnimation(juce::Graphics &g, const AnimationCo
     {
         const auto& colCoords = laneCoords[0]; // Both guitar open and drum kick use index 0
 
-        // Kick/open = bar note — match NoteRenderer sizing exactly
+        // Kick/open = bar note, match NoteRenderer sizing exactly
         PositionConstants::LaneCorners edge;
         float imageAspect = (float)animFrame->getWidth() / (float)animFrame->getHeight();
 
-        if (PositionMath::bemaniMode)
+        if (view.bemani)
         {
-            edge = PositionMath::getFretboardEdge(getRenderType(activePart), strikelinePosition, width, height,
+            edge = PositionMath::getFretboardEdge(view, getRenderType(activePart), strikelinePosition, width, height,
                        PositionConstants::HIGHWAY_POS_START, posEnd);
             // Use the bar note glyph aspect ratio (not the animation frame aspect)
             // to match NoteRenderer sizing exactly
@@ -214,7 +210,7 @@ void AnimationRenderer::renderKickAnimation(juce::Graphics &g, const AnimationCo
                 ? (float)noteGlyph->getWidth() / (float)noteGlyph->getHeight()
                 : imageAspect;
             auto kickRect = PositionMath::computeBemaniBarRect(
-                isDrums, strikelinePosition, width, height,
+                view, isDrums, strikelinePosition, width, height,
                 posEnd, PositionConstants::BAR_SIZE, noteAspect);
 
             // Match NoteRenderer: user barScale
@@ -304,7 +300,7 @@ void AnimationRenderer::renderFretAnimation(juce::Graphics &g, const AnimationCo
             : assetManager.getHitFlareImage(anim.lane, activePart, anim.gemType);
 
     bool barNote = isBarNote(anim.lane, activePart);
-    uint colIdx = resolveLaneIndex(anim.lane);
+    uint colIdx = animLaneIndex((uint)anim.lane);
     const auto& colCoords = laneCoords[colIdx];
 
     float sizeScale = barNote ? PositionConstants::BAR_SIZE : PositionConstants::GEM_SIZE;
@@ -357,7 +353,7 @@ void AnimationRenderer::renderFretAnimation(juce::Graphics &g, const AnimationCo
         hitRect.getHeight() * hs.scale * hs.height * dynScale * offset.heightScale
     ).translated(offset.xOffset, offset.yOffset);
 
-    if (PositionMath::bemaniMode)
+    if (view.bemani)
     {
         // Center on the strikeline pad, then apply the same Y nudge the gem
         // received in NoteRenderer::drawGemBemani so the hit lands where the
@@ -368,7 +364,7 @@ void AnimationRenderer::renderFretAnimation(juce::Graphics &g, const AnimationCo
                                        || anim.gemType == Gem::CYM_ACCENT);
         float nudge = isCymbalGem ? bemaniConfig.cymNudge : bemaniConfig.gemNudge(isDrums);
         float pixelsPerUnit = PositionConstants::REFERENCE_HEIGHT * bemaniConfig.strikelinePos
-                            / std::max(0.1f, PositionMath::bemaniHwyScale);
+                            / std::max(0.1f, view.bemaniHwyScale);
         float targetY = padY + pixelsPerUnit * nudge;
         hitRect.translate(0.0f, targetY - hitRect.getCentreY());
     }

@@ -26,7 +26,7 @@ static int strikeGroupKey(Part part, int lane);   // defined below; used by lane
 // PNG's vertical gradient. Declared here so BOTH the bemani overlay and the baked perspective
 // strikeline colour their pads from the one part-aware (elite-aware) source.
 struct PadColours { juce::Colour top, bottom; };
-static PadColours strikePadColours(Part part, int lane);   // defined below
+static PadColours strikePadColours(const LaneColours::Palette& palette, Part part, int lane);   // defined below
 
 static float strikelineArcY(const LaneCorners& e, float x)
 {
@@ -49,12 +49,12 @@ TrackRenderer::TrackRenderer(juce::ValueTree& state)
 
 void TrackRenderer::paint(juce::Graphics& g, int viewportWidth, int viewportHeight)
 {
-    if (PositionMath::bemaniMode)
+    if (view.bemani)
     {
         bool showTrack = !state.hasProperty("showTrack") || (bool)state["showTrack"];
         if (showTrack)
         {
-            auto edge = PositionMath::getFretboardEdge(getRenderType(activePart), 0.0f, viewportWidth, viewportHeight,
+            auto edge = PositionMath::getFretboardEdge(view,getRenderType(activePart), 0.0f, viewportWidth, viewportHeight,
                             HIGHWAY_POS_START, cached.posEnd);
             g.setColour(TrackColours::highwayFill);
             g.fillRect(edge.leftX, 0.0f, edge.rightX - edge.leftX, (float)viewportHeight);
@@ -74,11 +74,11 @@ void TrackRenderer::paint(juce::Graphics& g, int viewportWidth, int viewportHeig
 
 void TrackRenderer::paintBemaniOverlay(juce::Graphics& g, int viewportWidth, int viewportHeight)
 {
-    if (!PositionMath::bemaniMode) return;
+    if (!view.bemani) return;
 
     bool isDrums = isDrumLike(activePart);
     const auto* config = getRenderTypeConfig(getRenderType(activePart));
-    auto edge = PositionMath::getFretboardEdge(getRenderType(activePart), 0.0f, viewportWidth, viewportHeight,
+    auto edge = PositionMath::getFretboardEdge(view,getRenderType(activePart), 0.0f, viewportWidth, viewportHeight,
                     HIGHWAY_POS_START, cached.posEnd);
     float leftX = edge.leftX;
     float rightX = edge.rightX;
@@ -102,7 +102,7 @@ void TrackRenderer::paintBemaniOverlay(juce::Graphics& g, int viewportWidth, int
         }
     }
 
-    // Strikeline — colored rounded squares per lane
+    // Strikeline, colored rounded squares per lane
     if (showStrike)
     {
         float strikeAlpha = bemaniConfig.strikelineOpacity;
@@ -121,17 +121,18 @@ void TrackRenderer::paintBemaniOverlay(juce::Graphics& g, int viewportWidth, int
             // strikePadColours is part-aware -- elite reads its 8-lane tint table -- so it colours
             // all 8 elite pads correctly and matches the gems. (Was a hardcoded 4/5-colour array
             // indexed by i, which read out of bounds past lane 3 for elite's 8 lanes.)
-            juce::Colour padCol = strikePadColours(activePart, i + 1).bottom;
+            juce::Colour padCol = strikePadColours(PartPalettes::global().forPart(activePart),
+                                                   activePart, i + 1).bottom;
 
             float cx = leftX + ((float)i + 0.5f) / (float)numCols * fbWidth;
             float pw = colW - inset * 2.0f;
             auto padRect = juce::Rectangle<float>(cx - pw * 0.5f, padY, pw, padH);
 
-            // Outer rounded square — gem color, semi-transparent
+            // Outer rounded square, gem color, semi-transparent
             g.setColour(padCol.withAlpha(strikeAlpha * 0.5f));
             g.fillRoundedRectangle(padRect, corner);
 
-            // Darker inner rectangle — darker center chunk
+            // Darker inner rectangle, darker center chunk
             float innerInset = pw * 0.15f;
             auto innerRect = padRect.reduced(innerInset, padH * 0.2f);
             g.setColour(padCol.darker(0.6f).withAlpha(strikeAlpha * 0.7f));
@@ -151,9 +152,9 @@ void TrackRenderer::paintBemaniOverlay(juce::Graphics& g, int viewportWidth, int
 
 void TrackRenderer::paintBemaniSidebars(juce::Graphics& g, int viewportWidth, int viewportHeight)
 {
-    if (!PositionMath::bemaniMode) return;
+    if (!view.bemani) return;
 
-    auto edge = PositionMath::getFretboardEdge(getRenderType(activePart), 0.0f, viewportWidth, viewportHeight,
+    auto edge = PositionMath::getFretboardEdge(view,getRenderType(activePart), 0.0f, viewportWidth, viewportHeight,
                     HIGHWAY_POS_START, cached.posEnd);
     float leftX = edge.leftX;
     float rightX = edge.rightX;
@@ -174,15 +175,15 @@ void TrackRenderer::paintBemaniSidebars(juce::Graphics& g, int viewportWidth, in
 
 void TrackRenderer::paintBemaniRails(juce::Graphics& g, int viewportWidth, int viewportHeight)
 {
-    if (!PositionMath::bemaniMode) return;
+    if (!view.bemani) return;
 
-    auto edge = PositionMath::getFretboardEdge(getRenderType(activePart), 0.0f, viewportWidth, viewportHeight,
+    auto edge = PositionMath::getFretboardEdge(view,getRenderType(activePart), 0.0f, viewportWidth, viewportHeight,
                     HIGHWAY_POS_START, cached.posEnd);
     float leftX = edge.leftX;
     float rightX = edge.rightX;
     float h = (float)viewportHeight;
 
-    // Sidebar rails — outer grey (narrow), black (wide), inner grey (wider)
+    // Sidebar rails, outer grey (narrow), black (wide), inner grey (wider)
     float fbW = rightX - leftX;
     float railInset = bemaniConfig.railInset * fbW;
     float outerGreyW = std::max(1.0f, fbW * 0.004f);
@@ -223,12 +224,12 @@ void TrackRenderer::paintBemaniRails(juce::Graphics& g, int viewportWidth, int v
 
 void TrackRenderer::paintTexture(juce::Graphics& g, float scrollOffset, int targetW, int targetH)
 {
-    if (PositionMath::bemaniMode)
+    if (view.bemani)
     {
         if (!textureEnabled || !sourceTexture.isValid()) return;
 
         bool isDrums = isDrumLike(activePart);
-        auto edge = PositionMath::getFretboardEdge(getRenderType(activePart), 0.0f, targetW, targetH,
+        auto edge = PositionMath::getFretboardEdge(view,getRenderType(activePart), 0.0f, targetW, targetH,
                         HIGHWAY_POS_START, cached.posEnd);
         float leftX = edge.leftX;
         float hwyW = edge.rightX - edge.leftX;
@@ -245,7 +246,7 @@ void TrackRenderer::paintTexture(juce::Graphics& g, float scrollOffset, int targ
         // scrollOffset is in position units, so totalPx = scrollOffset * pixelsPerUnit * texSpeed.
         float strikeFrac = bemaniConfig.strikelinePos;
         float texSpeed = bemaniConfig.texSpeed;
-        float hwyScale = std::max(0.1f, PositionMath::bemaniHwyScale);
+        float hwyScale = std::max(0.1f, view.bemaniHwyScale);
         // Total pixels scrolled (continuous, never wraps)
         float totalPx = scrollOffset * strikeFrac * PositionConstants::REFERENCE_HEIGHT * texSpeed / hwyScale;
         // Modulo against tile height for seamless repeat
@@ -320,9 +321,9 @@ void TrackRenderer::paintTexture(juce::Graphics& g, float scrollOffset, int targ
                 dstLine[x] = px;
             }
         }
-    } // BitmapData destroyed here — flushes CPU writes to GPU on Windows
+    } // BitmapData destroyed here, flushes CPU writes to GPU on Windows
 
-    // Composite — stretch if baked size doesn't match virtual scene (during resize)
+    // Composite, stretch if baked size doesn't match virtual scene (during resize)
     g.setOpacity(textureOpacity);
     if (offscreen.getWidth() == targetW && offscreen.getHeight() == targetH)
         g.drawImageAt(offscreen, 0, 0);
@@ -395,11 +396,19 @@ void TrackRenderer::bakeLayerImage(juce::Image& out, const juce::Image& src, con
         }
     }
 
-    applyFarFade(out, w, h, overflow, isDrums, farFadeEnd, farFadeLen, farFadeCurve,
+    applyFarFade(view,out, w, h, overflow, isDrums, farFadeEnd, farFadeLen, farFadeCurve,
                  posEnd);
 }
 
 void TrackRenderer::rebuild(int width, int height, int overflow,
+                               float farFadeEnd, float farFadeLen, float farFadeCurve,
+                               float posEnd, bool geometryOnly)
+{
+    rebuild(PartPalettes::global().forPart(activePart), width, height, overflow,
+            farFadeEnd, farFadeLen, farFadeCurve, posEnd, geometryOnly);
+}
+
+void TrackRenderer::rebuild(const LaneColours::Palette& palette, int width, int height, int overflow,
                                float farFadeEnd, float farFadeLen, float farFadeCurve,
                                float posEnd, bool geometryOnly)
 {
@@ -408,23 +417,22 @@ void TrackRenderer::rebuild(int width, int height, int overflow,
     // Skip if nothing changed. The palette counts as "something": the strikeline is painted
     // in it, and a bake made in another part's colours is as stale as one made at another
     // size, however unchanged the geometry is.
-    const auto& palette = PartPalettes::global().forPart(activePart);
-
     if (width == cached.width && height == cached.height && overflow == cached.overflow &&
         posEnd == cached.posEnd && farFadeEnd == cached.fadeEnd &&
         farFadeLen == cached.fadeLen && farFadeCurve == cached.fadeCurve &&
         getRenderType(activePart) == cached.renderType &&
-        palette == cached.palette)
+        palette == cached.palette && view == cached.view)
         return;
 
     cached.palette = palette;
+    cached.view = view;
 
     bool isDrums = isDrumLike(activePart);
     int totalH = height + overflow;
 
-    if (PositionMath::bemaniMode)
+    if (view.bemani)
     {
-        // In Bemani mode, skip all perspective baking — draw flat programmatically in paint()
+        // In Bemani mode, skip all perspective baking, draw flat programmatically in paint()
         cached.width = width;
         cached.height = height;
         cached.overflow = overflow;
@@ -446,9 +454,9 @@ void TrackRenderer::rebuild(int width, int height, int overflow,
     float effectiveEnd = std::max(posEnd, farFadeEnd);
     float posRange = effectiveEnd - HIGHWAY_POS_START;
 
-    auto edgeNear = PositionMath::getFretboardEdge(getRenderType(activePart), HIGHWAY_POS_START, width, height,
+    auto edgeNear = PositionMath::getFretboardEdge(view,getRenderType(activePart), HIGHWAY_POS_START, width, height,
                                                     HIGHWAY_POS_START, posEnd);
-    auto edgeFar = PositionMath::getFretboardEdge(getRenderType(activePart), effectiveEnd, width, height,
+    auto edgeFar = PositionMath::getFretboardEdge(view,getRenderType(activePart), effectiveEnd, width, height,
                                                    HIGHWAY_POS_START, posEnd);
     int pixelHeight = std::max(1, (int)(edgeNear.centerY - edgeFar.centerY));
     cached.stripCount = std::clamp(pixelHeight / PIXELS_PER_STRIP, MIN_STRIPS, MAX_STRIPS);
@@ -457,7 +465,7 @@ void TrackRenderer::rebuild(int width, int height, int overflow,
     for (int i = 0; i <= cached.stripCount; i++)
     {
         float pos = HIGHWAY_POS_START + posRange * (float)i / (float)cached.stripCount;
-        auto edge = PositionMath::getFretboardEdge(getRenderType(activePart), pos, width, height,
+        auto edge = PositionMath::getFretboardEdge(view,getRenderType(activePart), pos, width, height,
                                                     HIGHWAY_POS_START, posEnd);
         edge.centerY += (float)overflow;  // offset into taller bitmap
         cached.edges[i] = { edge, pos };
@@ -475,13 +483,13 @@ void TrackRenderer::rebuild(int width, int height, int overflow,
 
     if (!geometryOnly)
     {
-        // Bake dark fill base (uses cached edges for polygon — already offset by overflow)
+        // Bake dark fill base (uses cached edges for polygon, already offset by overflow)
         fadedTrackImage = juce::Image(juce::Image::ARGB, width, totalH, true);
         compositeLayers(fadedTrackImage, width, totalH, isDrums, posEnd, farFadeEnd);
 #ifdef DEBUG
         if (!PositionMath::debugPolyShade)
 #endif
-        applyFarFade(fadedTrackImage, width, totalH, overflow, isDrums, farFadeEnd, farFadeLen, farFadeCurve,
+        applyFarFade(view,fadedTrackImage, width, totalH, overflow, isDrums, farFadeEnd, farFadeLen, farFadeCurve,
                      posEnd);
 
         // Bake individual overlay layers (drawn at interleaved z-positions by SceneRenderer)
@@ -571,7 +579,7 @@ void TrackRenderer::bakeLaneLinesPerspective(int w, int h, int overflow, bool is
         }
     }
 
-    applyFarFade(out, w, h, overflow, isDrums, farFadeEnd, farFadeLen, farFadeCurve,
+    applyFarFade(view,out, w, h, overflow, isDrums, farFadeEnd, farFadeLen, farFadeCurve,
                  posEnd);
 }
 
@@ -589,7 +597,7 @@ void TrackRenderer::bakeSidebarRailsPerspective(int w, int h, int overflow, bool
         ProceduralTrackArt::drawSidebarRails(g, cached.edges, cached.stripCount);
     }
 
-    applyFarFade(out, w, h, overflow, isDrums, farFadeEnd, farFadeLen, farFadeCurve,
+    applyFarFade(view,out, w, h, overflow, isDrums, farFadeEnd, farFadeLen, farFadeCurve,
                  posEnd);
 }
 
@@ -618,11 +626,13 @@ static int strikeGroupKey(Part part, int lane)
 // one: a lane whose gem is a cymbal still sits on its drum's pad, so recolouring a cymbal
 // leaves the strikeline where it was. Which hue a lane wears comes from AssetManager, the
 // same answer the gems use, so the pad and the gem on it cannot disagree.
-static PadColours strikePadColours(Part part, int lane)
+static PadColours strikePadColours(const LaneColours::Palette& palette, Part part, int lane)
 {
     using namespace FretColour;
 
-    const int laneCount = part == Part::ELITE_DRUMS ? 9 : isGuitarLike(part) ? 6 : 5;
+    const int laneCount = (int)(part == Part::ELITE_DRUMS ? ELITE_DRUM_LANE_COUNT
+                                : isGuitarLike(part)      ? GUITAR_LANE_COUNT
+                                                          : DRUM_LANE_COUNT);
     if (lane < 0 || lane >= laneCount) return fallback;
 
     // Lane 0 is the kick or open bar, which has no pad of its own to draw.
@@ -631,7 +641,6 @@ static PadColours strikePadColours(Part part, int lane)
                                       == PositionConstants::DrumLaneTint::None)
         return none;
 
-    const auto& palette = PartPalettes::global().forPart(part);
     return pad(palette.padFor(AssetManager::laneHue((uint)lane, part)));
 }
 
@@ -776,7 +785,7 @@ void TrackRenderer::bakeStrikelinePadsPerspective(int w, int h, int overflow, bo
             pad.nearEdge.push_back({ xn, arcY(eN, xn) });
         }
 
-        auto pc = strikePadColours(activePart, gi);
+        auto pc = strikePadColours(cached.palette, activePart, gi);
         pad.baseColour = pc.top;
         pad.bottomColour = pc.bottom;
         pads.push_back(pad);
@@ -792,7 +801,7 @@ void TrackRenderer::bakeStrikelinePadsPerspective(int w, int h, int overflow, bo
         ProceduralTrackArt::drawStrikelinePads(g, pads, drawEndCaps, barHalfFrac);   // builds its own arc-hugging dark frame
     }
 
-    applyFarFade(out, w, h, overflow, isDrums, farFadeEnd, farFadeLen, farFadeCurve,
+    applyFarFade(view,out, w, h, overflow, isDrums, farFadeEnd, farFadeLen, farFadeCurve,
                  posEnd);
 }
 

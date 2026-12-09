@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # Quick build + REAPER restart for iterative testing.
-# Just run ./build-reapertest.sh — no arguments needed.
+# Just run ./build-reapertest.sh, no arguments needed.
 # Auto-cleans when CMake config is stale, always launches REAPER attached.
 
 set -e
@@ -15,7 +15,7 @@ CMAKE_CACHE="$BUILD_DIR/CMakeCache.txt"
 # Auto-clean: if any CMakeLists.txt is newer than the cache, nuke build dir
 if [ -f "$CMAKE_CACHE" ]; then
     if find "$SCRIPT_DIR" -name "CMakeLists.txt" -newer "$CMAKE_CACHE" | grep -q .; then
-        echo "CMake config changed — cleaning build dir..."
+        echo "CMake config changed, cleaning build dir..."
         rm -rf "$BUILD_DIR"
     fi
 fi

@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include "../Theme.h"
+#include "../ControlConstants.h"
 #include "PopupMenuButton.h"
 
 // The header's part and difficulty, drawn as today's two circles, opening the part menu.
@@ -63,15 +64,14 @@ private:
     static constexpr float iconInset = 0.05f;
     static constexpr float ringAlpha = 0.5f;
     static constexpr float countShare = 0.4f;
+    // The "+n" badge overhangs the stack's bottom right corner by these shares of itself.
+    static constexpr float countInsetXShare = 0.75f;
+    static constexpr float countInsetYShare = 0.9f;
+    static constexpr float countFontShare = 0.62f;
+    static constexpr float quarterGapPx = 1.5f;          // the cross between difficulty quarters
     static constexpr float letterShare = 0.72f;
     static constexpr float quarterLetterShare = 0.32f;
     static constexpr float quarterLetterOffset = 0.22f;  // from the centre, along each axis
-
-    static juce::Colour difficultyColour(int i)
-    {
-        static const juce::uint32 cols[] = { Theme::red, Theme::orange, Theme::yellow, Theme::green };
-        return juce::Colour(cols[juce::jlimit(0, 3, i)]);
-    }
 
     static juce::Font letterFont(float height)
     {
@@ -114,18 +114,18 @@ private:
         const float step = shown > 1 ? span / (float)(shown - 1) : 0.0f;
         // Back to front: the first part sits on top, at the right, next to its difficulty.
         for (int i = shown - 1; i >= 0; --i)
-            paintCircle(g, { step * (float)(shown - 1 - i) + 0.0f, 0.0f, d, d }, partIcons[(size_t)i], hot && i == 0);
+            paintCircle(g, { step * (float)(shown - 1 - i), 0.0f, d, d }, partIcons[(size_t)i], hot && i == 0);
 
         if (n > maxShown)
         {
             const float size = d * countShare;
-            const auto badge = juce::Rectangle<float>(span + d - size * 0.75f, d - size * 0.9f, size, size);
+            const auto badge = juce::Rectangle<float>(span + d - size * countInsetXShare, d - size * countInsetYShare, size, size);
             g.setColour(juce::Colour(Theme::darkBg));
             g.fillEllipse(badge);
             g.setColour(juce::Colour(Theme::textDim));
             g.drawEllipse(badge.reduced(0.5f), 1.0f);
             g.setColour(juce::Colour(Theme::textWhite));
-            g.setFont(Theme::getUIFont(size * 0.62f));
+            g.setFont(Theme::getUIFont(size * countFontShare));
             g.drawText("+" + juce::String(n - maxShown), badge, juce::Justification::centred, false);
         }
     }
@@ -135,37 +135,35 @@ private:
         if (difficulties.size() <= 1)
         {
             const int i = difficulties.empty() ? 0 : *difficulties.begin();
-            g.setColour(difficultyColour(i));
+            g.setColour(Theme::difficultyColour(i));
             g.fillEllipse(c);
             g.setColour(juce::Colour(Theme::textWhite));
             g.setFont(letterFont(c.getHeight() * letterShare));
-            static const char* letters[] = { "X", "H", "M", "E" };
-            g.drawText(letters[juce::jlimit(0, 3, i)], c.toNearestInt(), juce::Justification::centred);
+            g.drawText(difficultyLetter(i), c.toNearestInt(), juce::Justification::centred);
         }
         else
         {
             // Quarters clockwise from the top left: X, H, M, E.
             static const juce::Point<float> dirs[] = { { -1.0f, -1.0f }, { 1.0f, -1.0f }, { 1.0f, 1.0f }, { -1.0f, 1.0f } };
-            static const char* letters[] = { "X", "H", "M", "E" };
             const auto centre = c.getCentre();
             const float r = c.getWidth() * 0.5f;
-            for (int i = 0; i < 4; ++i)
+            for (int i = 0; i < difficultyCount; ++i)
             {
                 juce::Path quarter;
                 const float start = juce::MathConstants<float>::pi * (1.5f + 0.5f * (float)i);
                 quarter.addPieSegment(c, start, start + juce::MathConstants<float>::halfPi, 0.0f);
                 const bool on = difficulties.count(i) > 0;
-                g.setColour(on ? difficultyColour(i) : juce::Colour(Theme::darkBg));
+                g.setColour(on ? Theme::difficultyColour(i) : juce::Colour(Theme::darkBg));
                 g.fillPath(quarter);
                 if (!on) continue;
                 g.setColour(juce::Colour(Theme::textWhite));
                 g.setFont(letterFont(c.getHeight() * quarterLetterShare));
                 const auto at = centre + dirs[i] * (r * quarterLetterOffset * 2.0f);
-                g.drawText(letters[i], juce::Rectangle<float>(r, r).withCentre(at), juce::Justification::centred, false);
+                g.drawText(difficultyLetter(i), juce::Rectangle<float>(r, r).withCentre(at), juce::Justification::centred, false);
             }
             g.setColour(juce::Colour(Theme::sceneBg));
-            g.fillRect(juce::Rectangle<float>(1.5f, c.getHeight()).withCentre(centre));
-            g.fillRect(juce::Rectangle<float>(c.getWidth(), 1.5f).withCentre(centre));
+            g.fillRect(juce::Rectangle<float>(quarterGapPx, c.getHeight()).withCentre(centre));
+            g.fillRect(juce::Rectangle<float>(c.getWidth(), quarterGapPx).withCentre(centre));
         }
     }
 };

@@ -1285,7 +1285,7 @@ int main(int argc, char* argv[])
     }
 
     //==========================================================================
-    // Phase 9: Stress test — synthetic worst case
+    // Phase 9: Stress test, synthetic worst case
     //==========================================================================
     printSectionHeader("Phase 9: Stress test (synthetic notes)");
 

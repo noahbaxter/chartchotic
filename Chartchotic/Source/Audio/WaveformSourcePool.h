@@ -27,10 +27,9 @@
     Keyed by the SET, not by the part and not by the track.
 
     By the part would build the same audio once per part that asked for it, which is the common
-    case: everything reads the song track. By the track would mean the summing had to happen
-    somewhere downstream of the cache, and summing reduced caches is wrong (max(a) + max(b) is
-    not max(a + b)). The set is what a part actually asks for, and two parts asking for the same
-    thing get the same answer for free.
+    case: everything reads the song track. By the track would mean summing reduced caches
+    downstream, which overstates transients. The set is what a part actually asks for, and two
+    parts asking for the same thing get the same answer for free.
 
     The key is the sorted track list, which PartMapping guarantees by keeping every audio set
     sorted as it is built: two parts that ticked the same tracks in a different order have to
@@ -64,11 +63,9 @@ public:
         highways that are actually on screen first. Without that, four stems share one budget
         round-robin and the one being looked at finishes last.
 
-        A set that stops being requested is KEPT, until the cache is over its size limit and it
-        is the least recently wanted thing in it. Dropping on the frame it went unrequested
-        meant switching the instrument threw away the audio for the part switched away from,
-        and switching back re-read the whole thing: a second of blank board for audio that had
-        not changed and was sitting in memory a moment earlier.
+        A set that stops being requested is KEPT until the cache is over its size limit and it is
+        the least recently wanted, so switching part and back does not blank the board re-reading
+        audio still in memory.
     */
     void setRequested(std::vector<Key> sets)
     {
@@ -120,13 +117,6 @@ public:
         return it == entries.end() ? nullptr : &it->second.provider->getPeaks();
     }
 
-    /*
-        One frame's building, shared across every set, in requested order.
-
-        The budget is spent rather than divided: a set that is already complete returns
-        immediately and hands what is left to the next one, so the common case of one shared
-        song track runs at full speed and only a genuinely multi-stem project pays to split it.
-    */
     // The playhead, in project seconds, so every set reads outward from what is on screen.
     void setFocusTime(double seconds)
     {
@@ -134,6 +124,13 @@ public:
             entry.provider->setFocusTime(seconds);
     }
 
+    /*
+        One frame's building, shared across every set, in requested order.
+
+        The budget is spent rather than divided: a set that is already complete returns
+        immediately and hands what is left to the next one, so the common case of one shared
+        song track runs at full speed and only a genuinely multi-stem project pays to split it.
+    */
     void tick(double budgetMs)
     {
         if (apis == nullptr) return;
@@ -151,22 +148,6 @@ public:
             it->second.provider->tick(left);
         }
     }
-
-    // Whether every requested set has finished building, for the debug readout. Asked of the
-    // requested sets only: a set being kept around for a switch back is not something anyone is
-    // waiting on.
-    bool isComplete() const
-    {
-        for (const auto& key : requested)
-        {
-            auto it = entries.find(key);
-            if (it != entries.end() && !it->second.provider->isComplete()) return false;
-        }
-
-        return true;
-    }
-
-    int sourceCount() const { return (int)entries.size(); }
 
 private:
     struct Entry

@@ -46,16 +46,17 @@ public:
         int nameW = (int)(bounds.getWidth() * labelRatio);
 
         bool hovering = isMouseOver() && !folderHoverZone;
+        const auto metrics = Theme::metrics(*this);
 
         // Label
         g.setColour(juce::Colour(Theme::textDim));
-        g.setFont(Theme::controlFont);
+        g.setFont(metrics.controlFont);
         if (labelOnRight)
             g.drawText(name, bounds.getWidth() - nameW, 0, nameW, getHeight(), juce::Justification::centredRight);
         else
             g.drawText(name, 0, 0, nameW - folderW, getHeight(), juce::Justification::centredLeft);
 
-        // Folder icon — at right edge of label area, just left of pill
+        // Folder icon, at right edge of label area, just left of pill
         if (folderIconVisible)
         {
             bool folderHover = isMouseOver() && folderHoverZone;
@@ -78,11 +79,11 @@ public:
             g.strokePath(folder, juce::PathStrokeType(1.2f));
         }
 
-        // Value pill — same position as non-folder steppers
+        // Value pill, same position as non-folder steppers
         auto valueRect = (labelOnRight ? bounds.withRight(bounds.getWidth() - nameW)
                                        : bounds.withLeft(nameW)).toFloat().reduced(1.0f);
 
-        float cr = (cornerRadius >= 0.0f) ? cornerRadius : Theme::pillCorner;
+        float cr = (cornerRadius >= 0.0f) ? cornerRadius : metrics.pillCorner;
 
         g.setColour(juce::Colour(Theme::darkBg));
         g.fillRoundedRectangle(valueRect, cr);
@@ -121,7 +122,7 @@ public:
 
         g.setColour(valueClickOpensFolder ? accent.withAlpha(0.7f)
                                           : juce::Colour(Theme::textWhite));
-        g.setFont(Theme::controlFont);
+        g.setFont(metrics.controlFont);
         g.drawText(displayValue, textRect, juce::Justification::centred);
     }
 
@@ -290,7 +291,7 @@ public:
     // Arrow hit zones default to the theme's size. A stepper sized off its own row can set
     // them itself, or they eat the value between them when that row is small.
     void setArrowZone(float px) { arrowZoneOverride = px; repaint(); }
-    float arrowZoneWidth() const { return arrowZoneOverride > 0.0f ? arrowZoneOverride : Theme::arrowZone; }
+    float arrowZoneWidth() const { return arrowZoneOverride > 0.0f ? arrowZoneOverride : Theme::metrics(*this).arrowZone; }
 
     void setLabelRatio(float ratio) { labelRatio = ratio; }
     void setLabelOnRight(bool right) { labelOnRight = right; }
@@ -325,7 +326,7 @@ private:
     bool atMax = false;
 
     // TextEditor subclass that uses Desktop global mouse listener to detect
-    // clicks outside and give away focus. This is the JUCE-recommended pattern —
+    // clicks outside and give away focus. This is the JUCE-recommended pattern,
     // giveAwayKeyboardFocus() triggers onFocusLost without modifying any listener
     // list during iteration, avoiding the crash that happens with component-level
     // mouse listeners that destroy themselves in their own callback.
@@ -365,7 +366,7 @@ private:
         if (inlineScale > 0.0f)
             valueRect = inlineDown.getUnion(inlineUp).getSmallestIntegerContainer();
         editor->setBounds(valueRect);
-        editor->setFont(inlineScale > 0.0f ? Theme::menuFont(inlineFontRef, inlineScale) : Theme::controlFont);
+        editor->setFont(inlineScale > 0.0f ? Theme::menuFont(inlineFontRef, inlineScale) : Theme::metrics(*this).controlFont);
         editor->setJustification(juce::Justification::centred);
         editor->setColour(juce::TextEditor::backgroundColourId, juce::Colour(Theme::darkBg));
         editor->setColour(juce::TextEditor::textColourId, juce::Colour(Theme::textWhite));
@@ -393,7 +394,7 @@ private:
     {
         if (!editor) return;
         auto text = editor->getText().trim();
-        // Hide immediately but defer destruction — destroying during JUCE's
+        // Hide immediately but defer destruction, destroying during JUCE's
         // mouse/focus dispatch causes use-after-free in mouseEnter routing.
         editor->setVisible(false);
         auto editorToDelete = std::move(editor);

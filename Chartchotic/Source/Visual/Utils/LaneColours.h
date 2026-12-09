@@ -29,7 +29,12 @@
 
 namespace LaneColours
 {
-    struct Lane { juce::uint32 dark, bright; };
+    struct Lane
+    {
+        juce::uint32 dark, bright;
+        constexpr bool operator==(const Lane& o) const { return dark == o.dark && bright == o.bright; }
+        constexpr bool operator!=(const Lane& o) const { return !(*this == o); }
+    };
 
     constexpr Lane red    { 0xFFA91E1A, 0xFFEB1C22 };
     constexpr Lane yellow { 0xFF987F0B, 0xFFFFD800 };
@@ -41,14 +46,19 @@ namespace LaneColours
 
     // Kick / 2x-kick bar tubes: bright is the gloss line along the top, dark is the rim.
     // The kick is barRampKick's own rim and gloss, so a default install draws the yellow tube
-    // the art was made as. The 2x is a plain orange, far enough round the wheel that the two
-    // cannot be mistaken: as two shades of one orange they could not be told apart on a board.
-    constexpr Lane kick   { 0xFFF0650A, 0xFFFEF81D };   // kick bar: yellow gloss, orange rim
+    // the art was made as. The gloss is the stop recolouredRamp measures against, the first of
+    // the two equally bright ones; the other is a shade greener and tinted every kick by it.
+    // The 2x is a plain orange, far enough round the wheel that the two cannot be mistaken: as
+    // two shades of one orange they could not be told apart on a board.
+    constexpr Lane kick   { 0xFFF0650A, 0xFFFEF11D };   // kick bar: yellow gloss, orange rim
     constexpr Lane kick2x { 0xFFD04A08, 0xFFFF7A14 };   // 2x-kick: orange
     // The open bar's own purple, which is NOT the purple gem's: the bar art runs far brighter
     // than the gem hue. Sharing one entry made the open bar darker than its art and tied it to
     // elite's left crash, so recolouring either moved the other.
     constexpr Lane openBar { 0xFF7200D3, 0xFFFD93FE };
+
+    // Star power draws every lane in this.
+    inline const juce::Colour starPowerWhite { 0xFFFFFFFF };
 
     inline juce::Colour dark   (const Lane& l) { return juce::Colour(l.dark); }
     inline juce::Colour bright (const Lane& l) { return juce::Colour(l.bright); }
@@ -75,14 +85,20 @@ namespace LaneColours
         bool operator==(const Palette& o) const
         {
             for (int i = 0; i < hueCount; ++i)
-                if (pad[i].dark != o.pad[i].dark || pad[i].bright != o.pad[i].bright
-                    || cymbal[i].dark != o.cymbal[i].dark || cymbal[i].bright != o.cymbal[i].bright)
+                if (pad[i] != o.pad[i] || cymbal[i] != o.cymbal[i])
                     return false;
-            return kick.dark == o.kick.dark && kick.bright == o.kick.bright
-                && kick2x.dark == o.kick2x.dark && kick2x.bright == o.kick2x.bright
-                && open.dark == o.open.dark && open.bright == o.open.bright;
+            return kick == o.kick && kick2x == o.kick2x && open == o.open;
         }
         bool operator!=(const Palette& o) const { return !(*this == o); }
+
+        // Gem bakes are keyed by the bright end alone, so that is what "in use" means.
+        bool usesBright(juce::uint32 bright) const
+        {
+            for (int i = 0; i < hueCount; ++i)
+                if (pad[i].bright == bright || cymbal[i].bright == bright)
+                    return true;
+            return kick.bright == bright || kick2x.bright == bright || open.bright == bright;
+        }
     };
 
     // Cymbals start from the same hues as the pads. The metallic master's green is darkened
@@ -96,7 +112,7 @@ namespace LaneColours
 }
 
 // Structural / neutral render colours (highway backing, strikeline pad bevels, side
-// rails). Kept here so every colour in the renderer lives in ONE place — no inline
+// rails). Kept here so every colour in the renderer lives in ONE place, no inline
 // juce::Colour literals scattered through the drawing code. The juce::Colour is built
 // once, here; consumers just name the constant.
 namespace TrackColours
@@ -116,6 +132,12 @@ namespace TrackColours
     inline const juce::Colour railInner       = juce::Colour(0xFF404040);
     inline const juce::Colour railLine        = juce::Colour(0xFF606060);
     inline const juce::Colour railBlack       = juce::Colour(0xFF060606);
+
+    // Bar gem rims and the accent centre line
+    inline const juce::Colour barRimWhite     = juce::Colour(0xFFFFFFFF);
+    // Ghost rim: dark against the tube but clearly lighter than the board. At the board's own
+    // colour the rim read as a hole rather than an edge.
+    inline const juce::Colour barGhostRim     = juce::Colour(0xFF4A4A54);
 
     // Procedural gridline markers (flat grey bar). Alpha differs per subdivision, matching the
     // old baked marker PNGs so the renderer's per-type opacity multipliers stay tuned. STEP

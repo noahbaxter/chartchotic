@@ -3,6 +3,7 @@
 
 #include "../Host/ReaperTrackDetector.h"
 #include "../Midi/Discovery/TrackDiscovery.h"
+#include "../Midi/Utils/MidiTypes.h"
 #include "../UI/ControlConstants.h"
 
 #include <algorithm>
@@ -31,7 +32,7 @@ namespace
 
     struct PendingEvent
     {
-        int tick = 0;
+        long long tick = 0;
         int order = orderText;
         juce::MidiMessage message;
     };
@@ -114,8 +115,7 @@ juce::StringArray ChartMidiWriter::populatedTrackNames(double startSec, double e
     // makes an instrument possible is notes, so that is what is asked.
     const bool bounded = endSec > startSec;
     const ChartExportRules::TickRange range { bounded ? provider.timeToPpq(startSec) : 0.0,
-                                          bounded ? provider.timeToPpq(endSec) : 0.0,
-                                          kTicksPerQuarter };
+                                          bounded ? provider.timeToPpq(endSec) : 0.0 };
 
     for (const auto& spec : chartTracks())
     {
@@ -138,20 +138,22 @@ juce::StringArray ChartMidiWriter::populatedTrackNames(double startSec, double e
 
 ChartMidiWriter::DrumProfile ChartMidiWriter::analyseDrums(double startSec, double endSec)
 {
-    // Tom markers, which make yellow/blue/green toms instead of the cymbals
-    // 4-lane notes default to. Their presence is what says "pro".
-    static constexpr int kTomMarkers[] = { 110, 111, 112 };
+    // Tom markers, which turn the cymbal columns 4-lane notes default to into toms. Their
+    // presence is what says "pro".
+    using Drums = MidiPitchDefinitions::Drums;
+    static constexpr int kTomMarkers[] = {
+        (int)Drums::TOM_YELLOW, (int)Drums::TOM_BLUE, (int)Drums::TOM_GREEN };
     // The 5th lane, per difficulty. Nothing else distinguishes 5-lane.
-    static constexpr int kFiveLaneGreens[] = { 101, 89, 77, 65 };
+    static constexpr int kFiveLanePitches[] = {
+        (int)Drums::EXPERT_5, (int)Drums::HARD_5, (int)Drums::MEDIUM_5, (int)Drums::EASY_5 };
 
     DrumProfile profile;
 
-    const ChartExportRules::TickRange range { provider.timeToPpq(startSec), provider.timeToPpq(endSec),
-                                          kTicksPerQuarter };
+    const ChartExportRules::TickRange range { provider.timeToPpq(startSec), provider.timeToPpq(endSec) };
 
     for (const auto& spec : chartTracks())
     {
-        if (!spec.name.containsIgnoreCase("DRUM")) continue;
+        if (!ChartExportRules::isDrumTrackName(spec.name)) continue;
         profile.hasDrums = true;
 
         for (const auto& note : provider.getAllNotesFromTrack(spec.reaperIndex))
@@ -161,15 +163,15 @@ ChartMidiWriter::DrumProfile ChartMidiWriter::analyseDrums(double startSec, doub
 
             for (int pitch : kTomMarkers)
                 if (note.pitch == pitch) ++profile.tomMarkers;
-            for (int pitch : kFiveLaneGreens)
-                if (note.pitch == pitch) ++profile.fiveLaneGreens;
+            for (int pitch : kFiveLanePitches)
+                if (note.pitch == pitch) ++profile.fiveLaneNotes;
         }
     }
 
     // Pro wins a tie: the spec says to prefer it when both are detected, and a
     // pro chart read as 5-lane puts notes in lanes that do not exist.
     profile.proDrums = profile.tomMarkers > 0;
-    profile.fiveLane = profile.fiveLaneGreens > 0 && !profile.proDrums;
+    profile.fiveLane = profile.fiveLaneNotes > 0 && !profile.proDrums;
     return profile;
 }
 
@@ -181,7 +183,7 @@ juce::MidiMessageSequence ChartMidiWriter::tempoTrack(double startQN, double end
                           kTrackNameMeta, songName.isNotEmpty() ? songName : juce::String("notes")));
 
     sequence.addSequence(ChartExportRules::tempoMap(provider.getAllTempoTimeSignatureEvents(),
-                                                    { startQN, endQN, kTicksPerQuarter },
+                                                    { startQN, endQN },
                                                     [this](double qn) { return provider.ppqToTime(qn); }),
                          0.0);
     return sequence;
@@ -192,17 +194,10 @@ juce::MidiMessageSequence ChartMidiWriter::partTrack(const TrackSpec& spec,
                                                      int& notesOut, int& skippedOut)
 {
     std::vector<PendingEvent> pending;
-    const ChartExportRules::TickRange range { startQN, endQN, kTicksPerQuarter };
+    const ChartExportRules::TickRange range { startQN, endQN };
 
-    auto tickFor = [startQN](double qn)
-    {
-        return juce::jmax(0, juce::roundToInt((qn - startQN) * kTicksPerQuarter));
-    };
-
-    // Text events before the range still describe the state the range starts
-    // in, so they are pinned to tick 0 rather than dropped. Without this, an
-    // album track starting at 513s loses the ENABLE_CHART_DYNAMICS sitting at
-    // 0s and the game silently ignores every ghost and accent in the export.
+    // Text events before the range still describe the state it starts in (a
+    // dynamics switch at 0s, say), so they are pinned to tick 0, not dropped.
     bool hasDynamicsSwitch = false;
     std::vector<ChartTextEvent> carried;
     for (const auto& event : provider.getAllTextEventsFromTrack(spec.reaperIndex))
@@ -213,7 +208,7 @@ juce::MidiMessageSequence ChartMidiWriter::partTrack(const TrackSpec& spec,
 
         if (!range.before(qn))
         {
-            pending.push_back({ tickFor(qn), orderText,
+            pending.push_back({ range.tickFor(qn), orderText,
                                 juce::MidiMessage::textMetaEvent(kTextMeta, event.text) });
             continue;
         }
@@ -249,10 +244,10 @@ juce::MidiMessageSequence ChartMidiWriter::partTrack(const TrackSpec& spec,
         // it, so only the start position decides membership.
         if (!range.contains(note.startPPQ)) continue;
 
-        const int startTick = tickFor(note.startPPQ);
+        const long long startTick = range.tickFor(note.startPPQ);
         // Rounding can collapse a short note onto its own start, and a
         // zero-length note is unhittable, so every note keeps at least a tick.
-        const int endTick = juce::jmax(startTick + 1, tickFor(juce::jmin(note.endPPQ, endQN)));
+        const long long endTick = std::max(startTick + 1, range.tickFor(juce::jmin(note.endPPQ, endQN)));
 
         const int channel = juce::jlimit(1, 16, note.channel + 1);
         // Velocity carries drum dynamics, but a zero would be written as a
@@ -266,13 +261,9 @@ juce::MidiMessageSequence ChartMidiWriter::partTrack(const TrackSpec& spec,
         ++notesOut;
     }
 
-    // Every drum chart gets this, whether or not it currently has a dynamic
-    // note on it. Without the switch the game ignores ghost and accent
-    // velocities entirely, and gating on "does this export happen to contain
-    // one" means the first ghost added after an export silently does nothing.
-    // Nothing is lost by shipping it on a chart that never uses dynamics.
-    // Written bare, as every chart that carries the event at all writes it.
-    if (!hasDynamicsSwitch && spec.name.containsIgnoreCase("DRUM"))
+    // Every drum chart gets the dynamics switch, used or not: without it the game ignores ghost
+    // and accent velocities, so the first ghost added after an export would do nothing.
+    if (!hasDynamicsSwitch && ChartExportRules::isDrumTrackName(spec.name))
         pending.push_back({ 0, orderText,
                             juce::MidiMessage::textMetaEvent(kTextMeta, kDynamicsEvent) });
 
@@ -313,7 +304,7 @@ ChartMidiWriter::Result ChartMidiWriter::write(double startSec, double endSec,
     }
 
     juce::MidiFile file;
-    file.setTicksPerQuarterNote(kTicksPerQuarter);
+    file.setTicksPerQuarterNote(ChartExportRules::kTicksPerQuarter);
     file.addTrack(tempoTrack(startQN, endQN, songName));
 
     juce::String detail;

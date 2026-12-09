@@ -28,6 +28,7 @@
 #include "../Geometry/PositionMath.h"
 #include "../Utils/DrawingConstants.h"
 #include "../Utils/RenderTiming.h"
+#include "../ViewLayers.h"
 
 
 class SceneRenderer
@@ -36,6 +37,7 @@ class SceneRenderer
         SceneRenderer(juce::ValueTree &state, AssetManager &assetManager);
 
         Part activePart = Part::GUITAR;
+        ViewGeometry view;   // owned by HighwayComponent, copied to sub-renderers each populate
         ~SceneRenderer();
 
         void paint(juce::Graphics &g, int viewportWidth, int viewportHeight, const TimeBasedTrackWindow& trackWindow, const TimeBasedSustainWindow& sustainWindow, const TimeBasedGridlineMap& gridlines, const TimeBasedFlipRegions& flipRegions, const TimeBasedEventMarkers& eventMarkers, double windowStartTime, double windowEndTime, bool isPlaying = true);
@@ -73,9 +75,8 @@ class SceneRenderer
         bool showTrack = true;
         bool showLaneSeparators = true;
         bool showStrikeline = true;
-        // Indexed by GateKind. Disco flips alone by default, which is what drew before gates
-        // had kinds.
-        std::array<bool, GATE_KIND_COUNT> showGate { false, false, false, true };
+        // Indexed by GateKind.
+        std::array<bool, GATE_KIND_COUNT> showGate = ViewLayers::gateDefaults();
 
         // Forward write-mode flag to gridline renderer (changes opacities + enables STEP)
         void setWriteMode(bool on) { gridlineRenderer.writeMode = on; }
@@ -114,6 +115,9 @@ class SceneRenderer
         // just draws further up the board each frame.
         void setWaveformPeaks(const Waveform::Peaks* peaks) { waveformPeaks = peaks; }
 
+        // The owning instance's gain, opacity and focus, read live each frame.
+        void setWaveformTuning(const Waveform::Tuning* tuning) { waveformTuning = tuning; }
+
         // The absolute project second the window starts at. Set beside the peaks rather than
         // threaded through populate, whose signature every caller (harness and bench included)
         // would otherwise have to grow a parameter nothing but the waveform reads.
@@ -142,7 +146,7 @@ class SceneRenderer
         float flamSubLaneSpread = PositionConstants::FLAM_SUBLANE_SPREAD;
         bool  flamSingleOverlay = PositionConstants::FLAM_SINGLE_OVERLAY;
         float flamTilt = PositionConstants::FLAM_TILT;
-        // Per-instrument base scales — paint() picks the active one.
+        // Per-instrument base scales, paint() picks the active one.
         PositionConstants::ElementScale guitarGemScale = PositionConstants::GUITAR_GEM_SCALE;
         PositionConstants::ElementScale drumGemScale   = PositionConstants::DRUM_GEM_SCALE;
         PositionConstants::ElementScale guitarBarScale = PositionConstants::GUITAR_BAR_SCALE;
@@ -228,6 +232,7 @@ class SceneRenderer
         TextEventRenderer textEventRenderer;
         WaveformRenderer waveformRenderer;
         const Waveform::Peaks* waveformPeaks = nullptr;
+        const Waveform::Tuning* waveformTuning = nullptr;
         double waveformOriginTime = 0.0;
 
         uint width = 0, height = 0;

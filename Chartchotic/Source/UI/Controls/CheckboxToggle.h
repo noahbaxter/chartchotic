@@ -35,13 +35,7 @@ public:
 
     bool isMixed() const { return mixed; }
 
-    /**
-        Draw the label at this height instead of the theme's control font.
-
-        For a checkbox sitting in a line of other things, where the shared
-        control font is bigger than everything beside it and the row reads as
-        though the checkbox were the important part of it.
-    */
+    // Draw the label at this height instead of the theme's control font.
     void setLabelHeight(float height)
     {
         if (labelHeight == height) return;
@@ -51,38 +45,25 @@ public:
 
     std::function<void()> onClick;
 
-    /**
-        The box and its text, and nothing else.
-
-        These are often given a whole row so the label has somewhere to run,
-        and a component that claims every pixel of it swallows clicks meant
-        for whatever sits further along that row.
-    */
+    // The box and its text only, so a checkbox given a whole row leaves the rest of it clickable.
     bool hitTest(int x, int) override
     {
         return (float)x <= contentWidth();
     }
 
-    /**
-        The box and its longest label, so a caller can hand it exactly that.
-
-        Given less, the label is truncated to "5-lane dr...", which is a
-        checkbox that no longer says what it does.
-    */
-    int preferredWidth() const { return juce::roundToInt(contentWidth()) + 2; }
+    // The box and its longest label, so a caller can size it without truncating the text.
+    int preferredWidth() const { return juce::roundToInt(contentWidth() + trailingPad); }
 
     void paint(juce::Graphics& g) override
     {
         float h = (float)getHeight();
-        float boxSize = h * 0.7f;
-        float boxY = (h - boxSize) * 0.5f;
-        float boxX = 2.0f;
-        auto box = juce::Rectangle<float>(boxX, boxY, boxSize, boxSize);
+        auto box = boxRect();
+        float boxSize = box.getWidth();
         float corner = boxSize * 0.2f;
         bool hovering = isMouseOver() && isEnabled();
 
         // Per colour: setOpacity is undone by the next setColour.
-        const float dim = isEnabled() ? 1.0f : 0.35f;
+        const float dim = isEnabled() ? 1.0f : Theme::disabledAlpha;
 
         if (mixed)
         {
@@ -123,7 +104,7 @@ public:
         }
 
         // Label
-        float labelX = boxX + boxSize + boxSize * 0.4f;
+        float labelX = labelLeft();
         g.setColour((hovering ? juce::Colour(Theme::textWhite)
                               : juce::Colour(Theme::textDim)).withMultipliedAlpha(dim));
         g.setFont(labelFont());
@@ -151,19 +132,35 @@ public:
 private:
     juce::Font labelFont() const
     {
-        return labelHeight > 0.0f ? Theme::getUIFont(labelHeight) : Theme::controlFont;
+        return labelHeight > 0.0f ? Theme::getUIFont(labelHeight) : Theme::metrics(*this).controlFont;
+    }
+
+    static constexpr float boxShare = 0.7f;        // of the height
+    static constexpr float boxLeft = 2.0f;
+    static constexpr float labelGapShare = 0.4f;   // of the box
+    static constexpr float trailingPad = 2.0f;
+
+    juce::Rectangle<float> boxRect() const
+    {
+        const float h = (float)getHeight();
+        const float size = h * boxShare;
+        return { boxLeft, (h - size) * 0.5f, size, size };
+    }
+
+    float labelLeft() const
+    {
+        const float size = (float)getHeight() * boxShare;
+        return boxLeft + size + size * labelGapShare;
     }
 
     /** Where the label ends: the box, the gap after it, and the longest text. */
     float contentWidth() const
     {
         const auto font = labelFont();
-        const float boxSize = (float)getHeight() * 0.7f;
-        const float textX = 2.0f + boxSize + boxSize * 0.4f;
         const float textWidth = juce::jmax(font.getStringWidthFloat(label),
                                            font.getStringWidthFloat(hoverLabel));
 
-        return textX + textWidth + 2.0f;
+        return labelLeft() + textWidth + trailingPad;
     }
 
     juce::String label;

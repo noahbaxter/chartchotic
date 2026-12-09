@@ -5,6 +5,7 @@
 #include "LaneColours.h"
 #include "../../Midi/Discovery/TrackDiscovery.h"
 #include "../../UI/ControlConstants.h"
+#include "../../Utils/SupportPaths.h"
 
 // Which colours each part is drawn with. A part with no entry uses the defaults, so the file
 // only ever holds what someone actually changed and a new part needs no migration.
@@ -30,6 +31,15 @@ public:
 
     bool isCustomised(Part part) const { return palettes.count(part) > 0; }
 
+    // Whether any part, or the defaults the getters name directly, still draws this colour.
+    bool anyUsesBright(juce::uint32 bright) const
+    {
+        if (fallback.usesBright(bright)) return true;
+        for (const auto& [part, p] : palettes)
+            if (p.usesBright(bright)) return true;
+        return false;
+    }
+
     // Storing a palette equal to the defaults is the same as having none: it keeps the file
     // from filling up with entries that say nothing.
     void set(Part part, const LaneColours::Palette& p)
@@ -38,19 +48,12 @@ public:
         else               palettes[part] = p;
     }
 
-    void resetToDefault(Part part) { palettes.erase(part); }
-
     //==========================================================================
     // Persistence. Same directory AssetController already makes for backgrounds.
 
     static juce::File file()
     {
-        auto dir = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory);
-#if JUCE_MAC
-        return dir.getChildFile("Application Support/Chartchotic/palette.xml");
-#else
-        return dir.getChildFile("Chartchotic/palette.xml");
-#endif
+        return chartchoticSupportDir().getChildFile("palette.xml");
     }
 
     void load()
@@ -137,7 +140,7 @@ private:
     static void writeLane(juce::XmlElement& row, const juce::String& key,
                           const LaneColours::Lane& l, const LaneColours::Lane& def)
     {
-        if (l.dark == def.dark && l.bright == def.bright) return;
+        if (l == def) return;
         row.setAttribute(key, juce::String::toHexString((juce::int64)l.dark)
                               + "," + juce::String::toHexString((juce::int64)l.bright));
     }

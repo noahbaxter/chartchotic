@@ -14,6 +14,7 @@
 
 #include <JuceHeader.h>
 #include <array>
+#include "../Utils/SupportPaths.h"
 
 /*
     Why this exists rather than a few timers: a frame was chased four times by adding one
@@ -88,9 +89,7 @@ namespace Perf
         if (!s.armed)
         {
             s.armed = true;
-            s.on = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
-                       .getChildFile("Application Support/Chartchotic/perf")
-                       .existsAsFile();
+            s.on = chartchoticSupportDir().getChildFile("perf").existsAsFile();
         }
         return s.on;
     }
@@ -198,8 +197,7 @@ namespace Perf
 
     inline juce::File logFile()
     {
-        return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
-                   .getChildFile("Logs/Chartchotic/perf.log");
+        return chartchoticLogDir().getChildFile("perf.log");
     }
 
     /** One block per second: the tree, averaged per frame, with self time and the share of the

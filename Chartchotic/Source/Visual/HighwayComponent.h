@@ -60,7 +60,7 @@ public:
     void resized() override;
     void timerCallback() override;
 
-    // Mouse input — dispatches into write-mode callbacks (M1.3).
+    // Mouse input, dispatches into write-mode callbacks (M1.3).
     void mouseEnter(const juce::MouseEvent& e) override;
     void mouseExit (const juce::MouseEvent& e) override;
     void mouseMove (const juce::MouseEvent& e) override;
@@ -90,7 +90,7 @@ public:
     // and returns project QN. If unset, mouse handlers fall back to rawProjectQN = 0.
     void setSecondsToProjectQN(std::function<double(double)> fn) { secondsToProjectQN = std::move(fn); }
 
-    // Inverse of secondsToProjectQN — given a project QN, return the seconds-offset-from-cursor
+    // Inverse of secondsToProjectQN, given a project QN, return the seconds-offset-from-cursor
     // used by the rendering window. Required for drawing the hover ghost at the snapped QN.
     void setProjectQNToSeconds(std::function<double(double)> fn) { projectQNToSeconds = std::move(fn); }
 
@@ -137,8 +137,8 @@ public:
         sceneRenderer.showLaneSeparators = has(L::LaneLines);
         sceneRenderer.showStrikeline = has(L::Strikeline);
         showHighway = has(L::Surface);
-        gateLayerOn = { has(L::SectionGates), has(L::TimeSigGates),
-                        has(L::TempoGates), has(L::DiscoGates) };
+        for (size_t k = 0; k < gateLayerOn.size(); ++k)
+            gateLayerOn[k] = has(ViewLayers::gateLayers[k]);
 
         // Also drives whether the activation gem grows.
         showActivationOn = has(L::Activation);
@@ -150,13 +150,28 @@ public:
     // Null turns the waveform layer off. Passed as a pointer rather than copied: the cache is
     // owned by the provider and keeps filling while the layer draws it.
     void setWaveformPeaks(const Waveform::Peaks* peaks) { sceneRenderer.setWaveformPeaks(peaks); }
+    void setWaveformTuning(const Waveform::Tuning* tuning) { sceneRenderer.setWaveformTuning(tuning); }
     void setWriteMode(bool on)          { writeModeOn = on; sceneRenderer.setWriteMode(on); applyEditorView(); repaint(); }
 
     // The editor view decides which phrase overlays draw. They are a write-mode thing, so
     // with write mode off every view looks like Notes.
     void setEditorView(EditorView v)    { editorView = v; applyEditorView(); repaint(); }
 
-    void setHighwayLength(float length) { sceneRenderer.farFadeEnd = length; PositionMath::bemaniHwyScale = length; rebuildTrack(); repaint(); }
+    const ViewGeometry& getViewGeometry() const { return viewGeometry; }
+    void setViewGeometry(const ViewGeometry& v)
+    {
+        viewGeometry = v;
+        sceneRenderer.view = v;
+        trackRenderer.view = v;
+    }
+    void setBemaniHwyScale(float scale)
+    {
+        auto v = viewGeometry;
+        v.bemaniHwyScale = scale;
+        setViewGeometry(v);
+    }
+
+    void setHighwayLength(float length) { sceneRenderer.farFadeEnd = length; setBemaniHwyScale(length); rebuildTrack(); repaint(); }
     void setTexture(const juce::Image& img) { trackRenderer.setTexture(img); }
     void clearTexture()                 { trackRenderer.clearTexture(); }
     void setTextureScale(float s)       { trackRenderer.textureScale = s; repaint(); }
@@ -193,7 +208,7 @@ private:
     bool barModeOn = false;
     bool showActivationOn = DEFAULT_SHOW_ACTIVATION;
     // What the View menu asks for, by GateKind. The editor view can add to it at paint time.
-    std::array<bool, GATE_KIND_COUNT> gateLayerOn { false, false, false, true };
+    std::array<bool, GATE_KIND_COUNT> gateLayerOn = ViewLayers::gateDefaults();
     bool laneToolOn = false;
     GlobalPhraseGetter globalPhraseGetter;
     EditorView editorView = EditorView::Notes;
@@ -231,7 +246,7 @@ public:
     bool showDifficultyLabel = false;
     SkillLevel displaySkillLevel = SkillLevel::EXPERT;
 
-    /** When cache is active, instrument change only swaps overlay pointers — no rebuild. */
+    /** When cache is active, instrument change only swaps overlay pointers, no rebuild. */
     void onInstrumentChanged();
 
     void setTrackImageCache(TrackImageCache* cache) { trackImageCache = cache; }
@@ -257,18 +272,20 @@ public:
         window is resizable, and resized() asks for this before the next paint has run, so a
         cached value would bake every resize at the previous size's scale.
 
-        paint() computes the same thing inline rather than calling this, because while the
-        resize debounce is running it deliberately scales the STALE baked dimensions instead
-        of the live ones. This always answers for the live ones, which is what the next bake
-        wants. */
+        This answers for the live dimensions, which is what the next bake wants. paint() passes
+        its own, because while the resize debounce is running it scales the STALE baked ones. */
     void getDrawScale(float& outX, float& outY) const
     {
-        outX = outY = 1.0f;
         const int w = renderWidth > 0 ? renderWidth : getWidth();
         const int totalH = (renderHeight > 0 ? renderHeight : getHeight()) + topOverflow;
+        getDrawScale(w, totalH, outX, outY);
+    }
+    void getDrawScale(int w, int totalH, float& outX, float& outY) const
+    {
+        outX = outY = 1.0f;
         if (w <= 0 || totalH <= 0 || getWidth() <= 0 || getHeight() <= 0) return;
 
-        if (stretchToFill && !PositionMath::bemaniMode)
+        if (stretchToFill && !viewGeometry.bemani)
         {
             outX = (float)getWidth()  / (float)w;
             outY = (float)getHeight() / (float)totalH;
@@ -297,6 +314,7 @@ private:
 
     Part activePart = Part::GUITAR;
     Part pendingPart = Part::GUITAR;
+    ViewGeometry viewGeometry;
     void commitPendingPart();
     juce::ValueTree& state;
     AssetManager& assetManager;
@@ -322,7 +340,7 @@ private:
     const OptimisticPatchBuffer*  patchBuffer = nullptr;
     std::function<juce::String(double)> formatPositionQN;
 
-    // Last ghost state seen at end of mouseMove. Used to throttle repaint —
+    // Last ghost state seen at end of mouseMove. Used to throttle repaint,
     // vblank already drives 60fps, mouseMove fires at 100+ Hz on fast pointers,
     // so re-rendering on every cursor pixel saturates the renderer at high
     // step subdivisions (cost scales with gridline count).
@@ -353,14 +371,7 @@ private:
 
 #ifdef DEBUG
 public:
-    static constexpr bool showDebugColour = false;
-    static constexpr bool showClickZones = false;
-    mutable float debugLastHitY = -1.0f;
-    mutable double debugLastResolvedQN = 0.0;
-    mutable int debugLastLane = -1;
     double debugTrackRender_us = 0.0;
     double debugHighwayPaint_us = 0.0;
-private:
-    juce::Colour debugColour;
 #endif
 };

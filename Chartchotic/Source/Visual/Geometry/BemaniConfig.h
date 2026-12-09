@@ -19,7 +19,7 @@ struct BemaniConfig
     float strikelinePos      = 0.90f;
     float gemNudgeGuitar     = -0.010f;
     float gemNudgeDrums      = -0.010f;
-    float cymNudge           = -0.010f;   // Drums only — cymbals tuned separately from toms (mirrors perspective cymZ)
+    float cymNudge           = -0.010f;   // Drums only, cymbals tuned separately from toms (mirrors perspective cymZ)
     float barNudge           = 0.015f;
     float barFit             = 1.00f;
     float curvature          = 0.0f;

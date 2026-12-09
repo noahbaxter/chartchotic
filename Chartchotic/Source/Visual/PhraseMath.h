@@ -8,8 +8,6 @@
         on their own: which pitches a phrase is written as, where a phrase may end,
         and what [coda] has to do when a BRE is written.
 
-        Design: docs/superpowers/specs/2026-09-15-editor-views-design.md
-
     ==============================================================================
 */
 
@@ -170,12 +168,6 @@ namespace PhraseMath
     inline bool touches(const PhraseSpan& a, const PhraseSpan& b)
     {
         return !GridMath::before(a.endQN, b.startQN) && !GridMath::after(a.startQN, b.endQN);
-    }
-
-    // Whether this span covers the whole of [lo, hi], edges counting as covered.
-    inline bool contains(const PhraseSpan& outer, double lo, double hi)
-    {
-        return !GridMath::after(outer.startQN, lo) && !GridMath::before(outer.endQN, hi);
     }
 
     // Phrases of one kind are a set of ranges, so one drawn over another is not a conflict: it

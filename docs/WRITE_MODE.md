@@ -2,7 +2,7 @@
 
 `W` toggles write mode. `Q` toggles between Draw and Edit sub-modes.
 Write mode remembers which sub-mode you were in last. Entering/exiting write mode
-does not clear selection. Write mode can be entered during playback — interactions are
+does not clear selection. Write mode can be entered during playback, interactions are
 blocked until paused, but mode is ready when you stop.
 
 Scroll always moves highway regardless of mode.
@@ -22,9 +22,9 @@ Scroll always moves highway regardless of mode.
 
 - Grid lines reflect current step size (1/4, 1/8, 1/16, etc.)
 - Measure lines are always visible regardless of step size
-- `[` / `]` — halve / double step division
-- `T` — cycle tuplet (off → triplet → quintuplet → septuplet → off)
-- `S` — toggle grid snap (off = 1/128th minimum resolution, not true freehand)
+- `[` / `]`, halve / double step division
+- `T`, cycle tuplet (off → triplet → quintuplet → septuplet → off)
+- `S`, toggle grid snap (off = 1/128th minimum resolution, not true freehand)
 - Step size and snap state are shared across both modes
 - Step size also available as value stepper in write mode sub-toolbar
 
@@ -33,7 +33,7 @@ Scroll always moves highway regardless of mode.
 ## Draw Mode
 
 Primary creation tool. Left-click places, right-click erases.
-No selection capability — switch to Edit mode for that.
+No selection capability, switch to Edit mode for that.
 
 ### Mouse
 
@@ -44,7 +44,7 @@ No selection capability — switch to Edit mode for that.
 | Left drag              | Place note with sustain (see Sustain Drag below)                |
 | Shift + left drag      | Paint: short notes along path, one per time step (see below)    |
 | Right click            | Erase note at position                                          |
-| Right drag             | Erase sweep — removes any note the cursor touches               |
+| Right drag             | Erase sweep, removes any note the cursor touches               |
 
 ### Click vs Drag Disambiguation
 
@@ -55,21 +55,21 @@ beyond threshold, it becomes a drag (sustain or paint depending on modifier).
 
 - Note position (time) is set by the initial click Y position
 - Lane follows cursor X position in real-time (updates as you drag)
-- Dragging UP (forward in time) extends the sustain — end snaps to grid
-- Dragging DOWN does nothing — note stays short, held visually
+- Dragging UP (forward in time) extends the sustain, end snaps to grid
+- Dragging DOWN does nothing, note stays short, held visually
 - Release confirms: final lane = cursor X at release, final length = cursor Y distance upward
-- Minimum sustain length applies — if drag is too short, note stays short
+- Minimum sustain length applies, if drag is too short, note stays short
 - Diagonal drag = lane change + sustain (lane from X, length from upward Y distance)
 
 ### Shift-Drag Paint Behavior
 
-- One note per time step maximum — no chords from a single paint stroke
+- One note per time step maximum, no chords from a single paint stroke
 - If you cross back into a time step where you already placed a note (during THIS gesture),
   the previous note is replaced with the new lane
 - Pre-existing notes are NEVER affected by the paint stroke
 - If a pre-existing note exists at the same lane+time, the paint stroke skips that cell
 - If a pre-existing note exists at a different lane at the same time, the paint stroke
-  places its note alongside (creates a chord) — no interference
+  places its note alongside (creates a chord), no interference
 - All painted notes are short (no sustains)
 - Can paint both forward (up) and backward (down) from the start point
 - The entire paint stroke is one undo action
@@ -131,16 +131,16 @@ consistent with the highway's perspective rendering.
 - All selected notes shift atomically (green+red at same time → red+yellow, never
   two notes at red simultaneously during the shift)
 - Each arrow press = one undo action (no coalescing)
-- Moves commit immediately to MIDI — no preview state
+- Moves commit immediately to MIDI, no preview state
 - If moved notes land on pre-existing notes, the pre-existing notes are replaced
 - Undo restores the pre-existing notes and moves selected notes back
 
 ### Copy/Paste Behavior (Phase 4)
 
-- Paste at cursor position (not playhead — cursor and playhead are distinct)
+- Paste at cursor position (not playhead, cursor and playhead are distinct)
 - First note aligns to cursor (no leading empty space)
 - Relative positions between notes are preserved
-- Details TBD — deprioritized for initial implementation
+- Details TBD, deprioritized for initial implementation
 
 ---
 
@@ -192,7 +192,7 @@ Cross-platform: Cmd (macOS) = Ctrl (Windows/Linux). JUCE handles this via Modifi
 
 ## Build Phases
 
-### Phase 1 — Core Draw + Edit
+### Phase 1, Core Draw + Edit
 
 Foundation. Single-note interactions only. No multi-select, no paint, no step input.
 
@@ -208,7 +208,7 @@ Foundation. Single-note interactions only. No multi-select, no paint, no step in
 
 Depends on: WriteController refactor (done)
 
-### Phase 2 — Multi-Note Draw
+### Phase 2, Multi-Note Draw
 
 The MS killer feature.
 
@@ -220,7 +220,7 @@ The MS killer feature.
 
 Depends on: Phase 1
 
-### Phase 3 — Multi-Select Edit
+### Phase 3, Multi-Select Edit
 
 Group operations.
 
@@ -232,7 +232,7 @@ Group operations.
 
 Depends on: Phase 1
 
-### Phase 4 — Extended Features
+### Phase 4, Extended Features
 
 Power user tools. Each can ship independently.
 
@@ -244,7 +244,7 @@ Power user tools. Each can ship independently.
 
 Depends on: Phase 3 (for selection-based features)
 
-### Phase 5 — Configuration
+### Phase 5, Configuration
 
 - Remappable keybinds
 - JSON-based config (export/import/share)
