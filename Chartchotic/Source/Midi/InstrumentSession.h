@@ -66,6 +66,7 @@ private:
     void fetchTrackData(int idx);
     void rebuildClipSpans();
     void fitTrackData();
+    void fetchAllTrackData();
     bool isLive(int trackIdx) const { return trackIdx >= 0 && trackIdx < (int)tracks.size(); }
 
     std::unique_ptr<TrackDiscovery> discovery;

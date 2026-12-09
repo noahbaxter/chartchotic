@@ -18,7 +18,18 @@ InstrumentSession::InstrumentSession(std::unique_ptr<TrackDiscovery> disc,
 void InstrumentSession::discover()
 {
     tracks = discovery->discoverTracks();
+    fetchAllTrackData();
+}
+
+// Every track again after the set of them changed. The song-wide data is reset first: it is only
+// rebuilt by fetching a track, so with the EVENTS track gone, or no tracks at all, the strip kept
+// drawing sections, songs and clip edges from tracks that no longer exist.
+void InstrumentSession::fetchAllTrackData()
+{
     fitTrackData();
+    songSections = {};
+    songs = {};
+    clipSpans.clear();
 
     for (int i = 0; i < (int)tracks.size(); ++i)
         fetchTrackData(i);
@@ -45,9 +56,7 @@ bool InstrumentSession::pollForChanges()
     if (structureChanged)
     {
         tracks = std::move(freshTracks);
-        fitTrackData();
-        for (int i = 0; i < (int)tracks.size(); ++i)
-            fetchTrackData(i);
+        fetchAllTrackData();
         return true;
     }
 
