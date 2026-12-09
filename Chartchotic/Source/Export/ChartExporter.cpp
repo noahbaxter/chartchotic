@@ -619,7 +619,7 @@ juce::String ChartExporter::createRegion(const TimeRange& range, const juce::Str
                                name.toRawUTF8(), -1, 0) < 0)
         return {};
 
-    if (apis.Undo_OnStateChange) apis.Undo_OnStateChange("Add chart region");
+    if (apis.Undo_OnStateChange) apis.Undo_OnStateChange("Chartchotic: Add chart region");
 
     // AddProjectMarker2 hands back the displayed number, not the index the
     // GUID lookup wants, so the new region is found by where it sits.
