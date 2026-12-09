@@ -170,7 +170,12 @@ public:
                     v.set(row.id, s, (bool)tree[name]);
                 else if (!tree.isValid() && juce::String(row.legacyKey).isNotEmpty()
                          && state.hasProperty(row.legacyKey))
-                    v.set(row.id, s, (bool)state[row.legacyKey]);
+                {
+                    // A flag still at its default was never touched, and every new project
+                    // writes them, so it says nothing about the strip's own default.
+                    const bool flag = state[row.legacyKey];
+                    if (s == Surface::Highway || flag != row.defaultOn) v.set(row.id, s, flag);
+                }
             }
         }
 
