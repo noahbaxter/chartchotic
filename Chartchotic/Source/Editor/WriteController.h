@@ -61,8 +61,8 @@ public:
     void setLaneTypeOnSelection(const std::vector<SelectedNote>& notes, PhraseTarget target);
     void setPhraseKind(PhraseMath::Kind k);
 
-    // What a phrase gesture could not do, for the footer to say. Cleared when read.
-    std::function<void(const juce::String&)> onPhraseRefused;
+    // A one-line message for the footer: why a gesture wrote nothing, or what one just did.
+    std::function<void(const juce::String&)> onFooterMessage;
 
     // A phrase write only refreshes InstrumentSession, which is what the utility strip reads.
     // The highway parses its own copy of the MIDI, so it has to be told to re-read or the

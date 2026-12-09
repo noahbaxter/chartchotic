@@ -535,7 +535,7 @@ void WriteController::handlePhraseUp()
     if (resizing)
     {
         auto resized = phraseWriter.resize(kindForView(), startQN, endQN);
-        if (resized.isNotEmpty() && onPhraseRefused) onPhraseRefused(resized);
+        if (resized.isNotEmpty() && onFooterMessage) onFooterMessage(resized);
         if (onStateChanged) onStateChanged();
         if (onChartWritten) onChartWritten();
         return;
@@ -544,7 +544,7 @@ void WriteController::handlePhraseUp()
     // Either a refusal or a note that a BRE elsewhere in the song was replaced; both belong in
     // the footer, since both are things that happened without being asked for.
     auto outcome = phraseWriter.create(kindForView(), startQN, endQN);
-    if (outcome.isNotEmpty() && onPhraseRefused) onPhraseRefused(outcome);
+    if (outcome.isNotEmpty() && onFooterMessage) onFooterMessage(outcome);
 
     if (onStateChanged) onStateChanged();
     if (onChartWritten) onChartWritten();
@@ -761,7 +761,7 @@ void WriteController::handleSectionUp()
         if (GridMath::same(s.qn, from)) continue;
         if (std::abs(s.qn - to) < SongSections::MIN_SECTION_SPACING_QN)
         {
-            if (onPhraseRefused) onPhraseRefused("There is already a section there");
+            if (onFooterMessage) onFooterMessage("There is already a section there");
             return;
         }
     }
@@ -799,7 +799,7 @@ void WriteController::commitSections(std::vector<MidiWriter::SectionInfo> sectio
     // Sections come off the EVENTS track's own parse, which the session only re-reads when told.
     instrumentSession->invalidatePart(Part::EVENTS);
 
-    if (!wrote && onPhraseRefused) onPhraseRefused("Could not write the sections to the EVENTS track");
+    if (!wrote && onFooterMessage) onFooterMessage("Could not write the sections to the EVENTS track");
     if (onStateChanged) onStateChanged();
     if (onChartWritten) onChartWritten();
 }
@@ -1208,7 +1208,7 @@ WriteController::beginSelectionLane(const std::vector<SelectedNote>& notes)
     const auto sel = laneSelectionRange(notes);
     if (!sel.has_value())
     {
-        if (onPhraseRefused) onPhraseRefused("Those notes cannot carry a lane");
+        if (onFooterMessage) onFooterMessage("Those notes cannot carry a lane");
         return std::nullopt;
     }
 
@@ -1288,8 +1288,8 @@ void WriteController::commitLane(int trackIdx, std::optional<PhraseMath::PhraseS
         // Bar mode looks only at kicks and opens, and on everything but elite those cannot carry
         // a lane at all, so say that rather than let it read as a tool that simply stopped.
         const bool barOnly = barModeFlag && cfg != nullptr && !cfg->lanesPerColumn;
-        if (onPhraseRefused)
-            onPhraseRefused(barOnly ? (isDrums() ? "Kicks cannot carry a lane on this kit"
+        if (onFooterMessage)
+            onFooterMessage(barOnly ? (isDrums() ? "Kicks cannot carry a lane on this kit"
                                                  : "Open notes cannot carry a lane")
                                     : "A lane needs notes to sit on");
         return;

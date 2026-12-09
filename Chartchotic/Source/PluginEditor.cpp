@@ -1391,8 +1391,8 @@ void ChartchoticAudioProcessorEditor::initToolbarCallbacks()
     // changes (W/Q toggles, [/]/S/T grid changes). When the sub-toolbar's
     // visibility flips, the toolbar reports a new height — trigger our own
     // resized() so the highway reclaims/yields the row's space.
-    // A refused phrase says why in the footer, where the rest of the write-mode help goes.
-    interactionController.setPhraseRefusedHandler([this](const juce::String& reason) {
+    // Refusals and notes from write mode go in the footer, with the rest of its help.
+    interactionController.setFooterMessageHandler([this](const juce::String& reason) {
         footer.setHelpText({ dim(reason) });
     });
 

@@ -155,11 +155,11 @@ public:
 
     std::function<void()> onStateChanged;
 
-    // Why a phrase gesture wrote nothing, for the editor to show. A setter rather than a
-    // reference to the write controller's own: that member is declared after this one.
-    void setPhraseRefusedHandler(std::function<void(const juce::String&)> f)
+    // The write controller's footer messages. A setter rather than a reference to its own
+    // member: that member is declared after this one.
+    void setFooterMessageHandler(std::function<void(const juce::String&)> f)
     {
-        writeController.onPhraseRefused = std::move(f);
+        writeController.onFooterMessage = std::move(f);
     }
 
     // Called after a phrase write lands, so the highway can re-read the MIDI it parses itself.

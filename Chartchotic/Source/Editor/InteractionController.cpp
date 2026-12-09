@@ -128,8 +128,8 @@ bool InteractionController::onKeyPress(const juce::KeyPress& key)
     auto cmd = writeController.resolveKeyCommand(key);
 
     if (auto problems = Shortcuts::get().takeLoadErrors();
-        problems.isNotEmpty() && writeController.onPhraseRefused)
-        writeController.onPhraseRefused(problems);
+        problems.isNotEmpty() && writeController.onFooterMessage)
+        writeController.onFooterMessage(problems);
 
     // In the Phrase view the home row picks which phrase a drag writes, the same way it picks a
     // note type in the Notes view.
