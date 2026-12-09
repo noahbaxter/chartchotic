@@ -232,7 +232,9 @@ private:
                         beatInMeasure = std::fmod(beatsFromAnchor, (double)timeSigNum) + 1.0;
                     }
                 }
-                result.push_back({time, lineType, measureNumber, beatInMeasure});
+                const double qnInBar = lineType == Gridline::MEASURE
+                                     ? 0.0 : std::fmod(relativePos, measureLength);
+                result.push_back({time, lineType, measureNumber, beatInMeasure, qnInBar});
             }
 
             // Move to next half-beat
@@ -290,7 +292,8 @@ private:
                     double beatsFromAnchor = stepRelPos / beatSpacing;
                     beatInMeasure = std::fmod(beatsFromAnchor, (double)timeSigNum) + 1.0;
                 }
-                result.push_back({time, Gridline::STEP, measureNumber, beatInMeasure});
+                result.push_back({time, Gridline::STEP, measureNumber, beatInMeasure,
+                                  std::fmod(stepRelPos, measureLength)});
             }
 
             stepCurrent += stepSpacing;

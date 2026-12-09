@@ -27,7 +27,7 @@ public:
     GridlineRenderer(juce::ValueTree& state, AssetManager& assetManager);
 
     bool writeMode = false;   // When true, use write-mode opacities and paint STEP lines
-    bool showMeasureNumbers = true;
+    bool showMeasureNumbers = false;
 
     void populate(DrawCallMap& drawCallMap, const TimeBasedGridlineMap& gridlines,
                   double windowStartTime, double windowEndTime,
@@ -39,4 +39,8 @@ public:
 private:
     juce::ValueTree& state;
     AssetManager& assetManager;
+    // The label rung last chosen (every `labelQn` quarter notes, or every `labelBars` bars), so
+    // a spacing near the threshold does not flip it.
+    double labelQn = 0.0;
+    int labelBars = -1;
 };
