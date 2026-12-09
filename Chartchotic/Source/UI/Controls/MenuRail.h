@@ -5,14 +5,14 @@
 #include "../Theme.h"
 #include "TintedIcon.h"
 
-// The menu's icon column, down its right edge: Layers, Look, Tracks, Settings pick the page
+// The menu's icon column, down its right edge: Layers, Look, Tracks, Settings, Keys pick the page
 // beside it; Export sits apart at the foot, under a divider, because it is an action and opens
 // its dialog straight away rather than a page. Each icon has its name under it, as the header's
 // Read / Write / Mark do, so no page is a guess. Tracks and Export are REAPER's alone.
 class MenuRail : public juce::Component
 {
 public:
-    enum class Page { Layers, Look, Tracks, Settings };
+    enum class Page { Layers, Look, Tracks, Settings, Keys };
 
     std::function<void(Page)> onPageChosen;
     std::function<void()> onExport;
@@ -86,7 +86,7 @@ public:
 
 private:
     static constexpr int tracksIndex = (int)Page::Tracks;
-    static constexpr int exportIndex = (int)Page::Settings + 1;   // after the last page
+    static constexpr int exportIndex = (int)Page::Keys + 1;   // after the last page
     static constexpr int itemCount = exportIndex + 1;
     static constexpr float cellRef = 52.0f;
     static constexpr float iconRef = 20.0f;
@@ -108,9 +108,10 @@ private:
         { BinaryData::icon_look_svg,     BinaryData::icon_look_svgSize },
         { BinaryData::icon_tracks_svg,   BinaryData::icon_tracks_svgSize },
         { BinaryData::icon_settings_svg, BinaryData::icon_settings_svgSize },
+        { BinaryData::icon_keyboard_svg, BinaryData::icon_keyboard_svgSize },
         { BinaryData::icon_export_svg,   BinaryData::icon_export_svgSize },
     }};
-    std::array<juce::String, itemCount> labels { "Layers", "Look", "Tracks", "Settings", "Export" };
+    std::array<juce::String, itemCount> labels { "Layers", "Look", "Tracks", "Settings", "Keys", "Export" };
 
     bool shown(int i) const { return reaperItems || (i != tracksIndex && i != exportIndex); }
     int pageCount() const

@@ -155,10 +155,15 @@ WriteCommand Shortcuts::resolve(bool writeModeActive, const juce::KeyPress& key)
 
 juce::String Shortcuts::describe(WriteCommand command) const
 {
+    return chordsFor(command).joinIntoString(", ");
+}
+
+juce::StringArray Shortcuts::chordsFor(WriteCommand command) const
+{
     juce::StringArray keys;
     for (const auto& b : bound)
         if (b.command == command) keys.add(chordText(b.chord));
-    return keys.joinIntoString(", ");
+    return keys;
 }
 
 void Shortcuts::loadFromText(const juce::String& text, juce::StringArray* errors)

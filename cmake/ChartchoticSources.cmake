@@ -278,6 +278,7 @@ set(CHARTCHOTIC_ASSETS
         assets/static/icons/icon_event.svg
         assets/static/icons/icon_time_sig.svg
         assets/static/icons/icon_folder.svg
+        assets/static/icons/icon_keyboard.svg
         assets/static/icons/discoball.jpg
         # Default highway textures
         assets/static/highways/kanaizo_amber.png

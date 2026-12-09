@@ -25,6 +25,7 @@
 #include "MenuGroup.h"
 #include "LayersPanel.h"
 #include "TracksPanel.h"
+#include "KeysPanel.h"
 #include "Controls/WaveformTrackList.h"
 #include <optional>
 #include "../Utils/ChartTypes.h"
@@ -343,6 +344,7 @@ private:
     MenuRail menuRail;
     LayersPanel layersPanel;
     TracksPanel tracksPanel;
+    KeysPanel keysPanel;
 
     // Metronome menu: playback speed when the host has one, then the audio monitor. Every row
     // is icon, name, control, switch at the right end.
@@ -453,9 +455,12 @@ private:
     int layoutLookPage(int x, int y, int w, float s);
     int layoutTracksPage(int x, int y, int w, float s);
     int layoutSettingsPage(int x, int y, int w, float s);
+    int layoutKeysPage(int x, int y, int w, float s);
     void menuHeader(PanelSectionHeader& h, int x, int& y, int w, float s);
     void menuRow(juce::Component& c, int x, int& y, int w, float rowPx, float s);
     std::vector<juce::Component*> pageChildren(MenuRail::Page page);
+    static constexpr MenuRail::Page menuPages[] = { MenuRail::Page::Layers, MenuRail::Page::Look, MenuRail::Page::Tracks,
+                                                    MenuRail::Page::Settings, MenuRail::Page::Keys };
 
     // This editor's ThemeMetrics are scaled off the header buttons' height.
     float controlHeight = 0.0f;

@@ -25,6 +25,7 @@ inline constexpr const char* levelResetSuffix = " (double-click for 0 dB)";
 
 // --- Menu pages ---
 inline constexpr const char* showBackground = "Show background";
+inline constexpr const char* openShortcutsFolder = "Show shortcuts.ini";
 
 inline constexpr const char* trackDiscovery =
     "Controls how the plugin finds MIDI to display.\n\n"

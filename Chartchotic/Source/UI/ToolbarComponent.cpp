@@ -293,7 +293,7 @@ void ToolbarComponent::initMenu()
 
     // Every page's controls are children of the one panel; the layout shows the page's own.
     menuButton.addPanelChild(&menuRail);
-    for (auto page : { MenuRail::Page::Layers, MenuRail::Page::Look, MenuRail::Page::Tracks, MenuRail::Page::Settings })
+    for (auto page : menuPages)
         for (auto* c : pageChildren(page))
             menuButton.addPanelChild(c);
 
@@ -326,6 +326,8 @@ std::vector<juce::Component*> ToolbarComponent::pageChildren(MenuRail::Page page
         case MenuRail::Page::Settings:
             return { &syncHeader, &syncOffsetStepper, &latencyStepper,
                      &performanceHeader, &framerateLabel, &framerateButtons, &showFpsToggle };
+        case MenuRail::Page::Keys:
+            return { &keysPanel };
     }
     return {};
 }
@@ -1003,13 +1005,13 @@ void ToolbarComponent::layoutMenuPanel(juce::Component* panel)
     if (!reaperMode && menuRail.getPage() == MenuRail::Page::Tracks)
         menuRail.setPage(MenuRail::Page::Layers);
     const auto page = menuRail.getPage();
-    const bool wide = page == MenuRail::Page::Layers || page == MenuRail::Page::Tracks;
+    const bool wide = page == MenuRail::Page::Layers || page == MenuRail::Page::Tracks || page == MenuRail::Page::Keys;
     const int railW = px(menuRailWidthPx);
     const int panelW = px(wide ? menuLayersWidthPx : menuPageWidthPx);
     const int x = px(menuPadSidePx), y = px(menuPadTopPx);
     const int pageW = panelW - railW - x * 2;
 
-    for (auto p : { MenuRail::Page::Layers, MenuRail::Page::Look, MenuRail::Page::Tracks, MenuRail::Page::Settings })
+    for (auto p : menuPages)
         if (p != page)
             for (auto* c : pageChildren(p)) c->setVisible(false);
     for (auto* c : pageChildren(page)) c->setVisible(true);
@@ -1021,6 +1023,7 @@ void ToolbarComponent::layoutMenuPanel(juce::Component* panel)
         case MenuRail::Page::Look:     bottom = layoutLookPage(x, y, pageW, s);     break;
         case MenuRail::Page::Tracks:   bottom = layoutTracksPage(x, y, pageW, s);   break;
         case MenuRail::Page::Settings: bottom = layoutSettingsPage(x, y, pageW, s); break;
+        case MenuRail::Page::Keys:     bottom = layoutKeysPage(x, y, pageW, s);     break;
     }
 
     // Never shorter than the icon column needs, so Export keeps its place at the foot.
@@ -1121,6 +1124,14 @@ int ToolbarComponent::layoutSettingsPage(int x, int y, int w, float s)
     y += rowH;
     menuRow(showFpsToggle, x, y, w, menuRowPx, s);
     return y;
+}
+
+int ToolbarComponent::layoutKeysPage(int x, int y, int w, float s)
+{
+    keysPanel.refresh();
+    keysPanel.setScale(s);
+    keysPanel.setBounds(x, y, w, keysPanel.preferredHeight());
+    return keysPanel.getBottom();
 }
 
 //==============================================================================

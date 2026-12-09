@@ -33,7 +33,7 @@
 //     --picker-parts A,B  the header's part picker in multi-select, as REAPER discovery fills it
 //     --picker-on A,B     which of those are switched on (default: all)
 //     --picker-diffs XH   the difficulty picker in multi-select, these difficulties on
-//     --open WHICH        open a menu: parts, layers, look, tracks, settings, audio
+//     --open WHICH        open a menu: parts, layers, look, tracks, settings, keys, audio
 //                         (layers:GROUP picks a group, e.g. layers:timing), or waveform, the
 //                         footer's panel (needs --reaper). With --reaper the part menu
 //                         and the waveform panel show a sample project's tracks
@@ -186,7 +186,8 @@ public:
         if (which == "waveform") { ed.footer.waveformButton.showPanel(); return; }
         const auto page = which == "look" ? MenuRail::Page::Look
                         : which == "tracks" ? MenuRail::Page::Tracks
-                        : which == "settings" ? MenuRail::Page::Settings : MenuRail::Page::Layers;
+                        : which == "settings" ? MenuRail::Page::Settings
+                        : which == "keys" ? MenuRail::Page::Keys : MenuRail::Page::Layers;
         // layers:GROUP picks that group's layers, by its label.
         const auto group = which.fromFirstOccurrenceOf(":", false, false);
         for (int g = 0; g < ViewLayers::groupCount; ++g)
