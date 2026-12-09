@@ -588,7 +588,7 @@ void UtilityStripComponent::drawChunkLines(juce::Graphics& g, const View& v) con
     }
 }
 
-void UtilityStripComponent::drawNotes(juce::Graphics& g, const View& v) const
+void UtilityStripComponent::drawNotes(juce::Graphics& g, const View& v, float strength) const
 {
     if (noteSources.empty()) return;
 
@@ -619,7 +619,7 @@ void UtilityStripComponent::drawNotes(juce::Graphics& g, const View& v) const
 
         if (s > 0)
         {
-            g.setColour(UtilityColours::chunkLine);
+            g.setColour(UtilityColours::chunkLine.withMultipliedAlpha(strength));
             g.fillRect(x0, top, 1.0f, bottom - top);
         }
 
@@ -628,7 +628,7 @@ void UtilityStripComponent::drawNotes(juce::Graphics& g, const View& v) const
         // At Coarse the notes are texture under the structure, so they step back. The chart you
         // are in is marked by its lit ground, not by its notes.
         const bool coarse = zoomLevel() == ZoomLevel::Coarse;
-        const float fade = coarse ? COARSE_NOTE_FADE : 1.0f;
+        const float fade = (coarse ? COARSE_NOTE_FADE : 1.0f) * strength;
 
         // Each lane's colour per kind, worked out once rather than per note.
         std::array<std::array<std::optional<juce::Colour>, 2>, MAX_MAP_LANES> colours;
@@ -1342,7 +1342,13 @@ std::vector<PhraseMath::Kind> UtilityStripComponent::phraseColumns() const
     using L = ViewLayers::Layer;
     if (editorView == EditorView::StarPower) return { Kind::StarPower };
     if (editorView != EditorView::Phrase)    return {};
+    return shownPhraseKinds();
+}
 
+std::vector<PhraseMath::Kind> UtilityStripComponent::shownPhraseKinds() const
+{
+    using Kind = PhraseMath::Kind;
+    using L = ViewLayers::Layer;
     std::vector<Kind> kinds;
     if (shows(L::StarPower)) kinds.push_back(Kind::StarPower);
     if (shows(L::Solos))     kinds.push_back(Kind::Solo);
@@ -1352,14 +1358,54 @@ std::vector<PhraseMath::Kind> UtilityStripComponent::phraseColumns() const
 }
 
 // Read off the first pitch of the kind, which for a fill is 120: the one pitch every part
-// writes, elite included.
+// writes, elite included. Fill and BRE share it, and the coda decides which one a span is.
 std::vector<PhraseMath::PhraseSpan>
 UtilityStripComponent::phraseSpans(PhraseMath::Kind kind, const NoteSource& source) const
 {
     if (source.notes == nullptr) return {};
     auto kindPitches = PhraseMath::pitches(kind, source.part);
     if (kindPitches.empty()) return {};
-    return PhraseMath::rangesOf(*source.notes, kindPitches.front());
+    auto spans = PhraseMath::rangesOf(*source.notes, kindPitches.front());
+
+    if (kind == PhraseMath::Kind::Fill || kind == PhraseMath::Kind::Bre)
+    {
+        const bool wantBre = kind == PhraseMath::Kind::Bre;
+        spans.erase(std::remove_if(spans.begin(), spans.end(), [&](const PhraseMath::PhraseSpan& s)
+                    { return PhraseMath::isBre(s.startQN, codaQN(s.startQN)) != wantBre; }),
+                    spans.end());
+    }
+    return spans;
+}
+
+// The note views keep the note map and lay the shown phrases behind it, each over its own
+// part's column, faint enough that the notes still read on top.
+void UtilityStripComponent::drawPhraseBands(juce::Graphics& g, const View& v) const
+{
+    const auto kinds = shownPhraseKinds();
+    if (noteSources.empty() || kinds.empty()) return;
+
+    const float top = (float)trackTop();
+    const float bottom = top + (float)trackHeight();
+    const float inset = PHRASE_COLUMN_INSET;
+    const float sourceW = ((float)getWidth() - inset * 2.0f) / (float)noteSources.size();
+
+    juce::Graphics::ScopedSaveState clip(g);
+    g.reduceClipRegion(0, (int)top, getWidth(), (int)(bottom - top));
+
+    for (size_t s = 0; s < noteSources.size(); ++s)
+    {
+        const auto& src = noteSources[s];
+        const float x0 = inset + (float)s * sourceW;
+        for (auto kind : kinds)
+            for (const auto& span : phraseSpans(kind, src))
+            {
+                const float yEnd = (float)yForQN(span.endQN, v);
+                const float yStart = (float)yForQN(span.startQN, v);
+                if (yStart < top || yEnd > bottom) continue;
+                g.setColour(phraseColour(kind, span.startQN, src.part).withMultipliedAlpha(PHRASE_BAND_ALPHA));
+                g.fillRect(x0, yEnd, sourceW, yStart - yEnd);
+            }
+    }
 }
 
 std::optional<double> UtilityStripComponent::codaQN(double qn) const
@@ -1457,15 +1503,6 @@ void UtilityStripComponent::drawPhrases(juce::Graphics& g, const View& v) const
                 float yEnd = (float)yForQN(span.endQN, v);
                 float yStart = (float)yForQN(span.startQN, v);
                 if (yStart < top || yEnd > bottom) continue;
-
-                // Fill and BRE both read off 120, and the coda decides which one a span is.
-                // Each column draws only its own, rather than a greyed copy of the other's.
-                if (kind == PhraseMath::Kind::Fill || kind == PhraseMath::Kind::Bre)
-                {
-                    const bool bre = PhraseMath::isBre(span.startQN, codaQN(span.startQN));
-                    if (bre != (kind == PhraseMath::Kind::Bre)) continue;
-                }
-
                 g.setColour(phraseColour(kind, span.startQN, src.part).withMultipliedAlpha(fade));
                 g.fillRect(colX + barPad, yEnd, kindW - barPad * 2.0f, yStart - yEnd);
             }
@@ -1758,8 +1795,17 @@ void UtilityStripComponent::paint(juce::Graphics& g)
             PERF_SCOPE("paint/strip/notes");
             // The phrase views swap the note map for their columns. Tempo has nothing of its
             // own to draw yet, so it keeps the notes as a reference like Notes and Sections do.
-            if (showsPhrases())      drawPhrases(g, v);
-            else if (shows(L::Gems)) drawNotes(g, v);
+            if (showsPhrases())
+            {
+                // The notes stay as a faint reference under the columns.
+                if (shows(L::Gems)) drawNotes(g, v, PHRASE_VIEW_NOTE_ALPHA);
+                drawPhrases(g, v);
+            }
+            else
+            {
+                drawPhraseBands(g, v);
+                if (shows(L::Gems)) drawNotes(g, v);
+            }
         }
         if (sectionsDrawn)
         {
@@ -1795,22 +1841,25 @@ void UtilityStripComponent::paint(juce::Graphics& g)
         nub.addTriangle(0.0f, py - 6.0f, 0.0f, py + 6.0f, 7.0f, py);
         g.fillPath(nub);
 
-        // The current bar hangs off the right edge, always visible, so "where am I" never
-        // needs a hover. Sits above the line, the direction time runs.
-        g.setFont(m.playheadTab);
-        auto text = juce::String(measureAtQN(playheadPPQ.toDouble()));
-        int tw = g.getCurrentFont().getStringWidth(text) + 12;
-        int th = 16;
-        auto tab = juce::Rectangle<int>(getWidth() - tw, (int)py - th - 3, tw, th);
+        // The current bar hangs off the right edge, so "where am I" never needs a hover. Sits
+        // above the line, the direction time runs.
+        if (shows(L::MeasureNumbers))
+        {
+            g.setFont(m.playheadTab);
+            auto text = juce::String(measureAtQN(playheadPPQ.toDouble()));
+            int tw = g.getCurrentFont().getStringWidth(text) + 12;
+            int th = 16;
+            auto tab = juce::Rectangle<int>(getWidth() - tw, (int)py - th - 3, tw, th);
 
-        juce::Path tabShape;
-        tabShape.addRoundedRectangle((float)tab.getX(), (float)tab.getY(),
-                                     (float)tab.getWidth(), (float)tab.getHeight(),
-                                     3.0f, 3.0f, true, false, true, false);
-        g.setColour(UtilityColours::playheadTab);
-        g.fillPath(tabShape);
-        g.setColour(UtilityColours::background);
-        g.drawText(text, tab, juce::Justification::centred, false);
+            juce::Path tabShape;
+            tabShape.addRoundedRectangle((float)tab.getX(), (float)tab.getY(),
+                                         (float)tab.getWidth(), (float)tab.getHeight(),
+                                         3.0f, 3.0f, true, false, true, false);
+            g.setColour(UtilityColours::playheadTab);
+            g.fillPath(tabShape);
+            g.setColour(UtilityColours::background);
+            g.drawText(text, tab, juce::Justification::centred, false);
+        }
     }
 
     drawZoomOverlay(g);

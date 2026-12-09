@@ -689,7 +689,8 @@ private:
     void drawClipEdges(juce::Graphics& g, const View& v) const;
     void drawSongEdges(juce::Graphics& g, const View& v) const;
     int litSectionIndex(const View& v) const;
-    void drawNotes(juce::Graphics& g, const View& v) const;
+    // `strength` scales the whole map, so it can sit faint under something else.
+    void drawNotes(juce::Graphics& g, const View& v, float strength = 1.0f) const;
 
     //==========================================================================
     // Phrase columns, drawn in place of the note map in the SP and Phrase views
@@ -708,6 +709,8 @@ private:
     // The kinds the current view shows. Each visible highway gets its own column, like the
     // note map, and each kind a sub-column inside it.
     std::vector<PhraseMath::Kind> phraseColumns() const;
+    // The kinds the strip's Markings layers have on, whatever the view.
+    std::vector<PhraseMath::Kind> shownPhraseKinds() const;
 
     // One kind's phrases on one part, read off its reference pitch.
     std::vector<PhraseMath::PhraseSpan> phraseSpans(PhraseMath::Kind kind,
@@ -719,6 +722,11 @@ private:
 
     juce::Colour phraseColour(PhraseMath::Kind kind, double startQN, Part part) const;
     void drawPhrases(juce::Graphics& g, const View& v) const;
+    void drawPhraseBands(juce::Graphics& g, const View& v) const;
+    // How strongly a phrase band shows behind the note map.
+    static constexpr float PHRASE_BAND_ALPHA = 0.3f;
+    // How strongly the note map shows behind the phrase views' columns.
+    static constexpr float PHRASE_VIEW_NOTE_ALPHA = 0.25f;
 
     // The row naming each phrase column, kept to its own band at the foot of the track so a
     // pinned section name sits above it instead of across it. Only where there is more than
