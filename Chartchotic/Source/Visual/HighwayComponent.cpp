@@ -116,7 +116,7 @@ void HighwayComponent::paint(juce::Graphics& g)
     {
         // getFor, not get: the shared bake belongs to whichever palette it was made in, and a
         // part that has been recoloured draws its own board rather than wearing another's.
-        auto* cachedTrack = (trackImageCache && !viewGeometry.bemani
+        auto* cachedTrack = (trackImageCache && trackImageCache->isValid() && !viewGeometry.bemani
                              && getRenderType(activePart) != RenderType::ELITE_DRUMS)
                           ? trackImageCache->getFor(activePart, w, h) : nullptr;
         bool useCache = cachedTrack != nullptr;
