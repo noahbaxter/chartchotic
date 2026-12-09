@@ -12,7 +12,6 @@ namespace
 {
     constexpr int kTextMeta = 1;
     constexpr int kTrackNameMeta = 3;
-    constexpr double kMicrosecondsPerMinute = 60000000.0;
 
     const juce::String kDynamicsEvent{ "ENABLE_CHART_DYNAMICS" };
 
@@ -181,84 +180,10 @@ juce::MidiMessageSequence ChartMidiWriter::tempoTrack(double startQN, double end
     sequence.addEvent(juce::MidiMessage::textMetaEvent(
                           kTrackNameMeta, songName.isNotEmpty() ? songName : juce::String("notes")));
 
-    auto events = provider.getAllTempoTimeSignatureEvents();
-
-    // A marker's bpm is not what REAPER's beats play at. A time signature marker placed
-    // mid-measure makes REAPER count extra beats up to the next one, so the same bpm covers
-    // more beats than its seconds allow, and writing the field as is plays the chart slow and
-    // lands everything after it late. The beats over the seconds they take is always right.
-    auto tempoOver = [this](double fromQN, double toQN, double markerBpm)
-    {
-        const double seconds = provider.ppqToTime(toQN) - provider.ppqToTime(fromQN);
-        if (toQN <= fromQN || seconds <= 0.0) return markerBpm;
-        return 60.0 * (toQN - fromQN) / seconds;
-    };
-
-    // A tempo that matches the one in force is not an event.
-    int lastMicroseconds = -1;
-    auto addTempo = [&](double tick, double fromQN, double toQN, double markerBpm)
-    {
-        const int microseconds = juce::roundToInt(
-            kMicrosecondsPerMinute / juce::jmax(1.0, tempoOver(fromQN, toQN, markerBpm)));
-        if (microseconds == lastMicroseconds) return;
-
-        lastMicroseconds = microseconds;
-        sequence.addEvent(juce::MidiMessage::tempoMetaEvent(microseconds), tick);
-    };
-
-    // Tick 0 is restated from whatever is in force below, so a marker counts as inside the
-    // range only once it rounds past the first tick.
-    const ChartExportRules::TickRange range { startQN, endQN, kTicksPerQuarter };
-    std::vector<const TempoTimeSignatureEvent*> inRange;
-    for (const auto& event : events)
-        if (range.tickOf((double)event.ppqPosition) > 0 && !range.atOrAfterEnd((double)event.ppqPosition))
-            inRange.push_back(&event);
-
-    auto nextQN = [&](size_t index)
-    {
-        return index < inRange.size() ? (double)inRange[index]->ppqPosition : endQN;
-    };
-
-    // Whatever is in effect where the range starts has to be restated at tick
-    // 0. The marker that set it usually sits far behind the range, and a chart
-    // whose tempo only arrives at the first marker inside the range plays
-    // everything before that marker at the wrong speed.
-    double bpm = 120.0;
-    int numerator = 4, denominator = 4;
-    for (const auto& event : events)
-    {
-        if (range.tickOf((double)event.ppqPosition) > 0) break;
-        bpm = event.bpm;
-        numerator = event.timeSigNumerator;
-        denominator = event.timeSigDenominator;
-    }
-
-    sequence.addEvent(juce::MidiMessage::timeSignatureMetaEvent(numerator, denominator));
-    addTempo(0.0, startQN, nextQN(0), bpm);
-
-    for (size_t i = 0; i < inRange.size(); ++i)
-    {
-        const auto& event = *inRange[i];
-        const double qn = (double)event.ppqPosition;
-
-        const double tick = (double)juce::roundToInt((qn - startQN) * kTicksPerQuarter);
-
-        // A marker that sets a time signature starts a measure where it sits, however far
-        // into the last one that is: the signature says how long the measures after it are,
-        // not that this one is whole. So every one is written, even repeating the signature in
-        // force, and the cut-short measure before it comes out as REAPER draws it. A parser
-        // counting bars from signature events restarts the count at each. Tempo-only markers
-        // do not set one and are left out.
-        if (event.timeSigReset)
-        {
-            numerator = event.timeSigNumerator;
-            denominator = event.timeSigDenominator;
-            sequence.addEvent(juce::MidiMessage::timeSignatureMetaEvent(numerator, denominator), tick);
-        }
-
-        addTempo(tick, qn, nextQN(i + 1), event.bpm);
-    }
-
+    sequence.addSequence(ChartExportRules::tempoMap(provider.getAllTempoTimeSignatureEvents(),
+                                                    { startQN, endQN, kTicksPerQuarter },
+                                                    [this](double qn) { return provider.ppqToTime(qn); }),
+                         0.0);
     return sequence;
 }
 

@@ -49,6 +49,7 @@ target_sources(unit_tests PRIVATE
     test_waveform_peaks.cpp
     test_span_index.cpp
     test_chart_export_rules.cpp
+    test_export_tempo_map.cpp
     ${SOURCE_ROOT}/Editor/AuthoringConfig.cpp
     ${SOURCE_ROOT}/Editor/Shortcuts.cpp
     ${SOURCE_ROOT}/Midi/Utils/GemCalculator.cpp
@@ -74,6 +75,7 @@ target_compile_definitions(unit_tests PRIVATE
     JucePlugin_Name="Chartchotic"
     JucePlugin_Build_VST3=0
     JucePlugin_Build_AU=0
+    UNIT_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
 )
 
 target_link_libraries(unit_tests PRIVATE
