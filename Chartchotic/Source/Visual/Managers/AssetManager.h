@@ -288,8 +288,18 @@ private:
 
     // One answer to how wide a lane-class source should be, so a gem baked mid-session lands
     // at the same size as one rescaled on resize.
-    static int laneWidthFor(int viewportWidth) { return std::max(200, viewportWidth / 3); }
-    static int fullBoardWidthFor(int viewportWidth) { return std::max(200, viewportWidth / 2); }
+    static constexpr int minScaledAssetWidth = 200;
+    // Widest lane gem box: 4-lane drums, at roughly a third of the board.
+    static constexpr int laneWidthDivisor = 3;
+    static constexpr int fullBoardWidthDivisor = 2;
+    static int laneWidthFor(int viewportWidth)
+    {
+        return std::max(minScaledAssetWidth, viewportWidth / laneWidthDivisor);
+    }
+    static int fullBoardWidthFor(int viewportWidth)
+    {
+        return std::max(minScaledAssetWidth, viewportWidth / fullBoardWidthDivisor);
+    }
 
     // Cymbal notes
     juce::Image cymWhiteImage;

@@ -63,7 +63,7 @@ protected:
                                                 h * (1.0f - barBottomShare) - h * barThickShare,
                                                 bounds.getWidth() * (1.0f - barInsetShare * 2.0f),
                                                 h * barThickShare);
-        auto barColour = barOn ? juce::Colour(Theme::coral) : juce::Colour(Theme::textDim).withAlpha(barOffAlpha);
+        auto barColour = barOn ? juce::Colour(Theme::coral) : juce::Colour(Theme::textDim).withAlpha(Theme::offAlpha);
         if (barHot) barColour = barOn ? barColour.brighter(barHotBrighten) : juce::Colour(Theme::textDim);
         g.setColour(barColour);
         g.fillRoundedRectangle(bar, bar.getHeight() * 0.5f);
@@ -79,7 +79,6 @@ private:
     static constexpr float barThickShare = 0.055f;
     static constexpr float barBottomShare = 0.11f;
     static constexpr float barInsetShare = 0.22f;
-    static constexpr float barOffAlpha = 0.35f;
     static constexpr float barHotBrighten = 0.25f;
 
     bool inBar(juce::Point<float> p) const { return p.y >= (float)getHeight() * (1.0f - barZoneShare); }

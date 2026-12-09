@@ -173,7 +173,7 @@ private:
             g.setColour(juce::Colour(Theme::darkBg));
             g.fillRoundedRectangle(card, Theme::cardRadius);
 
-            g.setColour(juce::Colours::white.withAlpha(Theme::borderAlpha));
+            g.setColour(Theme::border());
             g.drawRoundedRectangle(card, Theme::cardRadius, 1.0f);
 
             auto inner = card;

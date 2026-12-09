@@ -14,9 +14,9 @@ public:
         input.setSelectAllWhenFocused(true);
         input.setColour(juce::TextEditor::backgroundColourId, juce::Colour(Theme::darkBg));
         input.setColour(juce::TextEditor::textColourId, juce::Colour(Theme::textWhite));
-        input.setColour(juce::TextEditor::outlineColourId, juce::Colour(Theme::textDim).withAlpha(0.4f));
+        input.setColour(juce::TextEditor::outlineColourId, juce::Colour(Theme::textDim).withAlpha(inputEdgeAlpha));
         input.setColour(juce::TextEditor::focusedOutlineColourId,
-                        juce::Colour(Theme::textWhite).withAlpha(0.6f));
+                        juce::Colour(Theme::textWhite).withAlpha(inputFocusEdgeAlpha));
         input.onReturnKey = [this] { finish(true); };
         input.onEscapeKey = [this] { finish(false); };
         addAndMakeVisible(input);
@@ -87,6 +87,9 @@ private:
     static constexpr float titleFontH = 23.0f;
     static constexpr float inputFontH = 20.0f;
     static constexpr float buttonFontH = 17.0f;
+    static constexpr float inputEdgeAlpha = 0.4f;
+    static constexpr float inputFocusEdgeAlpha = 0.6f;
+    static constexpr float confirmRestAlpha = 0.85f;
 
     juce::TextEditor input;
     juce::String title, confirmText;
@@ -105,7 +108,7 @@ private:
 
     void paintConfirmButton(juce::Graphics& g, juce::Rectangle<int> box, const juce::String& label, bool isHovered)
     {
-        g.setColour(juce::Colour(Theme::textWhite).withAlpha(isHovered ? 1.0f : 0.85f));
+        g.setColour(juce::Colour(Theme::textWhite).withAlpha(isHovered ? 1.0f : confirmRestAlpha));
         g.fillRoundedRectangle(box.toFloat(), corner);
         g.setColour(juce::Colour(Theme::darkBg));
         g.setFont(juce::FontOptions().withHeight(buttonFontH));

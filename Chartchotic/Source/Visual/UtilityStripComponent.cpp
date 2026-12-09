@@ -1478,7 +1478,7 @@ void UtilityStripComponent::drawPhrases(juce::Graphics& g, const View& v) const
     const float bottom = top + (float)trackHeight();
     const float kindW = phraseColumnSpan(0, 0, (size_t)kindCount).w;
     // Room either side of a bar, so neighbouring columns read as separate.
-    const float barPad = std::min((float)m.labelInsetX, kindW * 0.2f);
+    const float barPad = std::min((float)m.labelInsetX, kindW * PHRASE_BAR_MAX_PAD);
     // Stepped back at Coarse like the notes they replace, or a short phrase squashed to a
     // couple of pixels reads as a grid line or a second playhead.
     const float fade = zoomLevel() == ZoomLevel::Coarse ? COARSE_NOTE_FADE : 1.0f;
@@ -1591,9 +1591,9 @@ void UtilityStripComponent::drawFollowButton(juce::Graphics& g) const
     // The DAW follow glyph: an arrowhead with a dashed trail running out ahead of it.
     auto glyph = r.toFloat().reduced(r.getWidth() * FOLLOW_GLYPH_INSET);
     const float midY = glyph.getCentreY();
-    const float stroke = std::max(1.0f, m.scale * 1.5f);
-    const float headX = glyph.getX() + glyph.getWidth() * 0.45f;
-    const float headH = glyph.getHeight() * 0.5f;
+    const float stroke = std::max(1.0f, m.scale * FOLLOW_GLYPH_STROKE);
+    const float headX = glyph.getX() + glyph.getWidth() * FOLLOW_GLYPH_HEAD_X;
+    const float headH = glyph.getHeight() * FOLLOW_GLYPH_HEAD_H;
 
     g.setColour(held ? UtilityColours::followHeldText
                      : on ? UtilityColours::uiText
@@ -1605,8 +1605,9 @@ void UtilityStripComponent::drawFollowButton(juce::Graphics& g) const
     g.fillPath(head);
 
     const float dashStart = headX + headH + stroke;
-    const float dashW = (glyph.getRight() - dashStart) / 3.0f;
-    for (int d = 0; d < 2; ++d)
+    // Dashes and the gaps between them share one width, the last dash ending at the edge.
+    const float dashW = (glyph.getRight() - dashStart) / (float)(FOLLOW_GLYPH_DASHES * 2 - 1);
+    for (int d = 0; d < FOLLOW_GLYPH_DASHES; ++d)
         g.fillRect(dashStart + dashW * 2.0f * (float)d, midY - stroke * 0.5f, dashW, stroke);
 }
 

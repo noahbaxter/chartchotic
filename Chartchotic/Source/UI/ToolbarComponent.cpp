@@ -304,7 +304,7 @@ void ToolbarComponent::initMenu()
     tracksPanel.onAddPart = [this](Part p, juce::Rectangle<int> area) { showTrackMenu(p, area); };
     tracksPanel.onAudio = [this](std::optional<Part> p, juce::Rectangle<int> area) { showAudioMenu(p, area); };
     menuButton.setTooltip("Menu");
-    menuButton.setPanelSize((int)menuLayersWidthPx, 300);
+    menuButton.setPanelSize((int)menuLayersWidthPx, menuPanelInitialH);
     menuButton.onLayoutPanel = [this](juce::Component* panel) { layoutMenuPanel(panel); };
     menuButton.setMenuGroup(&squareMenuGroup);
     squareMenuGroup.add(&menuButton, [this]() { menuButton.dismissPanel(); });
@@ -680,7 +680,7 @@ void ToolbarComponent::setPlaybackSpeed(double rate, bool keepPitch, bool pitchT
 
 void ToolbarComponent::refreshAudioReadouts()
 {
-    speedReadout.setText(juce::String(speedSlider.getValue(), 2) + "x", juce::dontSendNotification);
+    speedReadout.setText(juce::String(speedSlider.getValue(), PlayRateMath::kDisplayDecimals) + "x", juce::dontSendNotification);
     clickReadout.setText(formatDb(monitorClickLevel.getValue()) + " dB", juce::dontSendNotification);
     notesReadout.setText(formatDb(monitorNotesLevel.getValue()) + " dB", juce::dontSendNotification);
 
@@ -691,8 +691,8 @@ void ToolbarComponent::refreshAudioReadouts()
     speedReadout.setColour(juce::Label::textColourId, ink(true));
     clickReadout.setColour(juce::Label::textColourId, ink(clickOn));
     notesReadout.setColour(juce::Label::textColourId, ink(notesOn));
-    monitorClickLevel.setAlpha(clickOn ? 1.0f : offLevelAlpha);
-    monitorNotesLevel.setAlpha(notesOn ? 1.0f : offLevelAlpha);
+    monitorClickLevel.setAlpha(clickOn ? 1.0f : Theme::offAlpha);
+    monitorNotesLevel.setAlpha(notesOn ? 1.0f : Theme::offAlpha);
 }
 
 void ToolbarComponent::layoutMetronomePanel(juce::Component* panel)
@@ -803,7 +803,7 @@ void ToolbarComponent::loadState()
     setNoteSpeed(state.hasProperty("noteSpeed") ? (int)state["noteSpeed"] : NOTE_SPEED_DEFAULT);
 
     // Drum type → the PRO chip on the Drums row (Pro = 2)
-    drumsPro = (int)state["drumType"] == 2;
+    drumsPro = (int)state["drumType"] == (int)DrumType::PRO;
     refreshPartPicker();
 
     // Auto HOPO
@@ -1120,7 +1120,7 @@ void ToolbarComponent::initPartPicker()
 {
     partPicker.setTooltip("Part and difficulty");
     partPicker.setPanelAlignedToButtonLeft(true);
-    partPicker.setPanelSize(partMenuWidthPx, 300);
+    partPicker.setPanelSize(partMenuWidthPx, partMenuInitialH);
     partPicker.addPanelChild(&partGrid);
     for (auto* c : std::initializer_list<juce::Component*>{ &drumRulesDivider, &drumRulesHeader, &dynamicsToggle,
                                                             &kick2xToggle, &discoFlipToggle, &guitarRulesDivider,
@@ -1150,7 +1150,7 @@ void ToolbarComponent::initPartPicker()
     };
     partGrid.onPro = [this]() {
         drumsPro = !drumsPro;
-        if (onDrumTypeChanged) onDrumTypeChanged(drumsPro ? 2 : 1);   // Pro = 2, Normal = 1
+        if (onDrumTypeChanged) onDrumTypeChanged((int)(drumsPro ? DrumType::PRO : DrumType::NORMAL));
         refreshPartPicker();
     };
 
@@ -1197,7 +1197,8 @@ std::set<Part> ToolbarComponent::partsOn() const
 std::set<SkillLevel> ToolbarComponent::difficultiesOn() const
 {
     if (showMultiInstrument && !enabledDifficulties.empty()) return enabledDifficulties;
-    const int skill = juce::jlimit(1, 4, state.hasProperty("skillLevel") ? (int)state["skillLevel"] : 4);
+    const int skill = juce::jlimit((int)SkillLevel::EASY, (int)SkillLevel::EXPERT,
+                                   state.hasProperty("skillLevel") ? (int)state["skillLevel"] : (int)SkillLevel::EXPERT);
     return { (SkillLevel)skill };
 }
 
@@ -1254,7 +1255,7 @@ void ToolbarComponent::refreshPartPicker()
         gridRows.push_back({ getPartDisplayName(part), icon, part == Part::DRUMS });
         if (parts.count(part) == 0) continue;
         icons.push_back(icon);
-        for (auto s : skills) lit.insert(r * 4 + difficultyColumn(s));
+        for (auto s : skills) lit.insert(PartMenuGrid::cellIndex(r, difficultyColumn(s)));
     }
 
     std::set<int> columns;
@@ -1464,7 +1465,7 @@ void ToolbarComponent::layoutPartMenu(juce::Component* panel)
             menuRow(*t, margin, y, w, menuRowPx, s);
         // Disco flip swaps the cymbal lanes, so it means nothing without pro drums.
         discoFlipToggle.setEnabled(drumsPro);
-        discoFlipToggle.setAlpha(drumsPro ? 1.0f : 0.4f);
+        discoFlipToggle.setAlpha(drumsPro ? 1.0f : Theme::disabledMenuItemAlpha);
     }
 
     guitarRulesDivider.setVisible(hasGuitar);

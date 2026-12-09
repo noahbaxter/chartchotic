@@ -162,6 +162,12 @@ private:
     juce::Rectangle<float> overviewTickRect(uint column, const GemWrapper& gw, float position) const;
     static void pushOverviewTick(DrawCallMap& map, DrawOrder order, uint column,
                                  juce::Rectangle<float> tick, juce::Colour colour);
+    // Tick sizes as fractions of the lane's width at its row.
+    static constexpr float OVERVIEW_TICK_INSET = 0.08f;         // each side, hand lanes only
+    static constexpr float OVERVIEW_TICK_HEIGHT = 0.16f;
+    static constexpr float OVERVIEW_BAR_TICK_HEIGHT = 0.012f;   // a bar's lane is the whole board
+    static constexpr float OVERVIEW_TICK_MIN_HEIGHT_PX = 1.5f;
+    static constexpr float OVERVIEW_HITBOX_MIN_HEIGHT_PX = 8.0f;
     void appendGemSprites(uint gemColumn, const GemWrapper& gemWrapper, float position,
                           double frameTime, const SharedFrameContext& ctx,
                           Render::Frame& outFrame,

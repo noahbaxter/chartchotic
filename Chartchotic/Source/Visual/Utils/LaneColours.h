@@ -57,6 +57,9 @@ namespace LaneColours
     // elite's left crash, so recolouring either moved the other.
     constexpr Lane openBar { 0xFF7200D3, 0xFFFD93FE };
 
+    // Star power draws every lane in this.
+    inline const juce::Colour starPowerWhite { 0xFFFFFFFF };
+
     inline juce::Colour dark   (const Lane& l) { return juce::Colour(l.dark); }
     inline juce::Colour bright (const Lane& l) { return juce::Colour(l.bright); }
 
@@ -129,6 +132,12 @@ namespace TrackColours
     inline const juce::Colour railInner       = juce::Colour(0xFF404040);
     inline const juce::Colour railLine        = juce::Colour(0xFF606060);
     inline const juce::Colour railBlack       = juce::Colour(0xFF060606);
+
+    // Bar gem rims and the accent centre line
+    inline const juce::Colour barRimWhite     = juce::Colour(0xFFFFFFFF);
+    // Ghost rim: dark against the tube but clearly lighter than the board. At the board's own
+    // colour the rim read as a hole rather than an edge.
+    inline const juce::Colour barGhostRim     = juce::Colour(0xFF4A4A54);
 
     // Procedural gridline markers (flat grey bar). Alpha differs per subdivision, matching the
     // old baked marker PNGs so the renderer's per-type opacity multipliers stay tuned. STEP

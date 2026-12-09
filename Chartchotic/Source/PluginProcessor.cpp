@@ -18,6 +18,15 @@
 #include "Midi/Discovery/ReaperGlobalDiscovery.h"
 #include "Midi/Discovery/ManualDiscovery.h"
 #include "Midi/Providers/ReaperTrackNoteProvider.h"
+#include "Host/PlayRateMath.h"
+
+namespace
+{
+    constexpr double MONITOR_FALLBACK_BPM = 120.0;
+    // A measured rate this far outside the speed control's range is a seek or a loop, not playback.
+    constexpr double MONITOR_RATE_FLOOR   = PlayRateMath::kMin * 0.8;
+    constexpr double MONITOR_RATE_CEILING = PlayRateMath::kMax + 0.5;
+}
 
 //==============================================================================
 ChartchoticAudioProcessor::ChartchoticAudioProcessor()
@@ -270,20 +279,17 @@ void ChartchoticAudioProcessor::processBlock(juce::AudioBuffer<float> &buffer, j
         }
     }
 
-    // Tempo is taken as constant across the block. Where a tempo change inside the block makes
-    // that wrong, the monitor's fire window keeps one block's hits from repeating in the next.
-    // The rate is measured off how far the playhead really moved over the last block when it
-    // can be: the reported tempo knows nothing of REAPER's playrate, so at 0.5x it put every
-    // hit in the block twice as early as it lands.
-    const double bpm = positionInfo->getBpm().orFallback(120.0);
+    // Tempo is taken as constant across the block; the monitor's fire window covers a tempo
+    // change inside it. The rate is measured off how far the playhead really moved when it can
+    // be, because the reported tempo knows nothing of REAPER's playrate.
+    const double bpm = positionInfo->getBpm().orFallback(MONITOR_FALLBACK_BPM);
     const double sampleRate = getSampleRate();
     double ppqPerSample = sampleRate > 0.0 ? bpm / 60.0 / sampleRate : 0.0;
     const double ppqNow = playheadPositionInPPQ.toDouble();
     if (isPlaying && monitorWasPlaying && monitorLastSamples > 0)
     {
         const double measured = (ppqNow - monitorLastPPQ) / monitorLastSamples;
-        // Anything outside the speed control's range is a seek or a loop, not playback.
-        if (measured > ppqPerSample * 0.2 && measured < ppqPerSample * 3.5)
+        if (measured > ppqPerSample * MONITOR_RATE_FLOOR && measured < ppqPerSample * MONITOR_RATE_CEILING)
             ppqPerSample = measured;
     }
     monitorLastPPQ = ppqNow;

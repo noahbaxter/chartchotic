@@ -491,7 +491,7 @@ private:
     {
         return { utilityStripWidth, toolbar.getHeight(),
                  getWidth() - utilityStripWidth,
-                 sectionBannerReserve() + sectionBannerShadowPx + 2 };
+                 sectionBannerReserve() + sectionBannerShadowPx + sectionBannerRepaintSlackPx };
     }
 
     juce::Rectangle<int> fpsOverlayBounds() const
@@ -532,6 +532,9 @@ private:
     static constexpr float sectionBannerMinPt = 13.0f;
     static constexpr float sectionBannerTopGap = 0.5f;    // of its own text height
     static constexpr int sectionBannerShadowPx = 2;
+    static constexpr int sectionBannerRepaintSlackPx = 2;   // antialiased edge below the shadow
+    static constexpr int fpsOverlayRepaintSlackPx = 8;      // the rounded pill drawn outside the text rect
+    static constexpr float minTrackBakeScale = 0.1f;
     // Enough below the section to read as its heading rather than as a second title.
     static constexpr float songBannerScale = 0.62f;
     static constexpr float bannerLineGap = 1.15f;         // of the line's own text height

@@ -542,7 +542,7 @@ juce::Image bakeBar(const BarRamp& ramp,
                 auto base = bd.getPixelColour(px, py);
                 if (base.getAlpha() == 0) continue;   // never widen the bar
                 bd.setPixelColour(px, py,
-                    base.interpolatedWith(juce::Colours::white, centreLineAlpha));
+                    base.interpolatedWith(TrackColours::barRimWhite, centreLineAlpha));
             }
         }
     }

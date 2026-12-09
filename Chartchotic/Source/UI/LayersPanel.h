@@ -133,6 +133,10 @@ private:
     static constexpr float groupOffDim = 0.4f;
     static constexpr float segLineAlpha = 0.22f;
     static constexpr float segEdgeAlpha = 0.3f;
+    static constexpr float switchSlopRef = 4.0f;      // around a group's switch, for its hit area
+    static constexpr float groupHoverAlpha = 0.6f;
+    static constexpr float dashWRef = 7.0f;           // where a surface has no such layer
+    static constexpr float dashHRef = 1.2f;
 
     float px(float ref) const { return ref * scale; }
     int headerH() const { return juce::roundToInt(px(headerRef)); }
@@ -209,7 +213,7 @@ private:
 
         for (int i = 0; i < ViewLayers::groupCount; ++i)
         {
-            if (groupSwitch(i).expanded(px(4.0f)).contains(p)) return { HitKind::GroupSwitch, i };
+            if (groupSwitch(i).expanded(px(switchSlopRef)).contains(p)) return { HitKind::GroupSwitch, i };
             if (groupRow(i).contains(p)) return { HitKind::GroupRow, i };
         }
 
@@ -274,7 +278,7 @@ private:
             const bool hot = hovered.kind == HitKind::GroupRow && hovered.index == i;
             if (isPicked || hot)
             {
-                g.setColour(juce::Colour(Theme::menuPicked).withAlpha(isPicked ? 1.0f : 0.6f));
+                g.setColour(juce::Colour(Theme::menuPicked).withAlpha(isPicked ? 1.0f : groupHoverAlpha));
                 g.fillRect(r);
             }
             g.setColour(juce::Colour(isPicked || hot ? Theme::textWhite : Theme::menuListText));
@@ -324,7 +328,7 @@ private:
         if (!applies)
         {
             g.setColour(juce::Colour(Theme::menuTabHot));
-            g.fillRect(juce::Rectangle<float>(px(7.0f), juce::jmax(1.0f, px(1.2f))).withCentre(c.getCentre()));
+            g.fillRect(juce::Rectangle<float>(px(dashWRef), juce::jmax(1.0f, px(dashHRef))).withCentre(c.getCentre()));
             return;
         }
         MenuCheckbox::paint(g, c, scale, on);

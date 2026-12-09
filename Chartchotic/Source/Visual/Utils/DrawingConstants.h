@@ -66,6 +66,17 @@ inline const juce::Colour GATE_TEMPO_COLOUR { 0xFFF2B866 };
 // How far a gate's label may be squeezed sideways to fit its lane before it wraps or truncates.
 constexpr float GATE_LABEL_MIN_SCALE = 0.7f;
 
+// Overview speed: a faint wash over every other section, and each name where its section starts.
+inline const juce::Colour OVERVIEW_SECTION_COLOUR { 0xFFFFFFFF };
+constexpr float OVERVIEW_SECTION_WASH_ALPHA = 0.09f;
+constexpr float OVERVIEW_SECTION_LABEL_ALPHA = 0.85f;
+constexpr float OVERVIEW_SECTION_FONT_SIZE = 13.0f;
+constexpr int OVERVIEW_SECTION_BAND_STEPS = 8;              // rows the wash is traced through
+constexpr float OVERVIEW_SECTION_LABEL_INSET_X = 4.0f;
+constexpr float OVERVIEW_SECTION_LABEL_RISE = 16.0f;        // label box top above the section line
+constexpr float OVERVIEW_SECTION_LABEL_HEIGHT = 15.0f;
+constexpr float OVERVIEW_SECTION_LABEL_MIN_WIDTH = 10.0f;
+
 // Bar mode: how far the lanes that are not bar notes fade back.
 constexpr float BAR_MODE_DIM = 0.3f;
 
@@ -164,6 +175,8 @@ constexpr float PHRASE_FILL_INNER_OPACITY = 0.92f;
 // Depth step the border's pixel thickness is measured against, to inset the two ends by as much
 // as the sides.
 constexpr float PHRASE_FILL_DEPTH_PROBE = 0.002f;
+// Points along a phrase quad's curved ends, enough for the gridline arc to read smooth.
+constexpr int PHRASE_EDGE_SAMPLES = 24;
 
 // Whether each phrase kind is drawn at all. Here rather than with the other control defaults so
 // the renderers can default their own members from the same constant the saved state is seeded

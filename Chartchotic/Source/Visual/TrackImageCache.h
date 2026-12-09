@@ -32,13 +32,15 @@ public:
         // in a 1095x597 slot at 0.563, which is 3.15x oversampled by area. Baking at the drawn
         // size makes the blit a copy.
         float scaleX = 1.0f, scaleY = 1.0f;
+        // Scales closer than this share a bake.
+        static constexpr float SCALE_TOLERANCE = 0.01f;
 
         bool operator==(const BakeSize& o) const
         {
             return width == o.width && height == o.height
                 && overflowGuitar == o.overflowGuitar && overflowDrums == o.overflowDrums
-                && std::abs(scaleX - o.scaleX) < 0.01f
-                && std::abs(scaleY - o.scaleY) < 0.01f;
+                && std::abs(scaleX - o.scaleX) < SCALE_TOLERANCE
+                && std::abs(scaleY - o.scaleY) < SCALE_TOLERANCE;
         }
     };
 

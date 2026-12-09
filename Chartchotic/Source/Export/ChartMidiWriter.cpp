@@ -3,6 +3,7 @@
 
 #include "../Host/ReaperTrackDetector.h"
 #include "../Midi/Discovery/TrackDiscovery.h"
+#include "../Midi/Utils/MidiTypes.h"
 #include "../UI/ControlConstants.h"
 
 #include <algorithm>
@@ -137,11 +138,14 @@ juce::StringArray ChartMidiWriter::populatedTrackNames(double startSec, double e
 
 ChartMidiWriter::DrumProfile ChartMidiWriter::analyseDrums(double startSec, double endSec)
 {
-    // Tom markers, which make yellow/blue/green toms instead of the cymbals
-    // 4-lane notes default to. Their presence is what says "pro".
-    static constexpr int kTomMarkers[] = { 110, 111, 112 };
+    // Tom markers, which turn the cymbal columns 4-lane notes default to into toms. Their
+    // presence is what says "pro".
+    using Drums = MidiPitchDefinitions::Drums;
+    static constexpr int kTomMarkers[] = {
+        (int)Drums::TOM_YELLOW, (int)Drums::TOM_BLUE, (int)Drums::TOM_GREEN };
     // The 5th lane, per difficulty. Nothing else distinguishes 5-lane.
-    static constexpr int kFiveLaneGreens[] = { 101, 89, 77, 65 };
+    static constexpr int kFiveLanePitches[] = {
+        (int)Drums::EXPERT_5, (int)Drums::HARD_5, (int)Drums::MEDIUM_5, (int)Drums::EASY_5 };
 
     DrumProfile profile;
 
@@ -159,15 +163,15 @@ ChartMidiWriter::DrumProfile ChartMidiWriter::analyseDrums(double startSec, doub
 
             for (int pitch : kTomMarkers)
                 if (note.pitch == pitch) ++profile.tomMarkers;
-            for (int pitch : kFiveLaneGreens)
-                if (note.pitch == pitch) ++profile.fiveLaneGreens;
+            for (int pitch : kFiveLanePitches)
+                if (note.pitch == pitch) ++profile.fiveLaneNotes;
         }
     }
 
     // Pro wins a tie: the spec says to prefer it when both are detected, and a
     // pro chart read as 5-lane puts notes in lanes that do not exist.
     profile.proDrums = profile.tomMarkers > 0;
-    profile.fiveLane = profile.fiveLaneGreens > 0 && !profile.proDrums;
+    profile.fiveLane = profile.fiveLaneNotes > 0 && !profile.proDrums;
     return profile;
 }
 

@@ -80,7 +80,7 @@ public:
         bool hovering = isMouseOver() && isEnabled();
 
         // Per colour: setOpacity is undone by the next setColour.
-        const float dim = isEnabled() ? 1.0f : 0.35f;
+        const float dim = isEnabled() ? 1.0f : Theme::disabledAlpha;
 
         if (mixed)
         {

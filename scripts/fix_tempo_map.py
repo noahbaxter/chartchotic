@@ -28,6 +28,7 @@ from pathlib import Path
 
 EPS_QN = 0.01          # a bar this close to whole is whole
 SNAP_QN = 0.005        # an existing marker this close to where a signature belongs is that marker
+WHOLE_BEAT_EPS = 1e-3  # a cut-short bar this close to a whole number of beats is that many beats
 POINT = re.compile(r"^(\s*)PT (\S+) (\S+) (\d+)(.*?)(\r?\n?)$")
 HEADER_TEMPO = re.compile(r"^\s*TEMPO (\S+) (\d+) (\d+)")
 
@@ -108,7 +109,7 @@ def find_problems(points, start_sig):
                 continue
 
             beats = offset * current[1] / 4.0
-            if abs(beats - round(beats)) < 1e-3 and round(beats) >= 1:
+            if abs(beats - round(beats)) < WHOLE_BEAT_EPS and round(beats) >= 1:
                 problems.append(("stub", qn[i] - offset, (round(beats), current[1]), i))
             else:
                 problems.append(("unfixable", i, offset))

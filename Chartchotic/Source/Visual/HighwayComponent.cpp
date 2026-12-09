@@ -788,7 +788,7 @@ void HighwayComponent::paintOverviewSections(juce::Graphics& g, int w, int h)
         return PositionMath::getFretboardEdge(viewGeometry,renderType, pos, (uint)w, (uint)h, posStart, posEnd);
     };
 
-    g.setFont(Theme::getUIFont(13.0f));
+    g.setFont(Theme::getUIFont(OVERVIEW_SECTION_FONT_SIZE));
     for (size_t i = 0; i < sections.size(); ++i)
     {
         const float p0 = std::max(posStart, toPos(sections[i]->time));
@@ -801,7 +801,7 @@ void HighwayComponent::paintOverviewSections(juce::Graphics& g, int w, int h)
         if (i % 2 == 0)
         {
             juce::Path band;
-            constexpr int steps = 8;
+            constexpr int steps = OVERVIEW_SECTION_BAND_STEPS;
             for (int s = 0; s <= steps; ++s)
             {
                 const auto e = edgeAt(p0 + (p1 - p0) * (float)s / steps);
@@ -814,16 +814,20 @@ void HighwayComponent::paintOverviewSections(juce::Graphics& g, int w, int h)
                 band.lineTo(e.rightX, e.centerY);
             }
             band.closeSubPath();
-            g.setColour(juce::Colours::white.withAlpha(0.09f));
+            g.setColour(OVERVIEW_SECTION_COLOUR.withAlpha(OVERVIEW_SECTION_WASH_ALPHA));
             g.fillPath(band);
         }
 
         // The name sits where the section starts, or at the bottom of the board for the one
         // already under way.
         const auto e = edgeAt(p0);
-        g.setColour(juce::Colours::white.withAlpha(0.85f));
-        g.drawText(sections[i]->label, juce::Rectangle<float>(e.leftX + 4.0f, e.centerY - 16.0f,
-                                                              std::max(10.0f, e.rightX - e.leftX - 8.0f), 15.0f),
+        g.setColour(OVERVIEW_SECTION_COLOUR.withAlpha(OVERVIEW_SECTION_LABEL_ALPHA));
+        const float labelW = std::max(OVERVIEW_SECTION_LABEL_MIN_WIDTH,
+                                      e.rightX - e.leftX - OVERVIEW_SECTION_LABEL_INSET_X * 2.0f);
+        g.drawText(sections[i]->label,
+                   juce::Rectangle<float>(e.leftX + OVERVIEW_SECTION_LABEL_INSET_X,
+                                          e.centerY - OVERVIEW_SECTION_LABEL_RISE,
+                                          labelW, OVERVIEW_SECTION_LABEL_HEIGHT),
                    juce::Justification::bottomLeft, true);
     }
 }

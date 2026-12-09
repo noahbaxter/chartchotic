@@ -128,8 +128,9 @@ namespace ChartExportRules
         // that set it usually sits far behind the range, and a chart whose tempo only arrives at
         // the first marker inside the range plays everything before that marker at the wrong
         // speed.
-        double bpm = 120.0;
-        int numerator = 4, denominator = 4;
+        const TempoTimeSignatureEvent defaults;
+        double bpm = defaults.bpm;
+        int numerator = defaults.timeSigNumerator, denominator = defaults.timeSigDenominator;
         for (const auto& event : events)
         {
             if (range.tickOf((double)event.ppqPosition) > 0) break;

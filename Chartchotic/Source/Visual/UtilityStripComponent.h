@@ -384,6 +384,10 @@ private:
     static constexpr float PLAYHEAD_TAB_PT = 11.0f;
     static constexpr int SEGMENT_GAP = 2;
     static constexpr float FOLLOW_GLYPH_INSET = 0.28f;   // of the button, each side
+    static constexpr float FOLLOW_GLYPH_STROKE = 1.5f;   // scaled by the strip, floored at 1px
+    static constexpr float FOLLOW_GLYPH_HEAD_X = 0.45f;  // arrowhead base, of the glyph width
+    static constexpr float FOLLOW_GLYPH_HEAD_H = 0.5f;   // arrowhead half-height, of the glyph height
+    static constexpr int FOLLOW_GLYPH_DASHES = 2;
 
     EditorView editorView = EditorView::Notes;
     bool followSetting = true;
@@ -695,6 +699,8 @@ private:
     static constexpr float PHRASE_COLUMN_INSET = 3.0f;
     // How far a column name may squash to fit its column before it is cut.
     static constexpr float PHRASE_LEGEND_MIN_SCALE = 0.5f;
+    // Most of a phrase sub-column's width a bar may give up to padding, each side.
+    static constexpr float PHRASE_BAR_MAX_PAD = 0.2f;
 
     // The kinds the current view shows. Each visible highway gets its own column, like the
     // note map, and each kind a sub-column inside it.

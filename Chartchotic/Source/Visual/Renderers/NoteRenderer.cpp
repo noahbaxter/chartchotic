@@ -362,8 +362,9 @@ juce::Rectangle<float> NoteRenderer::overviewTickRect(uint column, const GemWrap
 
     // Thin enough that a dense run stays separate ticks, thick enough to see far back.
     const float laneWidth = right - left;
-    const float inset = barNote ? 0.0f : laneWidth * 0.08f;
-    const float tickH = std::max(1.5f, barNote ? laneWidth * 0.012f : laneWidth * 0.16f);
+    const float inset = barNote ? 0.0f : laneWidth * OVERVIEW_TICK_INSET;
+    const float tickH = std::max(OVERVIEW_TICK_MIN_HEIGHT_PX, barNote ? laneWidth * OVERVIEW_BAR_TICK_HEIGHT
+                                                                      : laneWidth * OVERVIEW_TICK_HEIGHT);
     return { left + inset, centerY - tickH * 0.5f, laneWidth - inset * 2.0f, tickH };
 }
 
@@ -406,7 +407,7 @@ void NoteRenderer::drawNoteRowOverview(const TimeBasedTrackFrame& gems, float po
         // A tick is a few pixels tall; the box is padded so it can still be clicked.
         if (!ghostPass)
             hitBoxes.push_back({ (int)col, frameTime, tick.withSizeKeepingCentre(tick.getWidth(),
-                                                                         std::max(tick.getHeight(), 8.0f)) });
+                                                                         std::max(tick.getHeight(), OVERVIEW_HITBOX_MIN_HEIGHT_PX)) });
     }
 }
 

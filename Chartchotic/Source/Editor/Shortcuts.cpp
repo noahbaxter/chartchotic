@@ -3,6 +3,9 @@
 
 namespace
 {
+    // F1 to F12, the function keys every keyboard has.
+    constexpr int kFunctionKeyCount = 12;
+
     struct NamedKey { const char* name; int code; };
 
     // The first name for a code is the one written back out.
@@ -250,7 +253,7 @@ std::optional<Shortcuts::Chord> Shortcuts::parseChord(const juce::String& text)
     if (key.length() >= 2 && (key[0] == 'F' || key[0] == 'f') && key.substring(1).containsOnly("0123456789"))
     {
         const int n = key.substring(1).getIntValue();
-        if (n < 1 || n > 12) return std::nullopt;
+        if (n < 1 || n > kFunctionKeyCount) return std::nullopt;
         chord.keyCode = juce::KeyPress::F1Key + n - 1;
         return chord;
     }
@@ -270,7 +273,8 @@ juce::String Shortcuts::chordText(const Chord& chord)
 
     for (const auto& n : kNamedKeys)
         if (n.code == chord.keyCode) return out + n.name;
-    if (chord.keyCode >= juce::KeyPress::F1Key && chord.keyCode <= juce::KeyPress::F1Key + 11)
+    if (chord.keyCode >= juce::KeyPress::F1Key
+        && chord.keyCode < juce::KeyPress::F1Key + kFunctionKeyCount)
         return out + "F" + juce::String(chord.keyCode - juce::KeyPress::F1Key + 1);
     return out + juce::String::charToString((juce::juce_wchar)chord.keyCode);
 }

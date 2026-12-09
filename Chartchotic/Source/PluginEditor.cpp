@@ -1098,9 +1098,8 @@ void ChartchoticAudioProcessorEditor::onFrame()
         return;
     }
 
-    // Slack covers the rounded pill drawFpsOverlay paints outside the text rect.
     if (showFps)
-        repaint(fpsOverlayBounds().expanded(8));
+        repaint(fpsOverlayBounds().expanded(fpsOverlayRepaintSlackPx));
 
     if (sectionBannerShown())
     {
@@ -1911,8 +1910,8 @@ void ChartchoticAudioProcessorEditor::updateDisplaySizeFromSpeedSlider()
     // PPQ window must cover the full visible highway (farFadeEnd * window time) at worst-case tempo.
     // At 300 BPM, 1 second = 5 quarter notes. Base window of 30 PPQ, which every regular speed
     // fits inside, grown for the overview spans, then scaled by highway length.
-    const double BASE_PPQ_WINDOW = 30.0;
-    const double WORST_QN_PER_SECOND = 5.0;
+    constexpr double BASE_PPQ_WINDOW = 30.0;
+    constexpr double WORST_QN_PER_SECOND = 5.0;
     double hwScale = activeSlotCount == 0 ? 1.0 : std::max(1.0, (double)primaryHighway().getSceneRenderer().farFadeEnd);
     displaySizeInPPQ = PPQ(std::max(BASE_PPQ_WINDOW, displayWindowTimeSeconds * WORST_QN_PER_SECOND) * hwScale);
 
@@ -2048,8 +2047,8 @@ std::vector<TrackImageCache::BakeSize> ChartchoticAudioProcessorEditor::collectB
         // one scaled to almost nothing, cannot ask for a degenerate bake.
         float dsx = 1.0f, dsy = 1.0f;
         hw.getDrawScale(dsx, dsy);
-        s.scaleX = juce::jmax(0.1f, hw.physicalScale * dsx);
-        s.scaleY = juce::jmax(0.1f, hw.physicalScale * dsy);
+        s.scaleX = juce::jmax(minTrackBakeScale, hw.physicalScale * dsx);
+        s.scaleY = juce::jmax(minTrackBakeScale, hw.physicalScale * dsy);
 
         bool seen = false;
         for (const auto& existing : sizes)

@@ -39,6 +39,25 @@ namespace MonitorTriggerBuilder
     // constant is private.
     constexpr uint kNoColumn = uint(-1);
 
+    // About 7 dB either side of a normal hit, wide enough to hear on a single sample.
+    constexpr float DRUM_GHOST_GAIN  = 0.27f;
+    constexpr float DRUM_NORMAL_GAIN = 0.6f;
+    constexpr float DRUM_ACCENT_GAIN = 1.0f;
+
+    constexpr float GUITAR_GAIN      = 0.8f;
+    constexpr float BAR_CLICK_GAIN   = 0.9f;
+    constexpr float BEAT_CLICK_GAIN  = 0.6f;
+
+    constexpr int DRUM_SNARE_COLUMN = 1;
+
+    constexpr int ELITE_SNARE_COLUMN       = 1;
+    constexpr int ELITE_LEFT_CRASH_COLUMN  = 3;
+    constexpr int ELITE_TOM1_COLUMN        = 4;
+    constexpr int ELITE_TOM2_COLUMN        = 5;
+    constexpr int ELITE_TOM3_COLUMN        = 6;
+    constexpr int ELITE_RIDE_COLUMN        = 7;
+    constexpr int ELITE_RIGHT_CRASH_COLUMN = 8;
+
     // What a velocity means, under the same rule the highway draws it by: ghost and accent only
     // exist with chart dynamics on, and a 4-lane kick never has them.
     inline Dynamic dynamicOf(unsigned velocity, bool dynamics)
@@ -49,12 +68,11 @@ namespace MonitorTriggerBuilder
         return Dynamic::NONE;
     }
 
-    // About 7 dB either side of a normal hit, wide enough to hear on a single sample.
     inline float drumGain(Dynamic dynamic)
     {
-        if (dynamic == Dynamic::GHOST)  return 0.27f;
-        if (dynamic == Dynamic::ACCENT) return 1.0f;
-        return 0.6f;
+        if (dynamic == Dynamic::GHOST)  return DRUM_GHOST_GAIN;
+        if (dynamic == Dynamic::ACCENT) return DRUM_ACCENT_GAIN;
+        return DRUM_NORMAL_GAIN;
     }
 
     // An accent on the hat or the ride is played as the articulation a drummer would reach for:
@@ -89,7 +107,7 @@ namespace MonitorTriggerBuilder
         std::vector<MonitorTrigger> out;
         for (const auto& n : notes)
             if (!n.muted && InstrumentMapper::getGuitarColumn(n.pitch, skill) != kNoColumn)
-                out.push_back({ n.startPPQ.toDouble(), MonitorSample::GuitarClick, 0.8f });
+                out.push_back({ n.startPPQ.toDouble(), MonitorSample::GuitarClick, GUITAR_GAIN });
         sortAndDedupe(out);
         return out;
     }
@@ -101,12 +119,12 @@ namespace MonitorTriggerBuilder
                                       bool dynamics)
     {
         // Tom markers are spans, so a gem is a tom when its color's marker covers it.
-        SpanIndex toms[3];
+        SpanIndex toms[DRUM_TOM_MARKER_COUNT];
         for (const auto& n : notes)
         {
             if (n.muted) continue;
             int color = (int)n.pitch - (int)MidiPitchDefinitions::Drums::TOM_YELLOW;
-            if (color >= 0 && color < 3)
+            if (color >= 0 && color < DRUM_TOM_MARKER_COUNT)
                 toms[color].add(n.startPPQ.toDouble(), n.endPPQ.toDouble());
         }
         for (auto& t : toms) t.build();
@@ -127,14 +145,14 @@ namespace MonitorTriggerBuilder
 
             const Dynamic dynamic = dynamicOf(n.velocity, dynamics);
             MonitorSample sample;
-            if (col == 1)
+            if (col == DRUM_SNARE_COLUMN)
                 sample = MonitorSample::Snare;
             else
             {
-                const int color = (int)col - 2;
+                const int color = (int)col - DRUM_FIRST_CYMBAL_COLUMN;
                 static constexpr MonitorSample tom[] = { MonitorSample::Tom1, MonitorSample::Tom2, MonitorSample::Tom3 };
                 static constexpr MonitorSample cym[] = { MonitorSample::HatClosed, MonitorSample::Ride, MonitorSample::Crash };
-                if (color < 0 || color > 2) continue;
+                if (color < 0 || color >= DRUM_TOM_MARKER_COUNT) continue;
                 sample = (!proDrums || toms[color].covers(qn)) ? tom[color] : accented(cym[color], dynamic);
             }
             out.push_back({ qn, sample, drumGain(dynamic) });
@@ -171,15 +189,15 @@ namespace MonitorTriggerBuilder
             MonitorSample sample;
             switch (col)
             {
-                case 1:  sample = MonitorSample::Snare; break;
-                case 2:  sample = closedSpans.covers(qn) ? MonitorSample::HatClosed : MonitorSample::HatOpen; break;
-                case 3:  sample = MonitorSample::Crash; break;
-                case 4:  sample = MonitorSample::Tom1;  break;
-                case 5:  sample = MonitorSample::Tom2;  break;
-                case 6:  sample = MonitorSample::Tom3;  break;
-                case 7:  sample = accented(MonitorSample::Ride, dynamic); break;
-                case 8:  sample = MonitorSample::Crash; break;
-                default: sample = MonitorSample::Kick;  break;   // 0 and the virtual 2x column
+                case ELITE_SNARE_COLUMN:       sample = MonitorSample::Snare; break;
+                case ELITE_HIHAT_COLUMN:       sample = closedSpans.covers(qn) ? MonitorSample::HatClosed : MonitorSample::HatOpen; break;
+                case ELITE_LEFT_CRASH_COLUMN:  sample = MonitorSample::Crash; break;
+                case ELITE_TOM1_COLUMN:        sample = MonitorSample::Tom1;  break;
+                case ELITE_TOM2_COLUMN:        sample = MonitorSample::Tom2;  break;
+                case ELITE_TOM3_COLUMN:        sample = MonitorSample::Tom3;  break;
+                case ELITE_RIDE_COLUMN:        sample = accented(MonitorSample::Ride, dynamic); break;
+                case ELITE_RIGHT_CRASH_COLUMN: sample = MonitorSample::Crash; break;
+                default:                       sample = MonitorSample::Kick;  break;   // the kick and its 2x column
             }
             out.push_back({ qn, sample, drumGain(dynamic) });
         }
@@ -197,8 +215,8 @@ namespace MonitorTriggerBuilder
         auto identity = [](double ppq) { return ppq; };
         for (const auto& line : GridlineGenerator::generateGridlines(map, PPQ(startQN), PPQ(endQN), PPQ(0.0), identity))
         {
-            if (line.type == Gridline::MEASURE)   out.push_back({ line.time, MonitorSample::Bar,  0.9f });
-            else if (line.type == Gridline::BEAT) out.push_back({ line.time, MonitorSample::Beat, 0.6f });
+            if (line.type == Gridline::MEASURE)   out.push_back({ line.time, MonitorSample::Bar,  BAR_CLICK_GAIN });
+            else if (line.type == Gridline::BEAT) out.push_back({ line.time, MonitorSample::Beat, BEAT_CLICK_GAIN });
         }
         sortAndDedupe(out);
         return out;
@@ -212,6 +230,9 @@ namespace MonitorTriggerBuilder
 // contiguous, and anything that is not a small step from there is a seek or a loop.
 struct MonitorFireWindow
 {
+    // How many blocks' length a start may drift from the last end and still count as a small step.
+    static constexpr double CONTIGUOUS_BLOCKS = 4.0;
+
     double lastEnd = 0.0;
     bool   running = false;
 
@@ -219,7 +240,7 @@ struct MonitorFireWindow
     double begin(double start, double end)
     {
         const double length = end - start;
-        const bool contiguous = running && std::abs(start - lastEnd) <= 4.0 * length;
+        const bool contiguous = running && std::abs(start - lastEnd) <= CONTIGUOUS_BLOCKS * length;
         const double from = contiguous ? lastEnd : start;
         lastEnd = std::max(from, end);
         running = true;

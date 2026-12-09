@@ -37,7 +37,7 @@ public:
             waveformGain.setValue(waveformGain.getValue() + steps * WAVEFORM_GAIN_DB_PER_NOTCH,
                                   juce::sendNotificationSync);
         };
-        waveformButton.setPanelSize((int)waveformPanelWPx, 200);
+        waveformButton.setPanelSize((int)waveformPanelWPx, waveformPanelInitialH);
         waveformButton.onLayoutPanel = [this](juce::Component* panel) { layoutWaveformPanel(panel); };
         waveformButton.onPanelShown = [this](bool) { updateVersionVisibility(); };
         for (auto* c : std::initializer_list<juce::Component*>{ &gainLabel, &waveformGain, &gainReadout,
@@ -193,11 +193,11 @@ public:
         }
 
         helpArea = { pad, 0, x - pad * 2, h };
-        helpFontSize = juce::jmax(11.0f, h * FOOTER_HELP_FONT_RATIO);
+        helpFontSize = juce::jmax(helpFontMin, h * FOOTER_HELP_FONT_RATIO);
 
         if (banner.hasUpdate())
         {
-            int bs = juce::roundToInt(h * 0.4f);
+            int bs = juce::roundToInt(h * bannerWidthRatio);
             banner.setBounds(rightX - bs - pad, (h - bs) / 2, bs, bs);
             banner.setVisible(true);
         }
@@ -277,7 +277,7 @@ private:
     void paintHelpText(juce::Graphics& g, const HelpText& segs)
     {
         juce::Font normalFont = Theme::getUIFont(helpFontSize);
-        juce::Colour dimColour = juce::Colours::white.withAlpha(0.35f);
+        juce::Colour dimColour = Theme::dimText();
         juce::Colour keyColour = juce::Colour(Theme::controlSelected);
 
         float spaceW = normalFont.getStringWidthFloat(" ");
@@ -354,6 +354,7 @@ private:
     SlideToggle focusToggle { "Drum focus" };
     // The waveform panel, in the header menus' px.
     static constexpr float waveformPanelWPx = 300.0f;
+    static constexpr int waveformPanelInitialH = 200;    // a starting size: the layout sets the real one
     static constexpr float panelMarginPx = 12.0f;
     static constexpr float panelRowPx = 32.0f;
     static constexpr float panelGapPx = 8.0f;
@@ -367,6 +368,7 @@ private:
     static constexpr float versionTextAlpha    = 0.3f;
     static constexpr int   versionTextSlackPx  = 2;
     static constexpr float bannerWidthRatio    = 0.4f;
+    static constexpr float helpFontMin         = 11.0f;
     HelpText helpDefault;
     HelpText helpOverride;
     juce::Rectangle<int> helpArea;

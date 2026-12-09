@@ -265,7 +265,7 @@ void SustainRenderer::drawPhrase(const TimeBasedSustainEvent& phrase, double win
             return top + GemArt::gridlineCentreY(canvasX, thickness, arch) * h / canvasH;
         };
 
-        constexpr int samples = 24;
+        constexpr int samples = PHRASE_EDGE_SAMPLES;
 
         // A quad of the phrase between two depths and two fractions across its width, curved to
         // follow the gridlines at both ends. The whole width from end to end for most phrases;

@@ -16,6 +16,9 @@
 
 namespace
 {
+    // Value scale on the stock green cymbal bake; see laneGem.
+    constexpr float STOCK_GREEN_CYMBAL_VALUE = 0.68f;
+
     // Recolour a COLOURED gem master (note / hopo / cymbal / bar) to a target lane colour by
     // re-hueing only the saturated part. A pixel's saturation is the mask: the neutral chrome
     // caps, white rims and specular highlights (saturation ~0) pass through untouched, while the
@@ -386,7 +389,7 @@ juce::Image* AssetManager::barGem(BarVariant variant, const LaneColours::Lane& l
         const float eliteTh  = GemArt::kEliteBarThickness;
         const float lift     = GemArt::kBarOutlineBrighten, sink = GemArt::kBarGhostDarken;
         const float rim      = GemArt::kBarOutlineAlpha,    ghostRim = GemArt::kBarGhostOutlineAlpha;
-        const auto  ghostCol = GemArt::kBarGhostOutlineColour;
+        const auto  ghostCol = TrackColours::barGhostRim;
 
         auto base = [&](BarVariant v)
         {
@@ -470,7 +473,7 @@ juce::Image* AssetManager::laneGem(GemFamily family, const LaneColours::Lane& la
         const bool stockGreenCymbal = family == GemFamily::Cymbal
                                    && lane.bright == LaneColours::green.bright;
 
-        gem.fullRes = recolorGem(*master, LaneColours::bright(lane), stockGreenCymbal ? 0.68f : 1.0f);
+        gem.fullRes = recolorGem(*master, LaneColours::bright(lane), stockGreenCymbal ? STOCK_GREEN_CYMBAL_VALUE : 1.0f);
         // Scaled to the width already in force, so a colour first asked for mid-session is
         // not the one sprite on the board blitting from an oversized source.
         gem.scaled  = lastScaledWidth > 0 ? downscale(gem.fullRes, laneWidthFor(lastScaledWidth))
@@ -907,7 +910,7 @@ juce::Colour AssetManager::getLaneColour(uint gemColumn, Part part, bool starPow
 {
     if (starPowerActive)
     {
-        return juce::Colours::white;
+        return LaneColours::starPowerWhite;
     }
 
     return LaneColours::bright(laneEntry(gemColumn, part, kind));

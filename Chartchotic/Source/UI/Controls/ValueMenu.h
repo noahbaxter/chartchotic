@@ -81,11 +81,11 @@ public:
         auto chevron = text.removeFromRight(chevronRoom);
 
         g.setColour(juce::Colour(live ? Theme::textWhite : Theme::textDim)
-                        .withMultipliedAlpha(live ? 1.0f : 0.4f));
+                        .withMultipliedAlpha(live ? 1.0f : Theme::disabledMenuItemAlpha));
         g.setFont(fontFor(getHeight()));
         g.drawText(items[selected], text, juce::Justification::centredLeft, true);
 
-        g.setColour(juce::Colour(Theme::textDim).withMultipliedAlpha(live ? 1.0f : 0.4f));
+        g.setColour(juce::Colour(Theme::textDim).withMultipliedAlpha(live ? 1.0f : Theme::disabledMenuItemAlpha));
         paintDownChevron(g, chevron.getCentre().toFloat(), (float)chevronRoom * chevronShare, 1.2f);
     }
 

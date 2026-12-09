@@ -23,7 +23,7 @@ public:
         const auto font = Theme::menuFont(fontRef, scale);
         g.setFont(font);
         const auto h = getHeight();
-        const int labelW = juce::roundToInt(font.getStringWidthFloat("+24") + 2.0f);
+        const int labelW = juce::roundToInt(font.getStringWidthFloat(formatDb(high)) + labelSlackPx);
         auto at = [&](double db) { return trackX.getStart() + juce::roundToInt(trackX.getLength() * (db - low) / (high - low)); };
         g.drawText(formatDb(low), trackX.getStart(), 0, labelW, h, juce::Justification::centredLeft, false);
         g.drawText(formatDb(0.0), at(0.0) - labelW / 2, 0, labelW, h, juce::Justification::centred, false);
@@ -32,8 +32,9 @@ public:
     }
 
 private:
-    double low = -24.0, high = 24.0;
+    double low = 0.0, high = 0.0;   // set by setRange
     juce::Range<int> trackX, valueX;
     float scale = 1.0f;
     static constexpr float fontRef = 10.0f;
+    static constexpr float labelSlackPx = 2.0f;
 };

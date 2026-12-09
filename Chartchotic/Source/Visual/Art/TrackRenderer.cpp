@@ -630,7 +630,9 @@ static PadColours strikePadColours(const LaneColours::Palette& palette, Part par
 {
     using namespace FretColour;
 
-    const int laneCount = part == Part::ELITE_DRUMS ? 9 : isGuitarLike(part) ? 6 : 5;
+    const int laneCount = (int)(part == Part::ELITE_DRUMS ? ELITE_DRUM_LANE_COUNT
+                                : isGuitarLike(part)      ? GUITAR_LANE_COUNT
+                                                          : DRUM_LANE_COUNT);
     if (lane < 0 || lane >= laneCount) return fallback;
 
     // Lane 0 is the kick or open bar, which has no pad of its own to draw.

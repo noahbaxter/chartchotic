@@ -224,7 +224,7 @@ void IconPreview::paint(juce::Graphics& g)
     g.fillRect(box);
     if (icon.isValid())
         g.drawImage(icon, box.reduced(2).toFloat(), juce::RectanglePlacement::centred);
-    g.setColour(juce::Colours::white.withAlpha(Theme::borderAlpha));
+    g.setColour(Theme::border());
     g.drawRect(box);
 
     juce::String message;

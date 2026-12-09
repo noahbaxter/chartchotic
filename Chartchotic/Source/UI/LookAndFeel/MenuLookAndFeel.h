@@ -32,7 +32,7 @@ public:
         g.setColour(juce::Colour(Theme::darkBg));
         g.fillRoundedRectangle(bounds, corner);
 
-        g.setColour(juce::Colours::white.withAlpha(Theme::borderAlpha));
+        g.setColour(Theme::border());
         g.drawRoundedRectangle(bounds.reduced(0.5f), corner, 1.0f);
     }
 
@@ -70,7 +70,7 @@ public:
         {
             auto line = area.reduced(itemHeight / 2, 0).withHeight(1)
                             .withY(area.getCentreY());
-            g.setColour(juce::Colours::white.withAlpha(Theme::borderAlpha));
+            g.setColour(Theme::border());
             g.fillRect(line);
             return;
         }
@@ -114,7 +114,7 @@ public:
         }
 
         g.setColour(juce::Colour(isActive ? Theme::textWhite : Theme::textDim)
-                        .withMultipliedAlpha(isActive ? 1.0f : 0.4f));
+                        .withMultipliedAlpha(isActive ? 1.0f : Theme::disabledMenuItemAlpha));
         g.drawText(label, row, juce::Justification::centredLeft, true);
     }
 

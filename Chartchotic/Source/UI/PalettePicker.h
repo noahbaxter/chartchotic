@@ -82,7 +82,7 @@ public:
         const auto bar = titleBarBounds();
         g.setColour(juce::Colour(Theme::darkBgLighter));
         g.fillRect(bar);
-        g.setColour(juce::Colour(Theme::textDim).withAlpha(0.25f));
+        g.setColour(juce::Colour(Theme::textDim).withAlpha(titleRuleAlpha));
         g.drawLine((float)bar.getX(), (float)bar.getBottom(),
                    (float)bar.getRight(), (float)bar.getBottom(), 1.0f);
 
@@ -102,7 +102,7 @@ public:
         if (dropTarget)
         {
             g.setColour(juce::Colour(Theme::coral));
-            g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(2.0f), corner, 2.0f);
+            g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(dropRingPx), corner, dropRingPx);
         }
     }
 
@@ -229,6 +229,18 @@ private:
     static constexpr float titleFontH = 21.0f;
     static constexpr float labelFontH = 11.0f;
     static constexpr float bodyFontH = 14.0f;
+    static constexpr float hexFontH = labelFontH + 1.0f;
+    static constexpr int swatchGap = 4;
+    static constexpr int darkStripParts = 4;       // the dark end's strip is this fraction of a swatch
+    static constexpr int darkStripInset = 2;
+    static constexpr float titleRuleAlpha = 0.25f;
+    static constexpr float swatchEdgeAlpha = 0.3f;
+    static constexpr float swatchHoverEdgeAlpha = 0.8f;
+    static constexpr float selectedEdgePx = 2.0f;
+    static constexpr float hexEdgeAlpha = 0.3f;
+    static constexpr float closeGlyphInset = 3.0f;
+    static constexpr float closeStroke = 1.4f;
+    static constexpr float dropRingPx = 2.0f;
     // How far the pad gradient's top sits under the colour that was picked. The stock pairs
     // run about this far apart, so a picked colour gets a gradient of the same character
     // rather than a flat slab.
@@ -247,10 +259,10 @@ private:
 
     void paintCloseButton(juce::Graphics& g)
     {
-        const auto x = closeBounds().toFloat().reduced(3.0f);
+        const auto x = closeBounds().toFloat().reduced(closeGlyphInset);
         g.setColour(juce::Colour(hovered == Hit::Close ? Theme::coral : Theme::textDim));
-        g.drawLine(x.getX(), x.getY(), x.getRight(), x.getBottom(), 1.4f);
-        g.drawLine(x.getRight(), x.getY(), x.getX(), x.getBottom(), 1.4f);
+        g.drawLine(x.getX(), x.getY(), x.getRight(), x.getBottom(), closeStroke);
+        g.drawLine(x.getRight(), x.getY(), x.getX(), x.getBottom(), closeStroke);
     }
 
     juce::Rectangle<int> swatchRow() const
@@ -265,7 +277,7 @@ private:
         const auto row = swatchRow();
         const int n = juce::jmax(1, (int)lanes.size());
         const int w = row.getWidth() / n;
-        return { row.getX() + index * w, row.getY(), w - 4, swatchH };
+        return { row.getX() + index * w, row.getY(), w - swatchGap, swatchH };
     }
 
     juce::Rectangle<int> paletteBoxBounds() const
@@ -315,13 +327,14 @@ private:
             // The pad gradient's dark end as a strip along the bottom, so the swatch shows
             // what will actually be drawn rather than one flat colour.
             g.setColour(LaneColours::dark(lane));
-            g.fillRect(box.removeFromBottom(box.getHeight() / 4).reduced(2, 0));
+            g.fillRect(box.removeFromBottom(box.getHeight() / darkStripParts).reduced(darkStripInset, 0));
 
             const auto outline = swatchBounds(i).toFloat();
             const bool live = i == selected;
             g.setColour(juce::Colour(live ? Theme::coral : Theme::textDim)
-                            .withAlpha(live ? 1.0f : (i == hoveredIndex && hovered == Hit::Swatch ? 0.8f : 0.3f)));
-            g.drawRoundedRectangle(outline, corner, live ? 2.0f : 1.0f);
+                            .withAlpha(live ? 1.0f : (i == hoveredIndex && hovered == Hit::Swatch ? swatchHoverEdgeAlpha
+                                                                                                  : swatchEdgeAlpha)));
+            g.drawRoundedRectangle(outline, corner, live ? selectedEdgePx : 1.0f);
 
             g.setColour(juce::Colour(Theme::textDim));
             g.setFont(juce::FontOptions().withHeight(labelFontH));
@@ -359,13 +372,13 @@ private:
     void styleBox(juce::TextEditor& box)
     {
         box.setLookAndFeel(&lookAndFeel);
-        box.setFont(juce::FontOptions().withHeight(labelFontH + 1.0f));
+        box.setFont(juce::FontOptions().withHeight(hexFontH));
         box.setJustification(juce::Justification::centred);
         // One click takes the whole value. These boxes exist to be copied out of and pasted
         // into, and a hex that needs a double click or a drag first is a hex nobody copies.
         box.setSelectAllWhenFocused(true);
         box.setColour(juce::TextEditor::backgroundColourId, juce::Colour(Theme::darkBg));
-        box.setColour(juce::TextEditor::outlineColourId, juce::Colour(Theme::textDim).withAlpha(0.3f));
+        box.setColour(juce::TextEditor::outlineColourId, juce::Colour(Theme::textDim).withAlpha(hexEdgeAlpha));
     }
 
     static juce::String hexOf(const LaneColours::Lane& lane)

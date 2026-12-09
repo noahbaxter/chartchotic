@@ -13,6 +13,8 @@
 class PartMenuGrid : public juce::Component
 {
 public:
+    static constexpr int columns = difficultyCount;
+
     struct Row
     {
         juce::String name;
@@ -26,7 +28,8 @@ public:
     std::function<void()> onPro;
 
     void setRows(std::vector<Row> r) { rows = std::move(r); repaint(); }
-    // Lit cells as row * 4 + difficulty (0 = Expert).
+    // A cell's key in setLit: its row, then its difficulty column (0 = Expert).
+    static constexpr int cellIndex(int row, int column) { return row * columns + column; }
     void setLit(std::set<int> cells) { lit = std::move(cells); repaint(); }
     void setPro(bool on) { pro = on; repaint(); }
     // Called from inside the toolbar's panel layout, so it must not ask for another layout.
@@ -100,7 +103,7 @@ public:
             for (int c = 0; c < columns; ++c)
             {
                 const auto cell = cellArea(r, c);
-                const bool on = lit.count(r * columns + c) > 0;
+                const bool on = lit.count(cellIndex(r, c)) > 0;
                 const bool hot = hovered == Hit { Kind::Cell, r, c }
                               || hovered == Hit { Kind::RowTab, r, -1 }
                               || hovered == Hit { Kind::ColumnTab, -1, c };
@@ -134,8 +137,6 @@ private:
         bool operator==(const Hit& o) const { return kind == o.kind && row == o.row && column == o.column; }
     };
 
-    static constexpr int columns = difficultyCount;
-
     std::vector<Row> rows;
     std::set<int> lit;
     bool pro = false;
@@ -165,6 +166,9 @@ private:
     static constexpr float proFontRef = 9.0f;
     static constexpr float proKerning = 0.05f;
     static constexpr float dimAlpha = 0.55f;
+    // Hit slop round the thin tabs and the PRO chip, which are too small to hit exactly.
+    static constexpr float columnTabSlopRef = 1.0f;
+    static constexpr float rowTabSlopRef = 2.0f;
 
     float px(float ref) const { return ref * scale; }
 
@@ -173,7 +177,7 @@ private:
     bool rowAnyLit(int r) const
     {
         for (int c = 0; c < columns; ++c)
-            if (lit.count(r * columns + c)) return true;
+            if (lit.count(cellIndex(r, c))) return true;
         return false;
     }
 
@@ -218,11 +222,11 @@ private:
     Hit hitTest(juce::Point<float> p) const
     {
         for (int c = 0; c < columns; ++c)
-            if (columnTab(c).expanded(px(1.0f)).contains(p)) return { Kind::ColumnTab, -1, c };
+            if (columnTab(c).expanded(px(columnTabSlopRef)).contains(p)) return { Kind::ColumnTab, -1, c };
         for (int r = 0; r < (int)rows.size(); ++r)
         {
-            if (rows[(size_t)r].hasPro && proChip(r).expanded(px(2.0f)).contains(p)) return { Kind::Pro, r, -1 };
-            if (rowTab(r).expanded(px(2.0f), 0.0f).contains(p)) return { Kind::RowTab, r, -1 };
+            if (rows[(size_t)r].hasPro && proChip(r).expanded(px(rowTabSlopRef)).contains(p)) return { Kind::Pro, r, -1 };
+            if (rowTab(r).expanded(px(rowTabSlopRef), 0.0f).contains(p)) return { Kind::RowTab, r, -1 };
             for (int c = 0; c < columns; ++c)
                 if (cellArea(r, c).contains(p)) return { Kind::Cell, r, c };
         }

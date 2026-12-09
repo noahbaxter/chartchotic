@@ -113,6 +113,16 @@ public:
     static constexpr float overlayDimAlpha = 0.65f;
     static constexpr float borderAlpha     = 0.12f;
     static constexpr int   hoverDismissMs  = 120;
+    static constexpr float disabledAlpha   = 0.35f;   // a control that cannot be used right now
+    static constexpr float disabledMenuItemAlpha = 0.4f;   // a menu row that cannot be picked
+    static constexpr float offAlpha        = 0.35f;   // a control whose feature is off but still usable
+
+    // Hairline edge of a popup and its separators.
+    static inline juce::Colour border() { return juce::Colours::white.withAlpha(borderAlpha); }
+
+    // Secondary text set back behind its highlights, like the footer's help line.
+    static constexpr float dimTextAlpha = 0.35f;
+    static inline juce::Colour dimText() { return juce::Colours::white.withAlpha(dimTextAlpha); }
 
     //==========================================================================
     // Typeface

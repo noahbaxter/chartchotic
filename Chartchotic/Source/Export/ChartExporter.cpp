@@ -13,6 +13,12 @@ namespace
         the new one beside it.
     */
     const char* const kAudioFileNames[] = { "song.opus", "song.ogg", "song.mp3", "song.wav", nullptr };
+
+    // Well past any install's sink count; enumeration normally stops on its own first.
+    constexpr int kMaxSinkProbe = 64;
+
+    // A region read back can differ from the bounds it was made with by float noise.
+    constexpr double kRegionMatchToleranceSec = 0.001;
 }
 
 ChartExporter::ChartExporter(ReaperMidiProvider& p)
@@ -93,7 +99,7 @@ std::vector<ChartExporter::Sink> ChartExporter::availableSinks() const
     if (!apis.PCM_Sink_Enum) return sinks;
 
     // Enumeration ends when the callback stops handing back a description.
-    for (int i = 0; i < 64; ++i)
+    for (int i = 0; i < kMaxSinkProbe; ++i)
     {
         const char* desc = nullptr;
         unsigned int fourcc = apis.PCM_Sink_Enum(i, &desc);
@@ -618,8 +624,8 @@ juce::String ChartExporter::createRegion(const TimeRange& range, const juce::Str
     // AddProjectMarker2 hands back the displayed number, not the index the
     // GUID lookup wants, so the new region is found by where it sits.
     for (const auto& region : regions())
-        if (std::abs(region.startSec - range.startSec) < 0.001
-            && std::abs(region.endSec - range.endSec) < 0.001
+        if (std::abs(region.startSec - range.startSec) < kRegionMatchToleranceSec
+            && std::abs(region.endSec - range.endSec) < kRegionMatchToleranceSec
             && region.name == name)
             return region.guid;
 

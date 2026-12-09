@@ -74,6 +74,14 @@ namespace
         /** The time selection, as a bar under the lane it covers. */
         constexpr int selectionRule = 3;
 
+        /** Region blocks: never thinner than this, and named only from this wide. */
+        constexpr float minBlockWidth      = 2.0f;
+        constexpr float minNamedBlockWidth = 34.0f;
+        constexpr float currentBlockEdgeAlpha = 0.35f;
+
+        /** Strip blocks and the hover badges on the art. */
+        constexpr float smallRadius = 2.0f;
+
         /** Fixed, not a share of the width. A song list does not need to grow. */
         constexpr int railWidth   = 248;
 
@@ -108,6 +116,14 @@ namespace
 
         /** The hover pencil, which is a glyph and not a button-sized thing. */
         constexpr int pencilSize = 22;
+
+        /** The clear and options badges in the art's top corners. */
+        constexpr int badgeSize  = 22;
+        constexpr int badgeInset = 3;
+
+        /** Under the art: its filename, with the pixel size at the right end. */
+        constexpr int artFooterHeight = 14;
+        constexpr int artSizeWidth    = 70;
 
         /** The charter icon in the collapsed bar. A picture, with no room for
             the message the preview shows beside it when it is open. */
@@ -374,7 +390,7 @@ void ExportDialogComponent::TimelineStrip::paint(juce::Graphics& g)
     auto lane = bounds;
 
     g.setColour(juce::Colour(Theme::darkBgLighter).withAlpha(0.6f));
-    g.fillRoundedRectangle(lane.toFloat(), 2.0f);
+    g.fillRoundedRectangle(lane.toFloat(), smallRadius);
 
     if (endSec <= 0.0) return;
 
@@ -389,21 +405,21 @@ void ExportDialogComponent::TimelineStrip::paint(juce::Graphics& g)
         // A one-pixel region is still worth seeing, so a short one is widened
         // rather than rounded away.
         const float left = xFor(block.startSec);
-        const float width = juce::jmax(2.0f, xFor(block.endSec) - left);
+        const float width = juce::jmax(minBlockWidth, xFor(block.endSec) - left);
         auto rect = juce::Rectangle<float>(left, (float)lane.getY(), width, (float)lane.getHeight())
                         .reduced(1.0f);
 
         g.setColour(juce::Colour(block.current ? Theme::coral
                                  : block.ticked ? Theme::darkBgHover
                                                 : Theme::darkBg).withAlpha(block.ticked ? 1.0f : 0.8f));
-        g.fillRoundedRectangle(rect, 2.0f);
+        g.fillRoundedRectangle(rect, smallRadius);
 
-        g.setColour(juce::Colours::white.withAlpha(block.current ? 0.35f : Theme::borderAlpha));
-        g.drawRoundedRectangle(rect, 2.0f, 1.0f);
+        g.setColour(block.current ? Theme::border().withAlpha(currentBlockEdgeAlpha) : Theme::border());
+        g.drawRoundedRectangle(rect, smallRadius, 1.0f);
 
         // Names only where one fits. A truncated word in a 12 pixel block
         // says less than the block itself does.
-        if (rect.getWidth() < 34.0f) continue;
+        if (rect.getWidth() < minNamedBlockWidth) continue;
 
         g.setColour(juce::Colour(block.current ? Theme::textWhite : Theme::textDim));
         g.setFont(Theme::getUIFont(fontSmall));
@@ -419,7 +435,7 @@ void ExportDialogComponent::TimelineStrip::paint(juce::Graphics& g)
         g.setColour(juce::Colour(Theme::coral));
         g.fillRect(juce::Rectangle<float>(
             xFor(selection.startSec), (float)ruler.getY(),
-            juce::jmax(2.0f, xFor(selection.endSec) - xFor(selection.startSec)),
+            juce::jmax(minBlockWidth, xFor(selection.endSec) - xFor(selection.startSec)),
             (float)selectionRule));
     }
 
@@ -457,12 +473,12 @@ juce::Rectangle<int> ExportDialogComponent::ArtSlot::previewBounds() const
 
 juce::Rectangle<int> ExportDialogComponent::ArtSlot::clearBounds() const
 {
-    return previewBounds().removeFromTop(22).removeFromRight(22).reduced(3);
+    return previewBounds().removeFromTop(badgeSize).removeFromRight(badgeSize).reduced(badgeInset);
 }
 
 juce::Rectangle<int> ExportDialogComponent::ArtSlot::optionsBounds() const
 {
-    return previewBounds().removeFromTop(22).removeFromLeft(22).reduced(3);
+    return previewBounds().removeFromTop(badgeSize).removeFromLeft(badgeSize).reduced(badgeInset);
 }
 
 void ExportDialogComponent::ArtSlot::mouseMove(const juce::MouseEvent& e)
@@ -611,7 +627,7 @@ void ExportDialogComponent::ArtSlot::paint(juce::Graphics& g)
     else
     {
         g.setColour(hovering ? juce::Colour(Theme::coral).withAlpha(0.7f)
-                             : juce::Colours::white.withAlpha(Theme::borderAlpha));
+                             : Theme::border());
         g.drawRect(preview);
     }
 
@@ -621,9 +637,9 @@ void ExportDialogComponent::ArtSlot::paint(juce::Graphics& g)
     {
         auto badge = clearBounds();
         g.setColour(juce::Colour(Theme::darkBg).withAlpha(0.85f));
-        g.fillRoundedRectangle(badge.toFloat(), 2.0f);
+        g.fillRoundedRectangle(badge.toFloat(), smallRadius);
         g.setColour(juce::Colour(overClear ? Theme::coral : Theme::textDim));
-        g.drawRoundedRectangle(badge.toFloat(), 2.0f, 1.0f);
+        g.drawRoundedRectangle(badge.toFloat(), smallRadius, 1.0f);
 
         const auto cross = badge.reduced(4).toFloat();
         g.drawLine(cross.getX(), cross.getY(), cross.getRight(), cross.getBottom(), 1.2f);
@@ -635,9 +651,9 @@ void ExportDialogComponent::ArtSlot::paint(juce::Graphics& g)
     {
         auto badge = optionsBounds();
         g.setColour(juce::Colour(Theme::darkBg).withAlpha(0.85f));
-        g.fillRoundedRectangle(badge.toFloat(), 2.0f);
+        g.fillRoundedRectangle(badge.toFloat(), smallRadius);
         g.setColour(juce::Colour(Theme::textDim));
-        g.drawRoundedRectangle(badge.toFloat(), 2.0f, 1.0f);
+        g.drawRoundedRectangle(badge.toFloat(), smallRadius, 1.0f);
 
         const auto centre = badge.toFloat().getCentre();
         const float outer = badge.getWidth() * 0.30f;
@@ -655,7 +671,7 @@ void ExportDialogComponent::ArtSlot::paint(juce::Graphics& g)
 
     if (file.existsAsFile())
     {
-        auto footer = getLocalBounds().removeFromBottom(14);
+        auto footer = getLocalBounds().removeFromBottom(artFooterHeight);
 
         g.setColour(juce::Colour(Theme::textDim));
         g.setFont(Theme::getUIFont(9.5f));
@@ -663,7 +679,7 @@ void ExportDialogComponent::ArtSlot::paint(juce::Graphics& g)
         {
             auto size = juce::String(thumbnail.getWidth()) + "\xc3\x97"
                       + juce::String(thumbnail.getHeight());
-            g.drawText(size, footer.removeFromRight(70), juce::Justification::centredRight);
+            g.drawText(size, footer.removeFromRight(artSizeWidth), juce::Justification::centredRight);
         }
 
         g.setColour(juce::Colour(Theme::textWhite));
@@ -2308,7 +2324,7 @@ void ExportDialogComponent::drawPanel(juce::Graphics& g, juce::Rectangle<int> bo
     g.setColour(juce::Colour(Theme::darkBgLighter).withAlpha(0.35f));
     g.fillRoundedRectangle(bounds.toFloat(), panelRadius);
 
-    g.setColour(juce::Colours::white.withAlpha(Theme::borderAlpha));
+    g.setColour(Theme::border());
     g.drawRoundedRectangle(bounds.toFloat().reduced(0.5f), panelRadius, 1.0f);
 }
 

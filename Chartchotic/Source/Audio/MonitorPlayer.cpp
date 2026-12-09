@@ -43,7 +43,7 @@ MonitorPlayer::MonitorPlayer()
 
 void MonitorPlayer::prepare(double sampleRate)
 {
-    outputRate = sampleRate > 0.0 ? sampleRate : 44100.0;
+    outputRate = sampleRate > 0.0 ? sampleRate : FALLBACK_SAMPLE_RATE;
     for (auto& v : voices) v.sample = nullptr;
 }
 
@@ -61,7 +61,7 @@ void MonitorPlayer::trigger(const MonitorTrigger& t, int offset, float level)
     const auto& s = samples[(size_t)t.sample];
     if (s.data.getNumSamples() == 0) return;
 
-    // Round robin: with 32 voices the one stolen is long finished or nearly so.
+    // Round robin: with VOICE_COUNT voices the one stolen is long finished or nearly so.
     auto& v = voices[nextVoice];
     nextVoice = (nextVoice + 1) % voices.size();
     v.sample = &s;

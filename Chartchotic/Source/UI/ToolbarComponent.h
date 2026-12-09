@@ -63,6 +63,7 @@ public:
     // The hamburger menu: a page and the icon column.
     static constexpr float menuPageWidthPx = 360.0f;
     static constexpr float menuLayersWidthPx = 520.0f;
+    static constexpr int menuPanelInitialH = 300;        // a starting size: the layout sets the real one
     static constexpr float menuRailWidthPx = 55.0f;
     static constexpr int audioListWidthPx = 280;         // a part's audio checklist, in its dropdown
     static constexpr float menuPadTopPx = 12.0f;
@@ -77,6 +78,7 @@ public:
     static constexpr float menuSegCornerPx = 5.0f;
     // The part menu.
     static constexpr int partMenuWidthPx = 340;
+    static constexpr int partMenuInitialH = 300;         // a starting size: the layout sets the real one
     static constexpr float partMenuPadPx = 10.0f;
     // The metronome's Audio menu. The height is a starting size: the layout sets the real one.
     static constexpr int metronomePanelW = 400;
@@ -95,7 +97,6 @@ public:
     static constexpr float metronomeScaleBottomPx = 2.0f;
     static constexpr float speedTrackPx = 8.0f, speedThumbPx = 18.0f;
     static constexpr float levelTrackPx = 3.0f, levelThumbPx = 12.0f;
-    static constexpr float offLevelAlpha = 0.35f;   // a level whose sound is switched off
     static constexpr float subToolbarHeightRatio = SUBTOOLBAR_HEIGHT_RATIO;
 
     // Total height the toolbar reports to its parent. Equals baseStripHeight
