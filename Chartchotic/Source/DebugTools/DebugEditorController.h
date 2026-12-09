@@ -12,6 +12,7 @@
 #include "../Visual/Utils/RenderTiming.h"
 #include "../Visual/Utils/DrawingConstants.h"
 #include "../Utils/ChartTypes.h"
+#include "../Visual/Managers/GridlineGenerator.h"
 
 class ChartchoticAudioProcessor;
 class MidiInterpreter;
@@ -52,7 +53,8 @@ public:
                          SceneRenderer& sceneRenderer,
                          MidiInterpreter& midiInterpreter,
                          double displaySizeInPPQ,
-                         double displayWindowTimeSeconds);
+                         double displayWindowTimeSeconds,
+                         const WriteGridConfig& gridConfig);
 
     // Scroll offset computation for standalone mode
     // Returns true if handled (caller should use outOffset), false if not standalone

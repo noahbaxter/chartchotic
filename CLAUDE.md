@@ -47,9 +47,9 @@ plugin's own sources and assets and saves the whole window as a PNG, so UI work 
 against what the plugin actually draws, never a mockup. Build it with
 `cmake --build build-render-harness --config Release --target editor_render`, then e.g.
 `editor_render out.png --chart akroasis --parts Drums --beat 80 --write`. Options are listed at
-the top of `editor_main.cpp`. It runs as the standalone build does, so REAPER-only data (sections,
-songs, the EVENTS track) is absent; the strip shows the loaded chart's notes. `--open` opens a
-header menu and `--speed` fakes REAPER's playrate for the metronome button.
+the top of `editor_main.cpp`. It runs as the standalone build does: sections come from the chart's
+own EVENTS track, but songs, audio and tempo changes do not (playback is one fixed BPM). `--open`
+opens a header menu and `--speed` fakes REAPER's playrate for the metronome button.
 
 **Things to look at go in `review/`**: every render, crop, compare sheet or mock made for a
 person to look at goes in the main checkout's `review/<branch>/` (branch `/` as `-`), even from a

@@ -974,7 +974,7 @@ void ChartchoticAudioProcessorEditor::onFrame()
     if (utilityStripVisible)
     {
         auto* instrSession = audioProcessor.getInstrumentSession();
-        utilityStrip.setSections(instrSession ? &instrSession->getSongSections() : nullptr);
+        utilityStrip.setSections(instrSession ? &instrSession->getSongSections() : &standaloneSections);
         utilityStrip.setClipSpans(instrSession ? &instrSession->getClipSpans() : nullptr);
         utilityStrip.setSongs(instrSession ? &instrSession->getSongs() : nullptr);
 
@@ -1030,7 +1030,7 @@ void ChartchoticAudioProcessorEditor::onFrame()
         HighwayFrameData frameData;
         debug.buildStandaloneFrameData(frameData, primaryHighway().getSceneRenderer(),
                                        primaryInterpreter(), displaySizeInPPQ.toDouble(),
-                                       displayWindowTimeSeconds);
+                                       displayWindowTimeSeconds, buildGridConfig());
         frameData.scrollOffset = computeScrollOffset();
         frameData.builtForPart = primaryInterpreter().instrumentPart;
         primaryFrameData = frameData;
@@ -2076,6 +2076,10 @@ void ChartchoticAudioProcessorEditor::rebuildSlots(const DebugMidiFilePlayer::Lo
 {
     // Kept for the strip, which outside REAPER has no session to read its notes from.
     standaloneTrackNotes = chart.trackNotes;
+    if (auto it = chart.trackTextEvents.find("EVENTS"); it != chart.trackTextEvents.end())
+        standaloneSections.buildFromTextEvents(it->second);
+    else
+        standaloneSections = {};
 
     // Map Part enum to MIDI track name
     auto trackNameForPart = [](Part p) -> juce::String {
@@ -2228,7 +2232,8 @@ float ChartchoticAudioProcessorEditor::computeScrollOffset()
     return (float)(-absoluteTime * scrollRate);
 }
 
-FrameContext ChartchoticAudioProcessorEditor::buildFrameContext()
+// What the beat lines follow: the snap grid in write mode, the note speed elsewhere.
+WriteGridConfig ChartchoticAudioProcessorEditor::buildGridConfig() const
 {
     WriteGridConfig wgc;
     wgc.active        = interactionController.writeModeActive() && interactionController.snapEnabled();
@@ -2238,6 +2243,12 @@ FrameContext ChartchoticAudioProcessorEditor::buildFrameContext()
     // shows more of the same lines rather than thinning them.
     if (!interactionController.writeModeActive())
         wgc.minSpacingSeconds = displayWindowTimeSeconds / GRID_VIEW_MAX_LINES;
+    return wgc;
+}
+
+FrameContext ChartchoticAudioProcessorEditor::buildFrameContext()
+{
+    const auto wgc = buildGridConfig();
 
     return FrameContext {
         audioProcessor,

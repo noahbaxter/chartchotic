@@ -644,6 +644,7 @@ private:
     // The loaded chart's notes for the strip, which outside REAPER has no session to read. Only a
     // debug build loads charts, so a release build keeps this empty, but the strip reads it either way.
     std::map<juce::String, std::vector<MidiCache::CachedNote>> standaloneTrackNotes;
+    SongSections standaloneSections;   // off the chart's EVENTS track, as the session builds them
 #ifdef DEBUG
     void rebuildSlots(const DebugMidiFilePlayer::LoadedChart& chart);
 #endif
@@ -655,6 +656,7 @@ private:
     void applyLatencySetting(int latencyValue);
 
     FrameContext buildFrameContext();
+    WriteGridConfig buildGridConfig() const;
 
     float computeScrollOffset();
 
