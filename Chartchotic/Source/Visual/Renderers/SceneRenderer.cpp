@@ -57,6 +57,12 @@ void SceneRenderer::populate(int viewportWidth, int viewportHeight, const TimeBa
     sustainRenderer.activePart = activePart;
     gridlineRenderer.activePart = activePart;
     animationRenderer.activePart = activePart;
+    noteRenderer.view = view;
+    sustainRenderer.view = view;
+    gridlineRenderer.view = view;
+    animationRenderer.view = view;
+    waveformRenderer.view = view;
+    textEventRenderer.view = view;
 
     // Update sustain states for active animations (force-trigger if playing into active sustain)
     animationRenderer.updateSustainStates(sustainWindow, isPlaying);
@@ -133,15 +139,16 @@ void SceneRenderer::populate(int viewportWidth, int viewportHeight, const TimeBa
         if (ghostCursor.positionLabel.isNotEmpty())
         {
             RenderType rt = getRenderType(activePart);
+            ViewGeometry vg = view;
             float pos = ghostCursor.position;
             float pe = highwayPosEnd;
             uint w = width, h = height;
             juce::String label = ghostCursor.positionLabel;
-            auto strikeEdge = PositionMath::getFretboardEdge(rt, 0.0f, w, h, HIGHWAY_POS_START, pe);
+            auto strikeEdge = PositionMath::getFretboardEdge(vg, rt, 0.0f, w, h, HIGHWAY_POS_START, pe);
             float sw = strikeEdge.rightX - strikeEdge.leftX;
 
-            drawCallMap[(int)DrawOrder::OVERLAY][0].push_back([rt, pos, w, h, pe, sw, label](juce::Graphics& g) {
-                auto fbEdge = PositionMath::getFretboardEdge(rt, pos, w, h,
+            drawCallMap[(int)DrawOrder::OVERLAY][0].push_back([rt, vg, pos, w, h, pe, sw, label](juce::Graphics& g) {
+                auto fbEdge = PositionMath::getFretboardEdge(vg, rt, pos, w, h,
                                   PositionConstants::HIGHWAY_POS_START, pe);
                 float wr = (sw > 0.0f) ? ((fbEdge.rightX - fbEdge.leftX) / sw) : 1.0f;
                 float fontPx = sw * WRITE_MEASURE_LABEL_FONT_FRAC * wr;
@@ -168,7 +175,7 @@ void SceneRenderer::populate(int viewportWidth, int viewportHeight, const TimeBa
         if (ghostCursor.modeLabel.isNotEmpty())
         {
             juce::String label = ghostCursor.modeLabel;
-            auto strikeEdge = PositionMath::getFretboardEdge(isDrums, 0.0f, width, height,
+            auto strikeEdge = PositionMath::getFretboardEdge(view, isDrums, 0.0f, width, height,
                                                              HIGHWAY_POS_START, highwayPosEnd);
             float sw = strikeEdge.rightX - strikeEdge.leftX;
             float cx = (strikeEdge.leftX + strikeEdge.rightX) * 0.5f;

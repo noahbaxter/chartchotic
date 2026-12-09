@@ -235,8 +235,8 @@ void NoteRenderer::populate(DrawCallMap& drawCallMap, const TimeBasedTrackWindow
 NoteRenderer::SharedFrameContext NoteRenderer::buildFrameContext(float position)
 {
     bool isDrums = isDrumLike(activePart);
-    auto fbStrike = PositionMath::getFretboardEdge(getRenderType(activePart), 0.0f, width, height, HIGHWAY_POS_START, posEnd);
-    auto fbCur    = PositionMath::getFretboardEdge(getRenderType(activePart), position, width, height, HIGHWAY_POS_START, posEnd);
+    auto fbStrike = PositionMath::getFretboardEdge(view, getRenderType(activePart), 0.0f, width, height, HIGHWAY_POS_START, posEnd);
+    auto fbCur    = PositionMath::getFretboardEdge(view, getRenderType(activePart), position, width, height, HIGHWAY_POS_START, posEnd);
     float fbSW = fbStrike.rightX - fbStrike.leftX;
     float wRatio = (fbSW > 0.0f) ? ((fbCur.rightX - fbCur.leftX) / fbSW) : 1.0f;
 
@@ -324,7 +324,7 @@ juce::Rectangle<float> NoteRenderer::overviewTickRect(uint column, const GemWrap
     {
         const uint laneIdx = resolveLaneIndex(c);
         return getColumnEdge(position, laneCoords[laneIdx], 1.0f, PositionConstants::FRETBOARD_SCALE,
-                             PositionMath::bemaniMode ? (int)laneIdx - 1 : -1);
+                             view.bemani ? (int)laneIdx - 1 : -1);
     };
 
     const bool barNote = isOverviewBar(column, gw);
@@ -337,7 +337,7 @@ juce::Rectangle<float> NoteRenderer::overviewTickRect(uint column, const GemWrap
     }
     else if (barNote)
     {
-        const auto fb = PositionMath::getFretboardEdge(getRenderType(activePart), position, width, height,
+        const auto fb = PositionMath::getFretboardEdge(view, getRenderType(activePart), position, width, height,
                                                        HIGHWAY_POS_START, posEnd);
         left = fb.leftX; right = fb.rightX; centerY = fb.centerY;
     }
@@ -519,7 +519,7 @@ void NoteRenderer::appendGemSprites(uint gemColumn, const GemWrapper& gemWrapper
     if (phraseDim < 1.0f && !gemWrapper.activation && !isHighlighted(gemColumn, frameTime))
         opacity *= phraseDim;
 
-    if (PositionMath::bemaniMode)
+    if (view.bemani)
     {
         // Bemani has no flam treatment yet, so the two halves would stack as one gem drawn
         // twice. Draw the left call only and skip its twin.
@@ -801,7 +801,7 @@ void NoteRenderer::drawGemBemani(uint gemColumn, const GemWrapper& gemWrapper, f
     if (barNote)
     {
         glyphRect = PositionMath::computeBemaniBarRect(
-            isDrums, position, width, height, posEnd,
+            view, isDrums, position, width, height, posEnd,
             sizeScale, imageAspect);
     }
     else
@@ -833,7 +833,7 @@ void NoteRenderer::drawGemBemani(uint gemColumn, const GemWrapper& gemWrapper, f
     float nudge = barNote ? bemaniConfig.barNudge
                           : (isCymbal ? bemaniConfig.cymNudge : config->bemaniGemNudge());
     float pixelsPerUnit = PositionConstants::REFERENCE_HEIGHT * bemaniConfig.strikelinePos
-                        / std::max(0.1f, PositionMath::bemaniHwyScale);
+                        / std::max(0.1f, view.bemaniHwyScale);
     glyphRect.translate(0.0f, pixelsPerUnit * nudge);
 
     // --- Per-gem-type scale + star-power multiplier ---

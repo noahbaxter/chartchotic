@@ -98,10 +98,10 @@ void TextEventRenderer::drawMarker(juce::Graphics& g, float position, const juce
     const float t0 = (float)gate.lane / (float)gate.laneCount;
     const float t1 = (float)(gate.lane + 1) / (float)gate.laneCount;
 
-    if (PositionMath::bemaniMode)
+    if (view.bemani)
     {
         // Flat horizontal marker matching Bemani gridline style
-        auto edge = PositionMath::getFretboardEdge(getRenderType(activePart), position, width, height,
+        auto edge = PositionMath::getFretboardEdge(view, getRenderType(activePart), position, width, height,
                         PositionConstants::HIGHWAY_POS_START, posEnd);
         float boardWidth = edge.rightX - edge.leftX;
         float leftX = edge.leftX + boardWidth * t0;

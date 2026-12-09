@@ -396,7 +396,7 @@ void runInstrument(const char* instrumentName, Part part, int maxColumn, bool no
             // Replicate HighwayComponent::updateOverflow(): the far end of the highway sits
             // above the visible slot, in a computed overflow band.
             auto farEdge = PositionMath::getFretboardEdge(
-                renderType, renderer.farFadeEnd, (uint)res.width, (uint)res.height,
+                renderer.view, renderType, renderer.farFadeEnd, (uint)res.width, (uint)res.height,
                 PositionConstants::HIGHWAY_POS_START, renderer.highwayPosEnd);
             const int overflow = std::max(0, (int)std::ceil(-farEdge.centerY));
             const int totalH   = res.height + overflow;

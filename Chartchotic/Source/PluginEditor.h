@@ -300,6 +300,19 @@ private:
             fn(*slots[i].highway);
     }
 
+    // Every pooled highway of this instance shares the bemani flag, so slot 0 speaks for all.
+    bool bemaniView() const { return slots[0].highway->getViewGeometry().bemani; }
+
+    void applyBemaniMode(bool on)
+    {
+        forAllHighways([on](auto& hw) {
+            auto v = hw.getViewGeometry();
+            v.bemani = on;
+            v.bemaniHwyScale = ViewGeometry::DEFAULT_BEMANI_HWY_SCALE;
+            hw.setViewGeometry(v);
+        });
+    }
+
     void propagateToSlots(const juce::Identifier& prop, const juce::var& value)
     {
         for (int i = 0; i < activeSlotCount; i++)

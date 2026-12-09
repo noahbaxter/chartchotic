@@ -34,6 +34,8 @@ public:
     // Active instrument for this frame. Set by SceneRenderer (directly or via
     // setFrame); drives config/lane-count derivation and every geometry helper.
     Part activePart = Part::GUITAR;
+    // Copied in by SceneRenderer beside activePart.
+    ViewGeometry view;
 
     // Active highway's lane coords (debug-tunable source, injected by SceneRenderer)
     // + lane count (derived from the render config). Generic: any number of lanes.
@@ -72,14 +74,14 @@ protected:
                               float sizeScale, float fretboardScale = 1.0f,
                               int bemaniLaneIdx = -1) const
     {
-        return PositionMath::getColumnPosition(getRenderType(activePart), position, width, height,
+        return PositionMath::getColumnPosition(view, getRenderType(activePart), position, width, height,
                                                PositionConstants::HIGHWAY_POS_START, posEnd,
                                                colCoords, sizeScale, fretboardScale, bemaniLaneIdx);
     }
 
     float calculateOpacity(float position) const
     {
-        if (PositionMath::bemaniMode) return 1.0f;
+        if (view.bemani) return 1.0f;
         return calculateFarFade(position, farFadeEnd, farFadeLen, farFadeCurve);
     }
 
@@ -92,7 +94,7 @@ protected:
     {
         if (curvature == 0.0f || currentConfig == nullptr || laneCoords == nullptr) return 0.0f;
 
-        auto strike = PositionMath::getFretboardEdge(getRenderType(activePart), 0.0f, width, height,
+        auto strike = PositionMath::getFretboardEdge(view, getRenderType(activePart), 0.0f, width, height,
                                                      PositionConstants::HIGHWAY_POS_START, posEnd);
         const float fbSW = strike.rightX - strike.leftX;
         const float dist = PositionMath::columnDistFromCenter(*currentConfig->fretboardCoords,
@@ -106,9 +108,9 @@ protected:
     // Strike-reference pixels to current pixels at a depth.
     float depthWidthRatio(float position) const
     {
-        auto strike = PositionMath::getFretboardEdge(getRenderType(activePart), 0.0f, width, height,
+        auto strike = PositionMath::getFretboardEdge(view, getRenderType(activePart), 0.0f, width, height,
                                                      PositionConstants::HIGHWAY_POS_START, posEnd);
-        auto cur    = PositionMath::getFretboardEdge(getRenderType(activePart), position, width, height,
+        auto cur    = PositionMath::getFretboardEdge(view, getRenderType(activePart), position, width, height,
                                                      PositionConstants::HIGHWAY_POS_START, posEnd);
         const float sw = strike.rightX - strike.leftX;
         return sw > 0.0f ? (cur.rightX - cur.leftX) / sw : 1.0f;

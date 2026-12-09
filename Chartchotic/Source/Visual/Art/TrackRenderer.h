@@ -27,6 +27,7 @@ public:
     TrackRenderer(juce::ValueTree& state);
 
     Part activePart = Part::GUITAR;
+    ViewGeometry view;   // set by the owning highway
 
     void paint(juce::Graphics& g, int viewportWidth, int viewportHeight);
 
@@ -112,7 +113,7 @@ public:
     void paintFromCache(juce::Graphics& g, const juce::Image& cachedFadedTrack,
                         int viewportWidth, int viewportHeight)
     {
-        if (PositionMath::bemaniMode) { paint(g, viewportWidth, viewportHeight); return; }
+        if (view.bemani) { paint(g, viewportWidth, viewportHeight); return; }
         if (!cachedFadedTrack.isValid()) return;
         if (cachedFadedTrack.getWidth() == viewportWidth && cachedFadedTrack.getHeight() == viewportHeight)
             g.drawImageAt(cachedFadedTrack, 0, 0);
@@ -146,6 +147,7 @@ private:
         int overflow = 0;            // extra pixels above viewport
         bool isDrums = false;
         RenderType renderType = RenderType::FIVE_FRET;   // distinguishes elite from 4-lane drums
+        ViewGeometry view;
         // The colours the strikeline was painted in. Part of what identifies this bake, not a
         // note about it: two 5-fret parts share a render type, so without this, switching from
         // guitar to a differently coloured bass kept guitar's pads, and so did editing a

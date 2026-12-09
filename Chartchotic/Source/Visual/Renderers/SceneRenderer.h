@@ -36,6 +36,7 @@ class SceneRenderer
         SceneRenderer(juce::ValueTree &state, AssetManager &assetManager);
 
         Part activePart = Part::GUITAR;
+        ViewGeometry view;   // owned by HighwayComponent, copied to sub-renderers each populate
         ~SceneRenderer();
 
         void paint(juce::Graphics &g, int viewportWidth, int viewportHeight, const TimeBasedTrackWindow& trackWindow, const TimeBasedSustainWindow& sustainWindow, const TimeBasedGridlineMap& gridlines, const TimeBasedFlipRegions& flipRegions, const TimeBasedEventMarkers& eventMarkers, double windowStartTime, double windowEndTime, bool isPlaying = true);

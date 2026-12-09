@@ -159,7 +159,7 @@ void WaveformRenderer::populate(DrawCallMap& drawCallMap, const Waveform::Peaks&
         const float position = (float)((rowStart + groupSeconds * 0.5 - viewOrigin)
                                        / windowTimeSpan);
 
-        const auto edge = PositionMath::getFretboardEdge(renderType, position, width, height,
+        const auto edge = PositionMath::getFretboardEdge(view, renderType, position, width, height,
                                                          HIGHWAY_POS_START, posEnd);
         auto& row = rows[(size_t)i];
         row.centreX   = (edge.leftX + edge.rightX) * 0.5f;

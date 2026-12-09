@@ -239,7 +239,7 @@ void FrameDataBuilder::buildReaperBatched([[maybe_unused]] HighwayFrameData& pri
         cfg.kick2x = (bool)firstInterp.getState().getProperty("kick2x");
         cfg.discoFlip = (bool)firstInterp.getState().getProperty("discoFlip");
         cfg.starPower = (bool)firstInterp.getState().getProperty("starPower");
-        cfg.bemaniMode = PositionMath::bemaniMode;
+        cfg.bemaniMode = (bool)firstInterp.getState().getProperty("bemaniMode", false);
         cfg.discoFlipState = firstInterp.getDiscoFlipState();
         cfg.strictHatPedalState = firstInterp.getStrictHatPedalState();
 

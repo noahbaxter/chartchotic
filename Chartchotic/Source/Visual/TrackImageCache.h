@@ -74,7 +74,7 @@ public:
     /** Request an async bake of every listed slot size on a background thread.
         Drops the request if a bake is already in flight.
         onComplete is called on the message thread after staging is ready. */
-    void requestBake(TrackRenderer& renderer, std::vector<BakeSize> sizes,
+    void requestBake(TrackRenderer& renderer, const ViewGeometry& view, std::vector<BakeSize> sizes,
                      float farFadeEnd, float farFadeLen, float farFadeCurve, float posEnd,
                      const PositionConstants::NormalizedCoordinates* guitarLaneCoords, int guitarLaneCount,
                      const PositionConstants::NormalizedCoordinates* drumLaneCoords, int drumLaneCount,
@@ -101,9 +101,10 @@ public:
         const auto guitarPalette = PartPalettes::global().forPart(Part::GUITAR);
         const auto drumPalette   = PartPalettes::global().forPart(Part::DRUMS);
 
-        // Copy texture settings to scratch renderer before spawning thread
+        // Copy texture settings and view to scratch renderer before spawning thread
         renderer.textureScale = texScale;
         renderer.textureOpacity = texOpacity;
+        renderer.view = view;
 
         // Join any previous thread
         if (bakeThread.joinable())

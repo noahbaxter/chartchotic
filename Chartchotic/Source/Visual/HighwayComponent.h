@@ -157,7 +157,21 @@ public:
     // with write mode off every view looks like Notes.
     void setEditorView(EditorView v)    { editorView = v; applyEditorView(); repaint(); }
 
-    void setHighwayLength(float length) { sceneRenderer.farFadeEnd = length; PositionMath::bemaniHwyScale = length; rebuildTrack(); repaint(); }
+    const ViewGeometry& getViewGeometry() const { return viewGeometry; }
+    void setViewGeometry(const ViewGeometry& v)
+    {
+        viewGeometry = v;
+        sceneRenderer.view = v;
+        trackRenderer.view = v;
+    }
+    void setBemaniHwyScale(float scale)
+    {
+        auto v = viewGeometry;
+        v.bemaniHwyScale = scale;
+        setViewGeometry(v);
+    }
+
+    void setHighwayLength(float length) { sceneRenderer.farFadeEnd = length; setBemaniHwyScale(length); rebuildTrack(); repaint(); }
     void setTexture(const juce::Image& img) { trackRenderer.setTexture(img); }
     void clearTexture()                 { trackRenderer.clearTexture(); }
     void setTextureScale(float s)       { trackRenderer.textureScale = s; repaint(); }
@@ -269,7 +283,7 @@ public:
         const int totalH = (renderHeight > 0 ? renderHeight : getHeight()) + topOverflow;
         if (w <= 0 || totalH <= 0 || getWidth() <= 0 || getHeight() <= 0) return;
 
-        if (stretchToFill && !PositionMath::bemaniMode)
+        if (stretchToFill && !viewGeometry.bemani)
         {
             outX = (float)getWidth()  / (float)w;
             outY = (float)getHeight() / (float)totalH;
@@ -298,6 +312,7 @@ private:
 
     Part activePart = Part::GUITAR;
     Part pendingPart = Part::GUITAR;
+    ViewGeometry viewGeometry;
     void commitPendingPart();
     juce::ValueTree& state;
     AssetManager& assetManager;

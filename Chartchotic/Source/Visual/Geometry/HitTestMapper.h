@@ -37,7 +37,8 @@ public:
      *  @param windowEndTime       End of visible time window
      *  @param activePart          The highway's part; all geometry/lane counts come from its
      *                             render config, so any highway (any lane count) hit-tests right.
-     *  @param farFadeEnd          Highway length (farFadeEnd from SceneRenderer)
+     *  @param view                The highway's view geometry (flat vs perspective inversion)
+     *  @param farFadeEnd         Highway length (farFadeEnd from SceneRenderer)
      *  @param fretboardScale      Fretboard width scale (FRETBOARD_SCALE or debug override)
      *  @param laneCoords          The active highway's lane coords. Pass the SAME
      *                             (debug-tunable) source the renderers use so click
@@ -47,7 +48,7 @@ public:
     HitTestResult hitTest(float screenX, float screenY,
                           uint viewportWidth, uint viewportHeight,
                           double windowStartTime, double windowEndTime,
-                          Part activePart, float farFadeEnd,
+                          Part activePart, const ViewGeometry& view, float farFadeEnd,
                           float fretboardScale = PositionConstants::FRETBOARD_SCALE,
                           const PositionConstants::NormalizedCoordinates* laneCoords = nullptr) const;
 
@@ -55,13 +56,13 @@ private:
     /** Invert the Y coordinate to get normalized position (0=strike, positive=far end).
      *  Returns < 0 if off-highway. */
     float invertYToPosition(float screenY, uint viewportWidth, uint viewportHeight,
-                            Part activePart, float farFadeEnd) const;
+                            Part activePart, const ViewGeometry& view, float farFadeEnd) const;
 
     /** Given a position (depth on highway), find which lane the X coordinate falls in.
      *  Uses the part's render config (lane coords + count), the same source the renderers
      *  use, so the click zone for a lane is exactly the area that lane renders in. */
     int identifyLane(float screenX, float position,
                      uint viewportWidth, uint viewportHeight,
-                     Part activePart, float fretboardScale,
+                     Part activePart, const ViewGeometry& view, float fretboardScale,
                      const PositionConstants::NormalizedCoordinates* laneCoordsOverride) const;
 };

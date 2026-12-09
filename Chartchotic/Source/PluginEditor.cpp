@@ -1223,14 +1223,13 @@ void ChartchoticAudioProcessorEditor::initToolbarCallbacks()
         interactionController.setActivePart(newPart);
         toolbar.refreshFromWriteController();
 
-        if (!PositionMath::bemaniMode)
+        if (!bemaniView())
         {
             float userLength = state.hasProperty("highwayLength")
                 ? (float)state["highwayLength"] : FAR_FADE_DEFAULT;
             float scaledLength = computeFarFadeEnd(userLength);
             forEachHighway([scaledLength](auto& hw) {
                 hw.getSceneRenderer().farFadeEnd = scaledLength;
-                PositionMath::bemaniHwyScale = scaledLength;
             });
             trackImageCache.invalidate();
             requestAsyncRebake();
@@ -1347,19 +1346,21 @@ void ChartchoticAudioProcessorEditor::initToolbarCallbacks()
 
     toolbar.onHighwayLengthChanged = [this](float length) {
         state.setProperty("highwayLength", length, nullptr);
-        if (!PositionMath::bemaniMode)
+        if (!bemaniView())
         {
             float scaledLength = computeFarFadeEnd(length);
             forEachHighway([scaledLength](auto& hw) {
                 hw.getSceneRenderer().farFadeEnd = scaledLength;
-                PositionMath::bemaniHwyScale = scaledLength;
             });
             trackImageCache.invalidate();
             requestAsyncRebake();
         }
         else
         {
-            forEachHighway([this, length](auto& hw) { hw.setHighwayLength(computeFarFadeEnd(length)); });
+            float scaledLength = computeFarFadeEnd(length);
+            // Pooled slots too, so a highway shown later opens at the instance's length.
+            forAllHighways([scaledLength](auto& hw) { hw.setBemaniHwyScale(scaledLength); });
+            forEachHighway([scaledLength](auto& hw) { hw.setHighwayLength(scaledLength); });
         }
         updateDisplaySizeFromSpeedSlider();
     };
@@ -1367,9 +1368,9 @@ void ChartchoticAudioProcessorEditor::initToolbarCallbacks()
     toolbar.onStretchChanged = [this](bool on) { forEachHighway([on](auto& hw) { hw.stretchToFill = on; }); state.setProperty("stretchToFill", on, nullptr); resized(); };
 
     toolbar.onBemaniModeChanged = [this](bool on) {
-        PositionMath::bemaniMode = on;
-        PositionMath::bemaniHwyScale = 1.0f;
         state.setProperty("bemaniMode", on, nullptr);
+        propagateToSlots("bemaniMode", on);
+        applyBemaniMode(on);
         updateDisplaySizeFromSpeedSlider();
         trackImageCache.invalidate();
         resized();
@@ -1711,7 +1712,7 @@ void ChartchoticAudioProcessorEditor::resized()
     // Total toolbar height — grows when write mode is active (sub-toolbar row).
     int tbHeight = toolbar.getReportedHeight(tbStripHeight);
 
-    if (PositionMath::bemaniMode)
+    if (bemaniView())
     {
         // Bemani: enforce minimum aspect ratio, but grow taller to fill available space
         int minH = juce::roundToInt(sceneWidth / bemaniMinAspect);
@@ -1792,7 +1793,7 @@ void ChartchoticAudioProcessorEditor::resized()
         {
             // One highway, one column.
         }
-        else if (PositionMath::bemaniMode)
+        else if (bemaniView())
         {
             cols = numSlots;
             rows = 1;
@@ -1862,7 +1863,7 @@ void ChartchoticAudioProcessorEditor::resized()
                 rowX[(size_t)row] += slotW + pad;
                 int slotY = gridTop + pad + row * (slotBaseH + pad);
 
-                if (PositionMath::bemaniMode)
+                if (hw.getViewGeometry().bemani)
                 {
                     hw.renderWidth = slotW;
                     int minH = juce::roundToInt(slotW / bemaniMinAspect);
@@ -1905,7 +1906,7 @@ void ChartchoticAudioProcessorEditor::updateDisplaySizeFromSpeedSlider()
     // the readable note density of perspective mode. An overview level is a fixed span, so it
     // takes no ratio.
     displayWindowTimeSeconds = noteSpeedWindowSeconds(noteSpeed);
-    if (PositionMath::bemaniMode && !overview)
+    if (bemaniView() && !overview)
         displayWindowTimeSeconds *= (double)NOTE_SPEED_BEMANI_RATIO;
 
     // PPQ window must cover the full visible highway (farFadeEnd * window time) at worst-case tempo.
@@ -1967,7 +1968,6 @@ void ChartchoticAudioProcessorEditor::loadState()
         forEachHighway([scaledLength](auto& hw) {
             hw.getSceneRenderer().farFadeEnd = scaledLength;
         });
-        PositionMath::bemaniHwyScale = scaledLength;
     }
 
     // Load highway texture
@@ -2006,8 +2006,7 @@ void ChartchoticAudioProcessorEditor::loadState()
     }
 
     // Restore Bemani mode
-    PositionMath::bemaniMode = state.hasProperty("bemaniMode") && (bool)state["bemaniMode"];
-    PositionMath::bemaniHwyScale = 1.0f;
+    applyBemaniMode(state.hasProperty("bemaniMode") && (bool)state["bemaniMode"]);
 
     updateDisplaySizeFromSpeedSlider();
     trackImageCache.invalidate();
@@ -2034,7 +2033,7 @@ std::vector<TrackImageCache::BakeSize> ChartchoticAudioProcessorEditor::collectB
         auto& sr = hw.getSceneRenderer();
         auto overflowFor = [&](bool drums) {
             auto edge = PositionMath::getFretboardEdge(
-                drums, sr.farFadeEnd, hw.renderWidth, hw.renderHeight,
+                hw.getViewGeometry(), drums, sr.farFadeEnd, hw.renderWidth, hw.renderHeight,
                 PositionConstants::HIGHWAY_POS_START, sr.highwayPosEnd);
             return std::max(0, (int)std::ceil(-edge.centerY));
         };
@@ -2074,7 +2073,7 @@ void ChartchoticAudioProcessorEditor::requestAsyncRebake()
     auto& sr = slots[0].highway->getSceneRenderer();
     auto& hw = *slots[0].highway;
 
-    trackImageCache.requestBake(*cacheRenderer, std::move(sizes),
+    trackImageCache.requestBake(*cacheRenderer, hw.getViewGeometry(), std::move(sizes),
         sr.farFadeEnd, sr.farFadeLen, sr.farFadeCurve, sr.highwayPosEnd,
         sr.guitarLaneCoordsLocal, (int)PositionConstants::GUITAR_LANE_COUNT,
         sr.drumLaneCoordsLocal, (int)PositionConstants::DRUM_LANE_COUNT,

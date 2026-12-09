@@ -116,7 +116,7 @@ void SustainRenderer::drawSustain(const TimeBasedSustainEvent& sustain, double w
 
     // In Bemani mode, lanes use pixel-based padding (applied in drawSustainBody),
     // sustains still use position-space offsets
-    if (PositionMath::bemaniMode)
+    if (view.bemani)
     {
         if (isLane)
         {
@@ -235,7 +235,7 @@ void SustainRenderer::drawPhrase(const TimeBasedSustainEvent& phrase, double win
             }
             uint laneIdx = resolveLaneIndex(column);
             auto e = getColumnEdge(pos, laneCoords[laneIdx], 1.0f, PositionConstants::FRETBOARD_SCALE,
-                                   PositionMath::bemaniMode ? (int)laneIdx - 1 : -1);
+                                   view.bemani ? (int)laneIdx - 1 : -1);
             return std::pair{ e.leftX, e.rightX };
         };
 
@@ -252,8 +252,8 @@ void SustainRenderer::drawPhrase(const TimeBasedSustainEvent& phrase, double win
         const float canvasH = (float)GemArt::gridlineCanvasHeight(thickness, arch);
 
         auto lineY = [&](float pos, float x) {
-            if (PositionMath::bemaniMode)
-                return PositionMath::getFretboardEdge(rt, pos, width, height, HIGHWAY_POS_START, posEnd).centerY
+            if (view.bemani)
+                return PositionMath::getFretboardEdge(view,rt, pos, width, height, HIGHWAY_POS_START, posEnd).centerY
                      + bemaniConfig.gridlineZ;
 
             auto gl = getColumnEdge(pos, fbCoords, PositionConstants::GRIDLINE_WIDTH_SCALE);
@@ -324,7 +324,7 @@ void SustainRenderer::drawPhrase(const TimeBasedSustainEvent& phrase, double win
                         const float mid = (u0 + u1) * 0.5f;
                         const float a = opacity * mid;
 
-                        if (PositionMath::bemaniMode)
+                        if (view.bemani)
                         {
                             g.setColour(colour.withAlpha(a));
                         }
@@ -371,7 +371,7 @@ void SustainRenderer::drawPhrase(const TimeBasedSustainEvent& phrase, double win
                     const float edge = std::pow(1.0f - (t0 + t1) * 0.5f, PHRASE_ACTIVATION_EDGE_FADE_CURVE);
                     const float a = opacity * edge;
 
-                    if (PositionMath::bemaniMode)
+                    if (view.bemani)
                         g.setColour(colour.withAlpha(a));
                     else
                         g.setGradientFill(juce::ColourGradient(colour.withAlpha(a), 0.0f, bounds.getY(),
@@ -416,11 +416,11 @@ void SustainRenderer::drawPhrase(const TimeBasedSustainEvent& phrase, double win
 
         auto paint = [&](const juce::Path& p, juce::Colour c, float alpha)
         {
-            if (!PositionMath::bemaniMode && endPos > fadeStart)
+            if (!view.bemani && endPos > fadeStart)
             {
                 float fadeFrom = std::max(fadeStart, startPos);
-                float yFrom = PositionMath::getFretboardEdge(rt, fadeFrom, width, height, HIGHWAY_POS_START, posEnd).centerY;
-                float yTo   = PositionMath::getFretboardEdge(rt, farFadeEnd, width, height, HIGHWAY_POS_START, posEnd).centerY;
+                float yFrom = PositionMath::getFretboardEdge(view,rt, fadeFrom, width, height, HIGHWAY_POS_START, posEnd).centerY;
+                float yTo   = PositionMath::getFretboardEdge(view,rt, farFadeEnd, width, height, HIGHWAY_POS_START, posEnd).centerY;
                 g.setGradientFill(juce::ColourGradient(c.withAlpha(calculateOpacity(fadeFrom) * alpha), 0.0f, yFrom,
                                                        c.withAlpha(0.0f), 0.0f, yTo, false));
             }
@@ -442,7 +442,7 @@ void SustainRenderer::drawPhrase(const TimeBasedSustainEvent& phrase, double win
             {
                 auto edgeOf = [&](uint i) {
                     return getColumnEdge(startPos, laneCoords[i], 1.0f, PositionConstants::FRETBOARD_SCALE,
-                                         PositionMath::bemaniMode ? (int)i - 1 : -1);
+                                         view.bemani ? (int)i - 1 : -1);
                 };
                 const auto hands = PhraseMath::handColumns(activePart);
                 const uint idx = resolveLaneIndex(column);
@@ -554,7 +554,7 @@ void SustainRenderer::drawSustainBody(juce::Graphics& g, uint gemColumn, float s
     else
         laneScale = (gemColumn == 0) ? PositionConstants::BAR_SIZE : PositionConstants::GEM_SIZE;
 
-    int laneIdx = PositionMath::bemaniMode ? bemaniIdx : -1;
+    int laneIdx = view.bemani ? bemaniIdx : -1;
     auto startLane = getColumnEdge(startPosition, colCoords, laneScale, PositionConstants::FRETBOARD_SCALE, laneIdx);
     auto endLane = getColumnEdge(endPosition, colCoords, laneScale, PositionConstants::FRETBOARD_SCALE, laneIdx);
 
@@ -562,7 +562,7 @@ void SustainRenderer::drawSustainBody(juce::Graphics& g, uint gemColumn, float s
     // meets its gem at only one depth. Taken per end, because the lift scales with depth: a single
     // offset for the whole body would line the start up and leave the far end out by the
     // difference. Kicks and open bars are drawn flat, so they take no lift.
-    if (!PositionMath::bemaniMode && !isBar)
+    if (!view.bemani && !isBar)
     {
         const float arc = noteArcOffsetStrike(gemColumn, isDrums ? noteCurvatureDrums
                                                                 : noteCurvatureGuitar);
@@ -571,7 +571,7 @@ void SustainRenderer::drawSustainBody(juce::Graphics& g, uint gemColumn, float s
     }
 
     // Bemani mode: simple shapes, no perspective geometry
-    if (PositionMath::bemaniMode)
+    if (view.bemani)
     {
         float bSustW = bemaniConfig.sustainWidth;
         float bBarSustW = bemaniConfig.barSustainWidth;
@@ -596,7 +596,7 @@ void SustainRenderer::drawSustainBody(juce::Graphics& g, uint gemColumn, float s
 
         if (isBar)
         {
-            auto fb = PositionMath::getFretboardEdge(getRenderType(activePart), startPosition, width, height,
+            auto fb = PositionMath::getFretboardEdge(view,getRenderType(activePart), startPosition, width, height,
                 PositionConstants::HIGHWAY_POS_START, posEnd);
             centerX = (fb.leftX + fb.rightX) * 0.5f;
             laneWidth = fb.rightX - fb.leftX;
@@ -717,9 +717,9 @@ void SustainRenderer::drawSustainBody(juce::Graphics& g, uint gemColumn, float s
     if (endPosition > fadeStart)
     {
         float fadeStartClamped = std::max(fadeStart, startPosition);
-        auto fadeStartEdge = PositionMath::getFretboardEdge(getRenderType(activePart), fadeStartClamped, width, height,
+        auto fadeStartEdge = PositionMath::getFretboardEdge(view,getRenderType(activePart), fadeStartClamped, width, height,
             PositionConstants::HIGHWAY_POS_START, posEnd);
-        auto fadeEndEdge = PositionMath::getFretboardEdge(getRenderType(activePart), farFadeEnd, width, height,
+        auto fadeEndEdge = PositionMath::getFretboardEdge(view,getRenderType(activePart), farFadeEnd, width, height,
             PositionConstants::HIGHWAY_POS_START, posEnd);
 
         float gradStartY = fadeStartEdge.centerY;

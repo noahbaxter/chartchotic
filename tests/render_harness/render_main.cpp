@@ -535,8 +535,9 @@ int main(int argc, char** argv)
         else if (a == "--only" && i + 1 < argc) onlyParts.addTokens(argv[++i], ",", "");
         else if (! a.startsWith("--")) outPath = a;
     }
-    PositionMath::bemaniMode = bemani;
-    PositionMath::bemaniHwyScale = bemani ? length : 1.0f;
+    ViewGeometry view;
+    view.bemani = bemani;
+    view.bemaniHwyScale = bemani ? length : ViewGeometry::DEFAULT_BEMANI_HWY_SCALE;
     if (outPath.isEmpty()) outPath = "highway.png";
     if (length < 0.1f) length = 1.0f;
 
@@ -896,6 +897,8 @@ int main(int argc, char** argv)
     TrackRenderer track(state);
     scene.activePart = part;
     track.activePart = part;
+    scene.view = view;
+    track.view = view;
 
     const bool isDrums = isDrumLike(part);
     const bool isElite = (part == Part::ELITE_DRUMS);
@@ -931,7 +934,7 @@ int main(int argc, char** argv)
     // Replicate HighwayComponent::updateOverflow(): the far end of the highway
     // sits above the visible slot, in a computed overflow band.
     auto farEdge = PositionMath::getFretboardEdge(
-        getRenderType(part), scene.farFadeEnd, (uint)renderWidth, (uint)renderHeight,
+        view, getRenderType(part), scene.farFadeEnd, (uint)renderWidth, (uint)renderHeight,
         PositionConstants::HIGHWAY_POS_START, scene.highwayPosEnd);
     const int overflow = std::max(0, (int)std::ceil(-farEdge.centerY));
     const int totalH   = renderHeight + overflow;

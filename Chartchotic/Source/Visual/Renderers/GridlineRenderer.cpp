@@ -128,7 +128,7 @@ void GridlineRenderer::populate(DrawCallMap& drawCallMap, const TimeBasedGridlin
     std::vector<LabelCandidate> labelCandidates;
     std::map<size_t, juce::String> labelToRender;  // gridlineIdx -> label text
 
-    if (showMeasureNumbers && !PositionMath::bemaniMode)
+    if (showMeasureNumbers && !view.bemani)
     {
         for (size_t i = 0; i < gridlines.size(); ++i)
         {
@@ -341,7 +341,7 @@ void GridlineRenderer::populate(DrawCallMap& drawCallMap, const TimeBasedGridlin
                 case Gridline::STEP:       baseOpacity = HALF_BEAT_OPACITY; break;
             }
         }
-        float fadeOpacity = PositionMath::bemaniMode
+        float fadeOpacity = view.bemani
                           ? 1.0f
                           : calculateFarFade(normalizedPosition, farFadeEnd, farFadeLen, farFadeCurve);
 
@@ -350,7 +350,7 @@ void GridlineRenderer::populate(DrawCallMap& drawCallMap, const TimeBasedGridlin
 
         float opacity = baseOpacity * fadeOpacity;
 
-        if (PositionMath::bemaniMode)
+        if (view.bemani)
         {
             // Bemani gridline = horizontal gradient line, no marker image. Push
             // the draw call directly; doesn't fit the Frame model.
@@ -359,9 +359,10 @@ void GridlineRenderer::populate(DrawCallMap& drawCallMap, const TimeBasedGridlin
             uint h = height;
             float pe = posEnd;
             Part part = activePart;
+            ViewGeometry vg = view;
             float pos = normalizedPosition;
-            drawCallMap[(int)DrawOrder::GRID][0].push_back([w, h, pe, part, pos, bemaniOpacity](juce::Graphics& g) {
-                auto edge = PositionMath::getFretboardEdge(getRenderType(part), pos, w, h,
+            drawCallMap[(int)DrawOrder::GRID][0].push_back([w, h, pe, part, vg, pos, bemaniOpacity](juce::Graphics& g) {
+                auto edge = PositionMath::getFretboardEdge(vg, getRenderType(part), pos, w, h,
                                 PositionConstants::HIGHWAY_POS_START, pe);
                 float lineH = std::max(1.0f, (float)w * 0.003f);
                 float lineY = edge.centerY - lineH * 0.5f + bemaniConfig.gridlineZ;
@@ -427,6 +428,7 @@ void GridlineRenderer::populate(DrawCallMap& drawCallMap, const TimeBasedGridlin
         if (writeAnchor)
         {
             RenderType rt = getRenderType(activePart);
+            ViewGeometry vg = view;
             float pos = normalizedPosition;
             float zoff = gridZOffset;
             uint w = width, h = height;
@@ -440,8 +442,8 @@ void GridlineRenderer::populate(DrawCallMap& drawCallMap, const TimeBasedGridlin
             float thickFrac  = (gridlineType == Gridline::MEASURE)
                              ? WRITE_PROTRUSION_MEASURE_THICKNESS_FRAC
                              : WRITE_PROTRUSION_BEAT_THICKNESS_FRAC;
-            drawCallMap[(int)DrawOrder::GRID][0].push_back([rt, pos, zoff, w, h, pe, wr, sw, op, lengthFrac, thickFrac](juce::Graphics& g) {
-                auto fbEdge = PositionMath::getFretboardEdge(rt, pos, w, h,
+            drawCallMap[(int)DrawOrder::GRID][0].push_back([rt, vg, pos, zoff, w, h, pe, wr, sw, op, lengthFrac, thickFrac](juce::Graphics& g) {
+                auto fbEdge = PositionMath::getFretboardEdge(vg, rt, pos, w, h,
                                 PositionConstants::HIGHWAY_POS_START, pe);
                 float thickness = std::max(1.5f, sw * thickFrac * wr);
                 float length    = std::max(4.0f, sw * lengthFrac * wr);
@@ -467,6 +469,7 @@ void GridlineRenderer::populate(DrawCallMap& drawCallMap, const TimeBasedGridlin
         if (it == labelToRender.end()) continue;
 
         RenderType rt = getRenderType(activePart);
+        ViewGeometry vg = view;
         float pos  = c.normalizedPosition;
         float zoff = gridZOffset;
         uint  w    = width, h_ = height;
@@ -475,10 +478,10 @@ void GridlineRenderer::populate(DrawCallMap& drawCallMap, const TimeBasedGridlin
         float sw   = strikeWidth;
         juce::String labelText = it->second;
 
-        drawCallMap[(int)DrawOrder::GRID][0].push_back([rt, pos, zoff, w, h_, pe, wr, sw, labelText](juce::Graphics& g) {
+        drawCallMap[(int)DrawOrder::GRID][0].push_back([rt, vg, pos, zoff, w, h_, pe, wr, sw, labelText](juce::Graphics& g) {
             float fontPx = sw * WRITE_MEASURE_LABEL_FONT_FRAC * wr;
             if (fontPx < WRITE_MEASURE_LABEL_MIN_FONT_PX) return;
-            auto fbEdge = PositionMath::getFretboardEdge(rt, pos, w, h_,
+            auto fbEdge = PositionMath::getFretboardEdge(vg, rt, pos, w, h_,
                             PositionConstants::HIGHWAY_POS_START, pe);
             // Anchor past the MEASURE protrusion tip — keeps the label
             // column horizontally aligned across MEASURE/BEAT/HALF_BEAT.
