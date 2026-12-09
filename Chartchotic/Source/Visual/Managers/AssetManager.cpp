@@ -336,6 +336,7 @@ void AssetManager::rescaleForWidth(int viewportWidth)
     // regenerate at the new scale on next use.
     flareTintCache.clear();
     hitFrameTintCache.clear();
+    tintedGlyphs.clear();
 
     lastScaledWidth = viewportWidth;
 }
@@ -774,11 +775,30 @@ juce::Image* AssetManager::getTintedGlyph(juce::Image* source, juce::Colour tint
     // Pull quantised into the key: a float key would miss on rounding and rebake every frame.
     const auto key = std::make_tuple((const juce::Image*)source, tint.getARGB(),
                                      (int)std::lround(juce::jlimit(0.0f, 1.0f, neutralPull) * 100.0f));
-    auto it = tintedGlyphs.find(key);
-    if (it == tintedGlyphs.end())
-        it = tintedGlyphs.emplace(key, recolorGem(*source, tint, 1.0f, neutralPull)).first;
+    auto& entry = tintedGlyphs[key];
+    entry.lastUsed = ++tintUseClock;
+    if (!entry.image.isValid())
+    {
+        releaseOldestTintedGlyph();
+        entry.image = recolorGem(*source, tint, 1.0f, neutralPull);
+    }
 
-    return &it->second;
+    return &entry.image;
+}
+
+void AssetManager::releaseOldestTintedGlyph()
+{
+    TintedGlyph* oldest = nullptr;
+    size_t live = 0;
+    for (auto& [key, entry] : tintedGlyphs)
+    {
+        if (!entry.image.isValid()) continue;
+        ++live;
+        if (oldest == nullptr || entry.lastUsed < oldest->lastUsed) oldest = &entry;
+    }
+
+    if (live >= tintedGlyphLiveLimit && oldest != nullptr)
+        oldest->image = {};
 }
 
 // Which hue a lane wears. This is the lane's identity, not its colour: what that hue is
