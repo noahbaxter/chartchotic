@@ -55,6 +55,9 @@ public:
     // Does NOT re-run discovery — only refreshes data for an existing track index.
     void invalidateTrack(int trackIdx);
 
+    // Refetch the first track carrying this part, if any.
+    void invalidatePart(Part part);
+
 private:
     struct TrackData {
         std::vector<MidiCache::CachedNote> notes;

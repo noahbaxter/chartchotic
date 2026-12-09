@@ -137,8 +137,8 @@ public:
         sceneRenderer.showLaneSeparators = has(L::LaneLines);
         sceneRenderer.showStrikeline = has(L::Strikeline);
         showHighway = has(L::Surface);
-        gateLayerOn = { has(L::SectionGates), has(L::TimeSigGates),
-                        has(L::TempoGates), has(L::DiscoGates) };
+        for (size_t k = 0; k < gateLayerOn.size(); ++k)
+            gateLayerOn[k] = has(ViewLayers::gateLayers[k]);
 
         // Also drives whether the activation gem grows.
         showActivationOn = has(L::Activation);
@@ -208,7 +208,7 @@ private:
     bool barModeOn = false;
     bool showActivationOn = DEFAULT_SHOW_ACTIVATION;
     // What the View menu asks for, by GateKind. The editor view can add to it at paint time.
-    std::array<bool, GATE_KIND_COUNT> gateLayerOn { false, false, false, true };
+    std::array<bool, GATE_KIND_COUNT> gateLayerOn = ViewLayers::gateDefaults();
     bool laneToolOn = false;
     GlobalPhraseGetter globalPhraseGetter;
     EditorView editorView = EditorView::Notes;
@@ -272,15 +272,17 @@ public:
         window is resizable, and resized() asks for this before the next paint has run, so a
         cached value would bake every resize at the previous size's scale.
 
-        paint() computes the same thing inline rather than calling this, because while the
-        resize debounce is running it deliberately scales the STALE baked dimensions instead
-        of the live ones. This always answers for the live ones, which is what the next bake
-        wants. */
+        This answers for the live dimensions, which is what the next bake wants. paint() passes
+        its own, because while the resize debounce is running it scales the STALE baked ones. */
     void getDrawScale(float& outX, float& outY) const
     {
-        outX = outY = 1.0f;
         const int w = renderWidth > 0 ? renderWidth : getWidth();
         const int totalH = (renderHeight > 0 ? renderHeight : getHeight()) + topOverflow;
+        getDrawScale(w, totalH, outX, outY);
+    }
+    void getDrawScale(int w, int totalH, float& outX, float& outY) const
+    {
+        outX = outY = 1.0f;
         if (w <= 0 || totalH <= 0 || getWidth() <= 0 || getHeight() <= 0) return;
 
         if (stretchToFill && !viewGeometry.bemani)

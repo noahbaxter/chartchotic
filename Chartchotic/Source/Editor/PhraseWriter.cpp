@@ -23,21 +23,11 @@ int PhraseWriter::sessionTrack() const
     return -1;
 }
 
-void PhraseWriter::invalidatePart()
+void PhraseWriter::deleteNoteStartingAt(int track, double qn, int pitch)
 {
-    if (int idx = sessionTrack(); idx >= 0) session.invalidateTrack(idx);
-}
-
-// The coda lives on EVENTS, so nothing sees a moved one until that track is re-read.
-void PhraseWriter::invalidateEvents()
-{
-    const auto& tracks = session.getTracks();
-    for (int i = 0; i < (int)tracks.size(); ++i)
-        if (tracks[i].part == Part::EVENTS)
-        {
-            session.invalidateTrack(i);
-            return;
-        }
+    auto note = writer.findNote(track, qn, pitch);
+    if (note.noteIndex >= 0 && GridMath::same(note.startQN, qn))
+        writer.batchDeleteNote(track, note.noteIndex, qn);
 }
 
 std::optional<double> PhraseWriter::codaQN(double qn) const
@@ -77,11 +67,7 @@ std::optional<PhraseSpan> PhraseWriter::existingBre(const BreTrack& t, double qn
 void PhraseWriter::eraseBreNotes(const BreTrack& t, double startQN)
 {
     for (int pitch : t.pitches)
-    {
-        auto note = writer.findNote(t.writerIdx, startQN, pitch);
-        if (note.noteIndex >= 0 && GridMath::same(note.startQN, startQN))
-            writer.batchDeleteNote(t.writerIdx, note.noteIndex, startQN);
-    }
+        deleteNoteStartingAt(t.writerIdx, startQN, pitch);
 }
 
 juce::String PhraseWriter::writeBre(double startQN, double endQN)
@@ -115,7 +101,8 @@ juce::String PhraseWriter::writeBre(double startQN, double endQN)
     writer.endBatch();
 
     for (const auto& t : targets) session.invalidateTrack(t.sessionIdx);
-    invalidateEvents();
+    // The coda lives on EVENTS, so nothing sees a moved one until that track is re-read.
+    session.invalidatePart(Part::EVENTS);
 
     if (!wrote)  return "Could not write the BRE markers";
     if (!codaOk) return "Wrote the BRE markers, but no [coda] on EVENTS, so they read as a fill";
@@ -138,7 +125,7 @@ void PhraseWriter::eraseBre(double startQN)
     writer.endBatch();
 
     for (const auto& t : targets) session.invalidateTrack(t.sessionIdx);
-    invalidateEvents();
+    session.invalidatePart(Part::EVENTS);
 }
 
 //==============================================================================
@@ -166,11 +153,7 @@ void PhraseWriter::eraseSpans(int track, Kind kind, const std::vector<PhraseSpan
     // Found again before every delete: a batch write goes to the take the last lookup landed on.
     for (const auto& span : spans)
         for (int pitch : pitches(kind, part))
-        {
-            auto note = writer.findNote(track, span.startQN, pitch);
-            if (note.noteIndex >= 0 && GridMath::same(note.startQN, span.startQN))
-                writer.batchDeleteNote(track, note.noteIndex, span.startQN);
-        }
+            deleteNoteStartingAt(track, span.startQN, pitch);
 }
 
 juce::String PhraseWriter::assertSpan(Kind kind, double startQN, double endQN,
@@ -208,7 +191,7 @@ juce::String PhraseWriter::assertSpan(Kind kind, double startQN, double endQN,
                                         PHRASE_CHANNEL, pitch, PHRASE_VELOCITY);
 
     writer.endBatch();
-    invalidatePart();
+    session.invalidatePart(part);
 
     if (!wrote) return "Could not write the phrase to this track";
     return {};
@@ -238,12 +221,8 @@ void PhraseWriter::erase(Kind kind, double startQN)
     writer.beginBatch("Chartchotic: Delete phrase");
 
     for (int pitch : pitches(kind, part))
-    {
-        auto note = writer.findNote(track, startQN, pitch);
-        if (note.noteIndex >= 0 && GridMath::same(note.startQN, startQN))
-            writer.batchDeleteNote(track, note.noteIndex, startQN);
-    }
+        deleteNoteStartingAt(track, startQN, pitch);
 
     writer.endBatch();
-    invalidatePart();
+    session.invalidatePart(part);
 }

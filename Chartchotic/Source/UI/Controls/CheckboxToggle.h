@@ -69,15 +69,13 @@ public:
         Given less, the label is truncated to "5-lane dr...", which is a
         checkbox that no longer says what it does.
     */
-    int preferredWidth() const { return juce::roundToInt(contentWidth()) + 2; }
+    int preferredWidth() const { return juce::roundToInt(contentWidth() + trailingPad); }
 
     void paint(juce::Graphics& g) override
     {
         float h = (float)getHeight();
-        float boxSize = h * 0.7f;
-        float boxY = (h - boxSize) * 0.5f;
-        float boxX = 2.0f;
-        auto box = juce::Rectangle<float>(boxX, boxY, boxSize, boxSize);
+        auto box = boxRect();
+        float boxSize = box.getWidth();
         float corner = boxSize * 0.2f;
         bool hovering = isMouseOver() && isEnabled();
 
@@ -123,7 +121,7 @@ public:
         }
 
         // Label
-        float labelX = boxX + boxSize + boxSize * 0.4f;
+        float labelX = labelLeft();
         g.setColour((hovering ? juce::Colour(Theme::textWhite)
                               : juce::Colour(Theme::textDim)).withMultipliedAlpha(dim));
         g.setFont(labelFont());
@@ -154,16 +152,32 @@ private:
         return labelHeight > 0.0f ? Theme::getUIFont(labelHeight) : Theme::controlFont;
     }
 
+    static constexpr float boxShare = 0.7f;        // of the height
+    static constexpr float boxLeft = 2.0f;
+    static constexpr float labelGapShare = 0.4f;   // of the box
+    static constexpr float trailingPad = 2.0f;
+
+    juce::Rectangle<float> boxRect() const
+    {
+        const float h = (float)getHeight();
+        const float size = h * boxShare;
+        return { boxLeft, (h - size) * 0.5f, size, size };
+    }
+
+    float labelLeft() const
+    {
+        const float size = (float)getHeight() * boxShare;
+        return boxLeft + size + size * labelGapShare;
+    }
+
     /** Where the label ends: the box, the gap after it, and the longest text. */
     float contentWidth() const
     {
         const auto font = labelFont();
-        const float boxSize = (float)getHeight() * 0.7f;
-        const float textX = 2.0f + boxSize + boxSize * 0.4f;
         const float textWidth = juce::jmax(font.getStringWidthFloat(label),
                                            font.getStringWidthFloat(hoverLabel));
 
-        return textX + textWidth + 2.0f;
+        return labelLeft() + textWidth + trailingPad;
     }
 
     juce::String label;

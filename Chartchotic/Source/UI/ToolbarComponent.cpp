@@ -680,14 +680,9 @@ void ToolbarComponent::setPlaybackSpeed(double rate, bool keepPitch, bool pitchT
 
 void ToolbarComponent::refreshAudioReadouts()
 {
-    // Whole dB where the value is whole, one place where it sits on a half.
-    auto db = [](double v) {
-        const bool whole = std::abs(v - std::round(v)) < 0.01;
-        return (v > 0.0 ? "+" : "") + juce::String(v, whole ? 0 : 1) + " dB";
-    };
     speedReadout.setText(juce::String(speedSlider.getValue(), 2) + "x", juce::dontSendNotification);
-    clickReadout.setText(db(monitorClickLevel.getValue()), juce::dontSendNotification);
-    notesReadout.setText(db(monitorNotesLevel.getValue()), juce::dontSendNotification);
+    clickReadout.setText(formatDb(monitorClickLevel.getValue()) + " dB", juce::dontSendNotification);
+    notesReadout.setText(formatDb(monitorNotesLevel.getValue()) + " dB", juce::dontSendNotification);
 
     const bool clickOn = monitorClickToggle.getToggleState(), notesOn = monitorNotesToggle.getToggleState();
     clickLabel.setLit(clickOn);
@@ -725,22 +720,11 @@ void ToolbarComponent::layoutMetronomePanel(juce::Component* panel)
     for (auto* h : { &speedHeader, &monitorHeader })
         h->setScale(s);
     levelScale.setScale(s);
-    auto sliderSize = [s](juce::Slider& slider, float trackPx, float thumbPx)
-    {
-        slider.getProperties().set(ChartchoticLookAndFeel::sliderTrackPxProperty, trackPx * s);
-        slider.getProperties().set(ChartchoticLookAndFeel::sliderThumbPxProperty, thumbPx * s);
-    };
-    sliderSize(speedSlider, speedTrackPx, speedThumbPx);
-    sliderSize(monitorClickLevel, levelTrackPx, levelThumbPx);
-    sliderSize(monitorNotesLevel, levelTrackPx, levelThumbPx);
+    ChartchoticLookAndFeel::setSliderSizePx(speedSlider, speedTrackPx * s, speedThumbPx * s);
+    ChartchoticLookAndFeel::setSliderSizePx(monitorClickLevel, levelTrackPx * s, levelThumbPx * s);
+    ChartchoticLookAndFeel::setSliderSizePx(monitorNotesLevel, levelTrackPx * s, levelThumbPx * s);
 
     int y = margin;
-    auto header = [&](PanelSectionHeader& h)
-    {
-        y += px(menuHeaderTopPx);
-        h.setBounds(margin, y, w, px(menuHeaderPx));
-        y += px(menuHeaderPx) + px(menuHeaderBottomPx);
-    };
 
     // Speed is the host's playrate, so outside REAPER there is nothing to set.
     for (auto* c : std::initializer_list<juce::Component*>{ &speedHeader, &speedSlider, &speedReadout })
@@ -749,7 +733,7 @@ void ToolbarComponent::layoutMetronomePanel(juce::Component* panel)
     keepPitchToggle.setVisible(speedAvailable && pitchToggleKnown);
     if (speedAvailable)
     {
-        header(speedHeader);
+        menuHeader(speedHeader, margin, y, w, s);
 
         // The full width, thicker than the levels: speed is the panel's first control. The value
         // sits at the right end; the bubble shows it too while dragging.
@@ -1132,10 +1116,6 @@ int ToolbarComponent::layoutSettingsPage(int x, int y, int w, float s)
 //==============================================================================
 // Part picker and part menu
 
-// Grid column for a difficulty: Expert first, Easy last.
-static int columnOf(SkillLevel s) { return 4 - (int)s; }
-static SkillLevel skillOfColumn(int c) { return (SkillLevel)(4 - c); }
-
 void ToolbarComponent::initPartPicker()
 {
     partPicker.setTooltip("Part and difficulty");
@@ -1153,7 +1133,7 @@ void ToolbarComponent::initPartPicker()
 
     partGrid.onCell = [this](int row, int column, bool shift) {
         const auto rows = partRows();
-        if (row < (int)rows.size()) partCellClicked(rows[(size_t)row], skillOfColumn(column), shift);
+        if (row < (int)rows.size()) partCellClicked(rows[(size_t)row], skillAtColumn(column), shift);
     };
     // A row tab: that part at every difficulty. A column tab: every part at that difficulty.
     partGrid.onRowTab = [this](int row) {
@@ -1164,9 +1144,9 @@ void ToolbarComponent::initPartPicker()
         if (onAllDifficultiesClicked) onAllDifficultiesClicked();
     };
     partGrid.onColumnTab = [this](int column) {
-        if (!showMultiInstrument) { if (onSkillChanged) onSkillChanged((int)skillOfColumn(column)); refreshPartPicker(); return; }
+        if (!showMultiInstrument) { if (onSkillChanged) onSkillChanged((int)skillAtColumn(column)); refreshPartPicker(); return; }
         if (onAllInstrumentsClicked) onAllInstrumentsClicked();
-        if (onDifficultyClicked) onDifficultyClicked(skillOfColumn(column), false);
+        if (onDifficultyClicked) onDifficultyClicked(skillAtColumn(column), false);
     };
     partGrid.onPro = [this]() {
         drumsPro = !drumsPro;
@@ -1274,11 +1254,11 @@ void ToolbarComponent::refreshPartPicker()
         gridRows.push_back({ getPartDisplayName(part), icon, part == Part::DRUMS });
         if (parts.count(part) == 0) continue;
         icons.push_back(icon);
-        for (auto s : skills) lit.insert(r * 4 + columnOf(s));
+        for (auto s : skills) lit.insert(r * 4 + difficultyColumn(s));
     }
 
     std::set<int> columns;
-    for (auto s : skills) columns.insert(columnOf(s));
+    for (auto s : skills) columns.insert(difficultyColumn(s));
     partPicker.setParts(std::move(icons));
     partPicker.setDifficulties(std::move(columns));
     partGrid.setRows(std::move(gridRows));

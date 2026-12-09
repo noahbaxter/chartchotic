@@ -173,3 +173,13 @@ void InstrumentSession::invalidateTrack(int trackIdx)
         return;
     fetchTrackData(trackIdx);
 }
+
+void InstrumentSession::invalidatePart(Part part)
+{
+    for (int i = 0; i < (int)tracks.size(); ++i)
+        if (tracks[(size_t)i].part == part)
+        {
+            fetchTrackData(i);
+            return;
+        }
+}

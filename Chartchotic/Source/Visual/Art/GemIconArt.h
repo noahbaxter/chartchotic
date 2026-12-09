@@ -14,10 +14,9 @@
 #pragma once
 
 #include <JuceHeader.h>
-#include <map>
-#include <tuple>
 #include "../Managers/AssetManager.h"
 #include "../Geometry/PositionConstants.h"
+#include "../Utils/VisibleBounds.h"
 
 class GemIconArt
 {
@@ -59,7 +58,7 @@ public:
         auto* img = sourceFor(raw);
         if (img == nullptr || !img->isValid()) return {};
 
-        auto src = visibleBounds(*img).toFloat();
+        auto src = visibleBounds.of(*img).toFloat();
         float scale = juce::jmin(r.getWidth() / src.getWidth(), r.getHeight() / src.getHeight());
         auto dest = juce::Rectangle<float>(src.getWidth() * scale, src.getHeight() * scale)
                         .withCentre(r.getCentre());
@@ -178,31 +177,6 @@ private:
     // flattened each gem into a silhouette and lost the thing that makes it read as a gem.
     static constexpr float ICON_TINT_NEUTRAL_PULL = 0.0f;
 
-    // Scanned once per image and kept. The size is part of the key, not just the buffer
-    // address: rescaling frees the old pixel data and the allocator is free to hand the same
-    // address straight back, which served stale bounds for an image that had changed size.
-    // Icons draw from masters now, which do not rescale, but the key stays honest either way.
-    juce::Rectangle<int> visibleBounds(const juce::Image& img) const
-    {
-        const auto key = std::make_tuple(img.getPixelData().get(), img.getWidth(), img.getHeight());
-        auto hit = cache.find(key);
-        if (hit != cache.end()) return hit->second;
-
-        juce::Image::BitmapData bmp(img, juce::Image::BitmapData::readOnly);
-        int x0 = img.getWidth(), y0 = img.getHeight(), x1 = -1, y1 = -1;
-        for (int y = 0; y < img.getHeight(); ++y)
-            for (int x = 0; x < img.getWidth(); ++x)
-                if (bmp.getPixelColour(x, y).getAlpha() > VISIBLE_ALPHA)
-                {
-                    x0 = juce::jmin(x0, x); x1 = juce::jmax(x1, x);
-                    y0 = juce::jmin(y0, y); y1 = juce::jmax(y1, y);
-                }
-
-        auto bounds = x1 < 0 ? img.getBounds() : juce::Rectangle<int>(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
-        cache[key] = bounds;
-        return bounds;
-    }
-
     // The overlay (tap mark, ghost ring, accent chevron) is registered to the gem's whole
     // canvas the way NoteRenderer draws it: the same rect as the gem, scaled about its centre
     // and nudged by OVERLAY_DEFAULTS. The gem's visible pixels decide the fit, so every gem
@@ -216,7 +190,7 @@ private:
         if (gem == nullptr || !gem->isValid()) return false;
 
         const auto canvas = gem->getBounds().toFloat();
-        const auto visible = visibleBounds(*gem).toFloat();
+        const auto visible = visibleBounds.of(*gem).toFloat();
 
         float k = juce::jmin(r.getWidth() / visible.getWidth(), r.getHeight() / visible.getHeight());
         auto fitted = juce::Rectangle<float>(visible.getWidth() * k, visible.getHeight() * k)
@@ -245,5 +219,5 @@ private:
     }
 
     AssetManager& assets;
-    mutable std::map<std::tuple<const juce::ImagePixelData*, int, int>, juce::Rectangle<int>> cache;
+    mutable VisibleBoundsCache visibleBounds { VISIBLE_ALPHA };
 };

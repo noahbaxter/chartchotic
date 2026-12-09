@@ -149,7 +149,7 @@ ChartMidiWriter::DrumProfile ChartMidiWriter::analyseDrums(double startSec, doub
 
     for (const auto& spec : chartTracks())
     {
-        if (!spec.name.containsIgnoreCase("DRUM")) continue;
+        if (!ChartExportRules::isDrumTrackName(spec.name)) continue;
         profile.hasDrums = true;
 
         for (const auto& note : provider.getAllNotesFromTrack(spec.reaperIndex))
@@ -265,7 +265,7 @@ juce::MidiMessageSequence ChartMidiWriter::partTrack(const TrackSpec& spec,
     // one" means the first ghost added after an export silently does nothing.
     // Nothing is lost by shipping it on a chart that never uses dynamics.
     // Written bare, as every chart that carries the event at all writes it.
-    if (!hasDynamicsSwitch && spec.name.containsIgnoreCase("DRUM"))
+    if (!hasDynamicsSwitch && ChartExportRules::isDrumTrackName(spec.name))
         pending.push_back({ 0, orderText,
                             juce::MidiMessage::textMetaEvent(kTextMeta, kDynamicsEvent) });
 

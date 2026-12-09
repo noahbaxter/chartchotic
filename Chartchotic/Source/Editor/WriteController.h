@@ -136,6 +136,8 @@ private:
     // The song's sections as the highway draws them, from every EVENTS item.
     std::vector<MidiWriter::SectionInfo> currentSections() const;
     int songIndexAt(double qn) const;
+    // Index of the section a point at qn grabs, or -1.
+    int sectionHitAt(const std::vector<MidiWriter::SectionInfo>& sections, double qn) const;
     // `renumber` closes the gap in numbered families ("Verse 1, Verse 2"); a rename skips it,
     // since renumbering would undo the number just typed.
     void commitSections(std::vector<MidiWriter::SectionInfo> sections, const char* undoLabel,
@@ -180,6 +182,13 @@ private:
         bool valid()  const { return lo >= 0 && hi >= lo; }
         int  count()  const { return valid() ? hi - lo + 1 : 0; }
         bool covers(int column) const { return column >= lo && column <= hi; }
+        std::vector<int> columns() const
+        {
+            std::vector<int> out;
+            if (valid())
+                for (int c = lo; c <= hi; ++c) out.push_back(c);
+            return out;
+        }
     };
     LaneSpread laneDragSpread() const { return { laneDragColumnLo, laneDragColumnHi }; }
     static LaneSpread oneColumn(int column) { return { column, column }; }
@@ -209,6 +218,20 @@ private:
     bool allSelectedUnderLane(const std::vector<SelectedNote>& notes,
                               const std::vector<LanePlacement>& lanes) const;
     void eraseLanePlacement(int trackIdx, const LanePlacement& lane);
+
+    // What both selection lane actions start from. Empty when the selection cannot carry a lane
+    // or had none in range, in which case a fresh one has already been written.
+    struct SelectionLaneJob { int trackIdx; LaneSelection sel; std::vector<LanePlacement> present; };
+    std::optional<SelectionLaneJob> beginSelectionLane(const std::vector<SelectedNote>& notes);
+    static PhraseMath::PhraseSpan spanCovering(const LaneSelection& sel,
+                                               const std::vector<LanePlacement>& lanes);
+    // Replaces `present` with one lane over `span` per pitch, as one undo step.
+    void rewriteLanes(int trackIdx, const std::vector<LanePlacement>& present,
+                      PhraseMath::PhraseSpan span, const std::vector<int>& pitches,
+                      const char* undoLabel);
+    // Whether a lane may sit on notes in this column, in the current bar mode.
+    bool laneAcceptsColumn(int column) const;
+    std::vector<int> elitePitchesFor(const std::vector<int>& columns) const;
 
     std::vector<LaneNote> laneCandidateNotes(LaneSpread spread) const;
     std::vector<LaneNote> laneNotesIn(double startQN, double endQN, LaneSpread spread) const;

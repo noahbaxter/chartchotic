@@ -1365,6 +1365,14 @@ std::vector<PhraseMath::Kind> UtilityStripComponent::shownPhraseKinds() const
     return kinds;
 }
 
+UtilityStripComponent::PhraseColumnSpan
+UtilityStripComponent::phraseColumnSpan(size_t source, size_t kind, size_t kindCount) const
+{
+    const float sourceW = ((float)getWidth() - PHRASE_COLUMN_INSET * 2.0f) / (float)noteSources.size();
+    const float kindW = sourceW / (float)kindCount;
+    return { PHRASE_COLUMN_INSET + (float)source * sourceW + (float)kind * kindW, kindW };
+}
+
 // Read off the first pitch of the kind, which for a fill is 120: the one pitch every part
 // writes, elite included. Fill and BRE share it, and the coda decides which one a span is.
 std::vector<PhraseMath::PhraseSpan>
@@ -1394,8 +1402,6 @@ void UtilityStripComponent::drawPhraseBands(juce::Graphics& g, const View& v) co
 
     const float top = (float)trackTop();
     const float bottom = top + (float)trackHeight();
-    const float inset = PHRASE_COLUMN_INSET;
-    const float sourceW = ((float)getWidth() - inset * 2.0f) / (float)noteSources.size();
 
     juce::Graphics::ScopedSaveState clip(g);
     g.reduceClipRegion(0, (int)top, getWidth(), (int)(bottom - top));
@@ -1403,7 +1409,7 @@ void UtilityStripComponent::drawPhraseBands(juce::Graphics& g, const View& v) co
     for (size_t s = 0; s < noteSources.size(); ++s)
     {
         const auto& src = noteSources[s];
-        const float x0 = inset + (float)s * sourceW;
+        const auto [x0, sourceW] = phraseColumnSpan(s, 0, 1);
         for (auto kind : kinds)
             for (const auto& span : phraseSpans(kind, src))
             {
@@ -1470,9 +1476,7 @@ void UtilityStripComponent::drawPhrases(juce::Graphics& g, const View& v) const
 
     const float top = (float)trackTop();
     const float bottom = top + (float)trackHeight();
-    const float inset = PHRASE_COLUMN_INSET;
-    const float sourceW = ((float)getWidth() - inset * 2.0f) / (float)noteSources.size();
-    const float kindW = sourceW / (float)kindCount;
+    const float kindW = phraseColumnSpan(0, 0, (size_t)kindCount).w;
     // Room either side of a bar, so neighbouring columns read as separate.
     const float barPad = std::min((float)m.labelInsetX, kindW * 0.2f);
     // Stepped back at Coarse like the notes they replace, or a short phrase squashed to a
@@ -1485,7 +1489,7 @@ void UtilityStripComponent::drawPhrases(juce::Graphics& g, const View& v) const
     for (size_t s = 0; s < noteSources.size(); ++s)
     {
         const auto& src = noteSources[s];
-        const float x0 = inset + (float)s * sourceW;
+        const float x0 = phraseColumnSpan(s, 0, (size_t)kindCount).x;
 
         if (s > 0)
         {
@@ -1496,7 +1500,7 @@ void UtilityStripComponent::drawPhrases(juce::Graphics& g, const View& v) const
         for (int k = 0; k < kindCount; ++k)
         {
             const auto kind = kinds[(size_t)k];
-            const float colX = x0 + (float)k * kindW;
+            const float colX = phraseColumnSpan(s, (size_t)k, (size_t)kindCount).x;
 
             if (k > 0)
             {
@@ -1542,9 +1546,6 @@ void UtilityStripComponent::drawPhraseLegend(juce::Graphics& g) const
     if (h == 0) return;
 
     const auto kinds = phraseColumns();
-    const float inset = PHRASE_COLUMN_INSET;
-    const float sourceW = ((float)getWidth() - inset * 2.0f) / (float)noteSources.size();
-    const float kindW = sourceW / (float)kinds.size();
     const int y = labelFloor();
 
     g.setColour(UtilityColours::panelFill);
@@ -1558,13 +1559,8 @@ void UtilityStripComponent::drawPhraseLegend(juce::Graphics& g) const
     {
         for (size_t k = 0; k < kinds.size(); ++k)
         {
-            const auto kind = kinds[k];
-            juce::String name = kind == PhraseMath::Kind::StarPower ? "SP"
-                              : kind == PhraseMath::Kind::Solo      ? "solo"
-                              : kind == PhraseMath::Kind::Fill      ? "fill"
-                                                                    : "BRE";
-            const float colX = inset + (float)s * sourceW + (float)k * kindW;
-            g.drawFittedText(name, (int)colX, y, (int)kindW, h,
+            const auto col = phraseColumnSpan(s, k, kinds.size());
+            g.drawFittedText(PhraseMath::phraseShortLabel(kinds[k]), (int)col.x, y, (int)col.w, h,
                              juce::Justification::centred, 1, PHRASE_LEGEND_MIN_SCALE);
         }
     }

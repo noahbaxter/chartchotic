@@ -5,6 +5,7 @@
 #include <vector>
 #include "Theme.h"
 #include "PartIcon.h"
+#include "Controls/Chevron.h"
 #include "ControlConstants.h"
 
 // The menu's Tracks page: where each part comes from. A row per part, its MIDI (the one track
@@ -252,14 +253,8 @@ private:
         g.setFont(Theme::menuFont(cellFontRef, scale));
         g.drawText(text, inner.withTrimmedRight(px(cellPadRef)), juce::Justification::centredLeft, true);
 
-        const float cx = chevronBox.getCentreX(), cy = chevronBox.getCentreY(), c = px(chevronRef);
-        juce::Path chevron;
-        chevron.startNewSubPath(cx - c, cy - c * 0.5f);
-        chevron.lineTo(cx, cy + c * 0.5f);
-        chevron.lineTo(cx + c, cy - c * 0.5f);
         g.setColour(juce::Colour(Theme::textDim));
-        g.strokePath(chevron, juce::PathStrokeType(juce::jmax(1.0f, px(1.2f)), juce::PathStrokeType::curved,
-                                                   juce::PathStrokeType::rounded));
+        paintDownChevron(g, chevronBox.getCentre(), px(chevronRef), juce::jmax(1.0f, px(1.2f)));
     }
 
     void paintChips(juce::Graphics& g) const

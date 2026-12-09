@@ -29,7 +29,12 @@
 
 namespace LaneColours
 {
-    struct Lane { juce::uint32 dark, bright; };
+    struct Lane
+    {
+        juce::uint32 dark, bright;
+        constexpr bool operator==(const Lane& o) const { return dark == o.dark && bright == o.bright; }
+        constexpr bool operator!=(const Lane& o) const { return !(*this == o); }
+    };
 
     constexpr Lane red    { 0xFFA91E1A, 0xFFEB1C22 };
     constexpr Lane yellow { 0xFF987F0B, 0xFFFFD800 };
@@ -77,12 +82,9 @@ namespace LaneColours
         bool operator==(const Palette& o) const
         {
             for (int i = 0; i < hueCount; ++i)
-                if (pad[i].dark != o.pad[i].dark || pad[i].bright != o.pad[i].bright
-                    || cymbal[i].dark != o.cymbal[i].dark || cymbal[i].bright != o.cymbal[i].bright)
+                if (pad[i] != o.pad[i] || cymbal[i] != o.cymbal[i])
                     return false;
-            return kick.dark == o.kick.dark && kick.bright == o.kick.bright
-                && kick2x.dark == o.kick2x.dark && kick2x.bright == o.kick2x.bright
-                && open.dark == o.open.dark && open.bright == o.open.bright;
+            return kick == o.kick && kick2x == o.kick2x && open == o.open;
         }
         bool operator!=(const Palette& o) const { return !(*this == o); }
 

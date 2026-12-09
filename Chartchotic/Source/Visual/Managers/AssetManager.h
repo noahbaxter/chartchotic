@@ -213,6 +213,7 @@ public:
         const auto& stock = open ? LaneColours::openBar
                                  : (twoX ? LaneColours::kick2x : LaneColours::kick);
 
+        // Bright alone: the re-hue only reads the bright end, so a dark-only edit changes nothing.
         if (live.bright == stock.bright) return base;
         return getTintedGlyph(base, LaneColours::bright(live), 0.0f);
     }

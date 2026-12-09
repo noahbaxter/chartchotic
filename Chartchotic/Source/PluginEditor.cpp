@@ -560,9 +560,7 @@ void ChartchoticAudioProcessorEditor::showExportDialog()
         // Kept in the project state rather than the settings file: a title and
         // a difficulty belong to this song, not to every song this machine
         // will ever export.
-        auto remembered = exportWindow->content().toValueTree();
-        state.removeChild(state.getChildWithName("exportDialog"), nullptr);
-        state.appendChild(remembered, nullptr);
+        rememberExportState(exportWindow->content().toValueTree());
 
         // Deferred: the click that closed it is still being delivered to one
         // of the window's own children.
@@ -576,15 +574,14 @@ void ChartchoticAudioProcessorEditor::showExportDialog()
     // ways a session ends, and the others were losing everything in here.
     exportWindow->content().onStateChanged = [this](const juce::ValueTree& remembered)
     {
-        state.removeChild(state.getChildWithName("exportDialog"), nullptr);
-        state.appendChild(remembered.createCopy(), nullptr);
+        rememberExportState(remembered);
     };
 
     // The project keeps being edited while this is open, so the window reads
     // it rather than holding the snapshot it opened with.
     exportWindow->content().pollProject = [this]()
     {
-        ChartExporter live(audioProcessor.getReaperMidiProvider());
+        auto live = liveExporter();
         ExportDialogComponent::Snapshot snapshot;
         snapshot.selection = live.timeSelection();
         snapshot.regions = live.regions();
@@ -595,26 +592,22 @@ void ChartchoticAudioProcessorEditor::showExportDialog()
     exportWindow->content().createRegion = [this](const ChartExporter::TimeRange& range,
                                                   const juce::String& name)
     {
-        ChartExporter live(audioProcessor.getReaperMidiProvider());
-        return live.createRegion(range, name);
+        return liveExporter().createRegion(range, name);
     };
 
     exportWindow->content().setTimeSelection = [this](const ChartExporter::TimeRange& range)
     {
-        ChartExporter live(audioProcessor.getReaperMidiProvider());
-        live.setTimeSelection(range);
+        liveExporter().setTimeSelection(range);
     };
 
     exportWindow->content().analyseDrums = [this](const ChartExporter::TimeRange& probeRange)
     {
-        ChartExporter live(audioProcessor.getReaperMidiProvider());
-        return live.drumProfile(probeRange);
+        return liveExporter().drumProfile(probeRange);
     };
 
     exportWindow->content().analyseParts = [this](const ChartExporter::TimeRange& probeRange)
     {
-        ChartExporter live(audioProcessor.getReaperMidiProvider());
-        return live.chartTrackNamesIn(probeRange);
+        return liveExporter().chartTrackNamesIn(probeRange);
     };
     exportWindow->content().onExport = [this, close](const std::vector<ChartExporter::SongExport>& batch)
     {
@@ -628,7 +621,7 @@ void ChartchoticAudioProcessorEditor::showExportDialog()
 
         // A fresh exporter: the window may have been sitting open long enough
         // for the project to have moved on.
-        ChartExporter runner(audioProcessor.getReaperMidiProvider());
+        auto runner = liveExporter();
         auto outcome = runner.runBatch(batch);
         ChartExporter::log(juce::String("[export] ")
                            + (outcome.ok ? "DONE " : "FAILED ") + outcome.message);
@@ -647,6 +640,12 @@ void ChartchoticAudioProcessorEditor::showExportDialog()
 
         close();
     };
+}
+
+void ChartchoticAudioProcessorEditor::rememberExportState(const juce::ValueTree& remembered)
+{
+    state.removeChild(state.getChildWithName("exportDialog"), nullptr);
+    state.appendChild(remembered.createCopy(), nullptr);
 }
 
 // Save the change and put it to work in one step. Discovery reads the same map, so a pin has

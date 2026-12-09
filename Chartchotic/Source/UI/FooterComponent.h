@@ -5,6 +5,7 @@
 #include "Theme.h"
 #include "ControlConstants.h"
 #include "HelpTypes.h"
+#include "DbText.h"
 #include "UpdateBannerComponent.h"
 #include "Controls/WaveformButton.h"
 #include "Controls/NotchSlider.h"
@@ -235,7 +236,7 @@ private:
     void updateReadouts()
     {
         const double db = waveformGain.getValue();
-        gainReadout.setText((db > 0.0 ? "+" : "") + juce::String(db, 0) + " dB", juce::dontSendNotification);
+        gainReadout.setText(formatDb(db) + " dB", juce::dontSendNotification);
         opacityReadout.setText(juce::String(juce::roundToInt(waveformOpacity.getValue())) + "%",
                                juce::dontSendNotification);
     }
@@ -257,8 +258,7 @@ private:
         {
             name.setFont(Theme::menuFont(panelFontPx, s));
             readout.setFont(Theme::menuFont(panelReadoutFontPx, s));
-            slider.getProperties().set(ChartchoticLookAndFeel::sliderTrackPxProperty, sliderTrackPx * s);
-            slider.getProperties().set(ChartchoticLookAndFeel::sliderThumbPxProperty, sliderThumbPx * s);
+            ChartchoticLookAndFeel::setSliderSizePx(slider, sliderTrackPx * s, sliderThumbPx * s);
             name.setBounds(margin, y, nameW, rowH);
             readout.setBounds(margin + w - readoutW, y, readoutW, rowH);
             slider.setBounds(margin + nameW + gap, y, w - nameW - readoutW - gap * 2, rowH);

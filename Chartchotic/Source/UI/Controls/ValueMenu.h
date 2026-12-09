@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 
 #include "../Theme.h"
+#include "Chevron.h"
 
 /**
     The current value, and a list of the others when you click it.
@@ -84,19 +85,8 @@ public:
         g.setFont(fontFor(getHeight()));
         g.drawText(items[selected], text, juce::Justification::centredLeft, true);
 
-        // A chevron rather than a triangle: at this size a filled arrow is a
-        // blob, and the line reads as pointing down.
-        const auto centre = chevron.getCentre().toFloat();
-        const float reach = (float)chevronRoom * chevronShare;
-
-        juce::Path arrow;
-        arrow.startNewSubPath(centre.x - reach, centre.y - reach * 0.5f);
-        arrow.lineTo(centre.x, centre.y + reach * 0.5f);
-        arrow.lineTo(centre.x + reach, centre.y - reach * 0.5f);
-
         g.setColour(juce::Colour(Theme::textDim).withMultipliedAlpha(live ? 1.0f : 0.4f));
-        g.strokePath(arrow, juce::PathStrokeType(1.2f, juce::PathStrokeType::curved,
-                                                 juce::PathStrokeType::rounded));
+        paintDownChevron(g, chevron.getCentre().toFloat(), (float)chevronRoom * chevronShare, 1.2f);
     }
 
     void mouseDown(const juce::MouseEvent&) override

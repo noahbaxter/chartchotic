@@ -24,6 +24,7 @@
 #include "../Utils/Frame.h"
 #include "../Utils/FrameRenderer.h"
 #include "../Utils/GemLookup.h"
+#include "../Utils/VisibleBounds.h"
 #include "HighwayRenderer.h"
 
 namespace PositionConstants { struct RenderTypeConfig; }
@@ -176,6 +177,7 @@ private:
 
     const PositionConstants::OverlayAdjust& getOverlayAdjustForGem(Gem gem, bool isDrums, bool hiHat, bool hiHatOpen) const;
     juce::Image* activationRecut(juce::Image* image, uint gemColumn, Gem gem) const;
+    juce::Image* overlayFor(uint gemColumn, const GemWrapper& gemWrapper, bool barNote, bool isDrums) const;
 
     // True when this gem renders the elite Hi-Hat gem art (col 2, not star-power, not Indifferent)
     // -- mirrors getDrumGlyphImage's hi-hat branch so the overlay adjust matches the drawn glyph.
@@ -260,8 +262,7 @@ private:
     // 43.5% visible and hopos 22.9%, so 2.3x of every gem blit was blending nothing. The bake
     // keeps only the visible box and the entry's fractions put it back where it belongs.
     static constexpr juce::uint8 CURVE_VISIBLE_ALPHA = 2;
-    const juce::Rectangle<int>& visibleBoundsOf(juce::Image* src);
-    std::map<std::tuple<void*, int, int>, juce::Rectangle<int>> visibleBoundsCache;
+    VisibleBoundsCache visibleBounds { CURVE_VISIBLE_ALPHA };
 
     // When set, getCurvedImage warps across THESE coords instead of a single lane's. Only the
     // elite Stomp/Splash bar uses it, which spans the ~3-lane pedal zone (off-centre), so its

@@ -4,6 +4,7 @@
 #include <set>
 #include <vector>
 #include "../Theme.h"
+#include "MenuCheckbox.h"
 
 // Which tracks the waveform reads, as a checklist of the project's tracks. Several can be ticked
 // and are summed into one shape. With none ticked the waveform reads a guess, and that track
@@ -51,10 +52,11 @@ public:
             g.setColour(juce::Colour(Theme::menuHint));
             g.drawText(juce::String(t.index + 1), row.removeFromLeft(px(numberRef)), juce::Justification::centredLeft, false);
 
-            const auto box = row.removeFromRight(px(boxRef) + px(padRef)).withTrimmedRight(px(padRef));
+            const auto box = row.removeFromRight(px(MenuCheckbox::boxRef) + px(padRef)).withTrimmedRight(px(padRef));
             const bool on = picked.count(t.index) > 0;
+            // The guess is true right now but nobody's choice.
             const bool guessed = picked.empty() && t.index == autoTrack;
-            paintBox(g, box, on, guessed);
+            MenuCheckbox::paint(g, box, scale, on, guessed);
 
             // A track with nothing to draw sits back; it can still be ticked, for the clip that
             // is about to go on it.
@@ -84,8 +86,6 @@ private:
     static constexpr float padRef = 6.0f;
     static constexpr float numberRef = 24.0f;
     static constexpr float nameFontRef = 13.0f;
-    static constexpr float boxRef = 14.0f;
-    static constexpr float boxCornerRef = 3.0f;
     static constexpr float hoverCornerRef = 4.0f;
 
     float px(float ref) const { return ref * scale; }
@@ -102,33 +102,4 @@ private:
     }
 
     void setHovered(int i) { if (i != hovered) { hovered = i; repaint(); } }
-
-    // The Layers page's checkbox: coral with a white tick when on. The guess is a ring with a
-    // dim tick, true right now but nobody's choice.
-    void paintBox(juce::Graphics& g, juce::Rectangle<float> area, bool on, bool guessed) const
-    {
-        const float size = px(boxRef);
-        const auto box = juce::Rectangle<float>(size, size).withCentre(area.getCentre());
-        const float corner = px(boxCornerRef);
-        if (on)
-        {
-            g.setColour(juce::Colour(Theme::controlSelected));
-            g.fillRoundedRectangle(box, corner);
-        }
-        else
-        {
-            g.setColour(juce::Colour(Theme::menuSwitchRing));
-            g.drawRoundedRectangle(box.reduced(0.5f), corner, 1.0f);
-        }
-        if (!on && !guessed) return;
-
-        // The mock's tick, drawn on a 14px box: M3.5 7.2 l2.4 2.4 l4.6 -5.
-        const float u = size / boxRef;
-        juce::Path tick;
-        tick.startNewSubPath(box.getX() + 3.5f * u, box.getY() + 7.2f * u);
-        tick.lineTo(box.getX() + 5.9f * u, box.getY() + 9.6f * u);
-        tick.lineTo(box.getX() + 10.5f * u, box.getY() + 4.6f * u);
-        g.setColour(juce::Colour(on ? Theme::textWhite : Theme::menuCaption));
-        g.strokePath(tick, juce::PathStrokeType(2.0f * u));
-    }
 };

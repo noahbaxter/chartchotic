@@ -1,5 +1,6 @@
 #include "IconPreview.h"
 #include "../UI/Theme.h"
+#include "../Utils/SupportPaths.h"
 
 namespace
 {
@@ -19,19 +20,7 @@ namespace
     // better failure than a lookup that needs the network every time.
     constexpr double kIndexTtlDays = 7.0;
 
-    /**
-        Beside the settings file. userApplicationDataDirectory is ~/Library on
-        macOS, not ~/Library/Application Support, so the extra hop is what
-        keeps this next to ChartSettings rather than one level above it.
-    */
-    juce::File iconCacheDirectory()
-    {
-        auto root = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory);
-       #if JUCE_MAC
-        root = root.getChildFile("Application Support");
-       #endif
-        return root.getChildFile("Chartchotic").getChildFile("icons");
-    }
+    juce::File iconCacheDirectory() { return chartchoticSupportDir().getChildFile("icons"); }
 
     juce::File indexFile() { return iconCacheDirectory().getChildFile("index.txt"); }
 

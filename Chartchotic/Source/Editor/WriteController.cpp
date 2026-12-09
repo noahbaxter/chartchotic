@@ -591,17 +591,23 @@ namespace
 
     // The section a point lands on, or -1. Within `reach` of it, which also keeps a new one
     // from being dropped on top of an old one.
-    int sectionNear(const std::vector<double>& qns, double qn, double reach)
+    int sectionNear(const std::vector<MidiWriter::SectionInfo>& sections, double qn, double reach)
     {
         int hit = -1;
         double nearest = reach;
-        for (int i = 0; i < (int)qns.size(); ++i)
+        for (int i = 0; i < (int)sections.size(); ++i)
         {
-            const double distance = std::abs(qns[(size_t)i] - qn);
+            const double distance = std::abs(sections[(size_t)i].qn - qn);
             if (distance <= nearest) { nearest = distance; hit = i; }
         }
         return hit;
     }
+}
+
+int WriteController::sectionHitAt(const std::vector<MidiWriter::SectionInfo>& sections,
+                                  double qn) const
+{
+    return sectionNear(sections, qn, sectionReachQN(currentStepDivision, currentTuplet));
 }
 
 // -1 outside every song, so stray sections count among themselves.
@@ -648,15 +654,12 @@ void WriteController::recomputeSectionHover()
 
     if (!lastPointValid || !lastPoint.onHighway)          return;
 
-    std::vector<double> qns;
-    for (const auto& s : currentSections()) qns.push_back(s.qn);
-
-    const int hit = sectionNear(qns, lastPoint.rawProjectQN,
-                                sectionReachQN(currentStepDivision, currentTuplet));
+    const auto sections = currentSections();
+    const int hit = sectionHitAt(sections, lastPoint.rawProjectQN);
 
     overlayState.ghostVisible    = true;
     overlayState.ghostLane       = -1;
-    overlayState.ghostQN         = hit >= 0 ? qns[(size_t)hit]
+    overlayState.ghostQN         = hit >= 0 ? sections[(size_t)hit].qn
                                             : std::max(0.0, snapQN(lastPoint.rawProjectQN));
     overlayState.ghostModeLabel  = hit >= 0 ? "DRAG TO MOVE, CLICK TO RENAME" : "NEW SECTION";
     overlayState.sectionHoverNew = hit < 0;
@@ -667,11 +670,7 @@ void WriteController::handleSectionDown(const AuthoringPoint& p, const Authoring
     if (midiWriter() == nullptr || instrumentSession == nullptr) return;
 
     auto sections = currentSections();
-
-    std::vector<double> qns;
-    for (const auto& s : sections) qns.push_back(s.qn);
-    const int hit = sectionNear(qns, p.rawProjectQN,
-                                sectionReachQN(currentStepDivision, currentTuplet));
+    const int hit = sectionHitAt(sections, p.rawProjectQN);
 
     if (ctx.rightButton)
     {
@@ -798,13 +797,7 @@ void WriteController::commitSections(std::vector<MidiWriter::SectionInfo> sectio
     writer->endBatch();
 
     // Sections come off the EVENTS track's own parse, which the session only re-reads when told.
-    const auto& tracks = instrumentSession->getTracks();
-    for (int i = 0; i < (int)tracks.size(); ++i)
-        if (tracks[(size_t)i].part == Part::EVENTS)
-        {
-            instrumentSession->invalidateTrack(i);
-            break;
-        }
+    instrumentSession->invalidatePart(Part::EVENTS);
 
     if (!wrote && onPhraseRefused) onPhraseRefused("Could not write the sections to the EVENTS track");
     if (onStateChanged) onStateChanged();
@@ -818,6 +811,18 @@ void WriteController::commitSections(std::vector<MidiWriter::SectionInfo> sectio
 // it: elite carries a lane's column in its pitch, everyone else shares one pair of pitches
 // whose columns the game reads off the notes underneath.
 
+// Bar notes are kicks on a kit and opens on guitar, and only bar mode lets a lane touch them, so
+// a snare roll never catches the kick under it. Of the bar notes only elite's kick has a roll lane
+// pitch of its own; the shared markers land "excluding kicks", so one there would point at nothing.
+bool WriteController::laneAcceptsColumn(int column) const
+{
+    const Part barPart = isGuitarLike(currentActivePart) ? Part::GUITAR : currentActivePart;
+    if (!isBarNote((uint)column, barPart)) return !barModeFlag;
+
+    const auto* cfg = authoring();
+    return barModeFlag && cfg != nullptr && cfg->lanesPerColumn;
+}
+
 std::vector<WriteController::LaneNote> WriteController::laneCandidateNotes(LaneSpread spread) const
 {
     const auto* cfg = authoring();
@@ -828,26 +833,13 @@ std::vector<WriteController::LaneNote> WriteController::laneCandidateNotes(LaneS
 
     // Pitch -> column for this instrument and skill, so the session's own notes can be read
     // without a second copy of the per-instrument mapping.
-    // Bar notes are kicks on a kit and opens on guitar. Bar mode is the mode for interacting
-    // with them, so outside it a lane never snaps to one: aiming at a snare roll and catching
-    // the kick running under it is never what was meant. Inside it they are all a lane sees.
-    //
-    // Elite can genuinely carry one, having a kick roll lane of its own pitch. The shared
-    // markers cannot at any setting: the game works out where they land "excluding kicks"
-    // (_refs/midi/drums.md:139), so a kick there would be a marker pointing at nothing.
-    const Part barPart = isGuitarLike(currentActivePart) ? Part::GUITAR : currentActivePart;
-    const bool barNotesCanCarryLane = cfg->lanesPerColumn && barModeFlag;
-
     std::map<int, int> columnOf;
     for (int lane = 0; lane <= maxLane(); ++lane)
     {
         // Elite's lanes belong to the columns the drag reached; the shared markers have no
         // column of their own and read the whole board.
         if (cfg->lanesPerColumn && !spread.covers(lane)) continue;
-
-        const bool bar = isBarNote((uint)lane, barPart);
-        if (bar  && !barNotesCanCarryLane) continue;
-        if (!bar && barModeFlag)           continue;
+        if (!laneAcceptsColumn(lane)) continue;
 
         int pitch = resolvePitch(lane);
         if (pitch < 0) continue;
@@ -918,15 +910,7 @@ std::vector<int> WriteController::laneWritePitches(double startQN, double endQN,
     // Elite: one roll-lane pitch per column the drag reached, which is how it carries the
     // arbitrary combinations of lanes its spec allows. Only columns with notes under them.
     if (cfg->lanesPerColumn)
-    {
-        std::vector<int> pitches;
-        for (int c : laneDrawColumns(startQN, endQN, spread))
-        {
-            int pitch = cfg->phrasePitch(PhraseTarget::Lane1, currentActiveSkill, c);
-            if (pitch >= 0) pitches.push_back(pitch);
-        }
-        return pitches;
-    }
+        return elitePitchesFor(laneDrawColumns(startQN, endQN, spread));
 
     // Shared: whichever marker the bar has picked. Nothing about the drag can tell a tremolo
     // from a trill, so nothing about the drag decides it.
@@ -1005,6 +989,20 @@ std::optional<PhraseMath::PhraseSpan> WriteController::resolveLaneWrite(double r
     return merged;
 }
 
+std::vector<int> WriteController::elitePitchesFor(const std::vector<int>& columns) const
+{
+    const auto* cfg = authoring();
+    std::vector<int> pitches;
+    if (cfg == nullptr || cfg->phrasePitch == nullptr) return pitches;
+
+    for (int c : columns)
+    {
+        int pitch = cfg->phrasePitch(PhraseTarget::Lane1, currentActiveSkill, c);
+        if (pitch >= 0) pitches.push_back(pitch);
+    }
+    return pitches;
+}
+
 std::vector<int> WriteController::laneCandidatePitches(LaneSpread spread) const
 {
     const auto* cfg = authoring();
@@ -1013,16 +1011,7 @@ std::vector<int> WriteController::laneCandidatePitches(LaneSpread spread) const
     // On elite a lane belongs to a column, so only the columns reached are candidates. On the
     // shared markers there is no column to narrow by, so both pitches are.
     if (cfg->lanesPerColumn)
-    {
-        std::vector<int> pitches;
-        if (!spread.valid()) return pitches;
-        for (int c = spread.lo; c <= spread.hi; ++c)
-        {
-            int pitch = cfg->phrasePitch(PhraseTarget::Lane1, currentActiveSkill, c);
-            if (pitch >= 0) pitches.push_back(pitch);
-        }
-        return pitches;
-    }
+        return elitePitchesFor(spread.columns());
 
     std::vector<int> pitches;
     for (auto target : { PhraseTarget::Lane1, PhraseTarget::Lane2 })
@@ -1082,23 +1071,13 @@ void WriteController::handleCommitLane()
 std::vector<WriteController::LaneNote>
 WriteController::laneSelectionNotes(const std::vector<SelectedNote>& notes) const
 {
-    const auto* cfg = authoring();
-    if (cfg == nullptr) return {};
-
-    // Same rule the drag snaps by: bar notes are a lane's business only in bar mode, and only
-    // on elite, which has a kick roll lane of its own pitch. Selecting a kick under a snare
-    // roll must not drag the lane down onto it.
-    const Part barPart = isGuitarLike(currentActivePart) ? Part::GUITAR : currentActivePart;
-    const bool barNotesCanCarryLane = cfg->lanesPerColumn && barModeFlag;
+    if (authoring() == nullptr) return {};
 
     std::vector<LaneNote> picked;
     for (const auto& n : notes)
     {
         if (n.sustainOnly || n.lane < 0) continue;
-
-        const bool bar = isBarNote((uint)n.lane, barPart);
-        if (bar  && !barNotesCanCarryLane) continue;
-        if (!bar && barModeFlag)           continue;
+        if (!laneAcceptsColumn(n.lane)) continue;
 
         picked.push_back({ n.startQN, n.lane });
     }
@@ -1171,9 +1150,7 @@ bool WriteController::allSelectedUnderLane(const std::vector<SelectedNote>& note
 
 void WriteController::eraseLanePlacement(int trackIdx, const LanePlacement& lane)
 {
-    auto note = findNote(trackIdx, lane.span.startQN, lane.pitch);
-    if (note.noteIndex >= 0 && GridMath::same(note.startQN, lane.span.startQN))
-        eraseMarkerNote(trackIdx, lane.span.startQN, lane.pitch, -1);
+    eraseMarkerNoteStartingAt(trackIdx, lane.span.startQN, lane.pitch);
 }
 
 bool WriteController::selectionHasLane(const std::vector<SelectedNote>& notes) const
@@ -1210,38 +1187,62 @@ void WriteController::setLaneTypeOnSelection(const std::vector<SelectedNote>& no
 {
     setLaneType(target);
 
+    const auto job = beginSelectionLane(notes);
+    if (!job.has_value()) return;
+
+    // Everything the selection and the existing lanes cover between them, rewritten on the kind
+    // just picked.
+    const auto span = spanCovering(job->sel, job->present);
+    auto pitches = laneWritePitches(span.startQN, span.endQN, job->sel.spread);
+    if (pitches.empty()) return;
+
+    rewriteLanes(job->trackIdx, job->present, span, pitches, "Chartchotic: Set lane type");
+}
+
+std::optional<WriteController::SelectionLaneJob>
+WriteController::beginSelectionLane(const std::vector<SelectedNote>& notes)
+{
     int trackIdx = resolveTrackIdx();
-    if (trackIdx < 0) return;
+    if (trackIdx < 0) return std::nullopt;
 
     const auto sel = laneSelectionRange(notes);
     if (!sel.has_value())
     {
         if (onPhraseRefused) onPhraseRefused("Those notes cannot carry a lane");
-        return;
+        return std::nullopt;
     }
 
-    const auto present = lanesInRange(*sel);
+    // A lane is a range in time, not a property of a note, so a selection reaching across
+    // columns acts on whichever lanes are in that stretch rather than on one lane per column.
+    auto present = lanesInRange(*sel);
     if (present.empty())
     {
         commitLane(trackIdx, resolveLaneWrite(sel->lo, sel->hi, sel->spread), sel->spread);
-        return;
+        return std::nullopt;
     }
+    return SelectionLaneJob{ trackIdx, *sel, std::move(present) };
+}
 
-    // Everything the selection and the existing lanes cover between them, rewritten on the kind
-    // just picked.
-    double lo = sel->lo, hi = sel->hi;
-    for (const auto& l : present)
+PhraseMath::PhraseSpan WriteController::spanCovering(const LaneSelection& sel,
+                                                     const std::vector<LanePlacement>& lanes)
+{
+    PhraseMath::PhraseSpan span { sel.lo, sel.hi };
+    for (const auto& l : lanes)
     {
-        lo = std::min(lo, l.span.startQN);
-        hi = std::max(hi, l.span.endQN);
+        span.startQN = std::min(span.startQN, l.span.startQN);
+        span.endQN   = std::max(span.endQN, l.span.endQN);
     }
+    return span;
+}
 
-    auto pitches = laneWritePitches(lo, hi, sel->spread);
-    if (pitches.empty()) return;
-
-    beginBatch("Chartchotic: Set lane type");
+void WriteController::rewriteLanes(int trackIdx, const std::vector<LanePlacement>& present,
+                                   PhraseMath::PhraseSpan span, const std::vector<int>& pitches,
+                                   const char* undoLabel)
+{
+    beginBatch(undoLabel);
     for (const auto& l : present) eraseLanePlacement(trackIdx, l);
-    for (int pitch : pitches) createPhraseNote(trackIdx, lo, hi - lo, pitch);
+    for (int pitch : pitches)
+        createPhraseNote(trackIdx, span.startQN, span.endQN - span.startQN, pitch);
     endBatch();
 
     if (onStateChanged) onStateChanged();
@@ -1255,54 +1256,24 @@ void WriteController::setLaneTypeOnSelection(const std::vector<SelectedNote>& no
 // flipping between written and not.
 void WriteController::applyLaneToSelection(const std::vector<SelectedNote>& notes)
 {
-    int trackIdx = resolveTrackIdx();
-    if (trackIdx < 0) return;
+    const auto job = beginSelectionLane(notes);
+    if (!job.has_value()) return;
 
-    const auto sel = laneSelectionRange(notes);
-    if (!sel.has_value())
+    if (allSelectedUnderLane(notes, job->present))
     {
-        if (onPhraseRefused) onPhraseRefused("Those notes cannot carry a lane");
+        rewriteLanes(job->trackIdx, job->present, {}, {}, "Chartchotic: Remove lane");
         return;
     }
 
-    // A lane is a range in time, not a property of a note, so a selection reaching across
-    // columns acts on whichever lanes are in that stretch rather than on one lane per column.
-    const auto present = lanesInRange(*sel);
+    // Grown on the pitches they were already written on, rather than on whatever a fresh
+    // write would have picked: extending a tremolo must not silently retype it as a trill.
+    std::vector<int> pitches;
+    for (const auto& l : job->present)
+        if (std::find(pitches.begin(), pitches.end(), l.pitch) == pitches.end())
+            pitches.push_back(l.pitch);
 
-    if (present.empty())
-    {
-        commitLane(trackIdx, resolveLaneWrite(sel->lo, sel->hi, sel->spread), sel->spread);
-        return;
-    }
-
-    if (allSelectedUnderLane(notes, present))
-    {
-        beginBatch("Chartchotic: Remove lane");
-        for (const auto& l : present) eraseLanePlacement(trackIdx, l);
-        endBatch();
-    }
-    else
-    {
-        // Grown on the pitches they were already written on, rather than on whatever a fresh
-        // write would have picked: extending a tremolo must not silently retype it as a trill.
-        double lo = sel->lo, hi = sel->hi;
-        std::vector<int> pitches;
-        for (const auto& l : present)
-        {
-            lo = std::min(lo, l.span.startQN);
-            hi = std::max(hi, l.span.endQN);
-            if (std::find(pitches.begin(), pitches.end(), l.pitch) == pitches.end())
-                pitches.push_back(l.pitch);
-        }
-
-        beginBatch("Chartchotic: Extend lane");
-        for (const auto& l : present) eraseLanePlacement(trackIdx, l);
-        for (int pitch : pitches) createPhraseNote(trackIdx, lo, hi - lo, pitch);
-        endBatch();
-    }
-
-    if (onStateChanged) onStateChanged();
-    if (onChartWritten) onChartWritten();
+    rewriteLanes(job->trackIdx, job->present, spanCovering(job->sel, job->present), pitches,
+                 "Chartchotic: Extend lane");
 }
 
 void WriteController::commitLane(int trackIdx, std::optional<PhraseMath::PhraseSpan> merged,
@@ -1340,11 +1311,7 @@ void WriteController::commitLane(int trackIdx, std::optional<PhraseMath::PhraseS
 
     for (const auto& span : absorbed)
         for (int pitch : laneCandidatePitches(spread))
-        {
-            auto note = findNote(trackIdx, span.startQN, pitch);
-            if (note.noteIndex >= 0 && GridMath::same(note.startQN, span.startQN))
-                eraseMarkerNote(trackIdx, span.startQN, pitch, -1);
-        }
+            eraseMarkerNoteStartingAt(trackIdx, span.startQN, pitch);
 
     for (int pitch : pitches)
         createPhraseNote(trackIdx, merged->startQN, merged->endQN - merged->startQN, pitch);

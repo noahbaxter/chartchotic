@@ -140,13 +140,10 @@ void DebugEditorController::buildStandaloneFrameData(HighwayFrameData& out,
     TimeBasedGridlineMap timeGridlineMap = GridlineGenerator::generateGridlines(
         tempoTimeSigMap, extendedStart, trackWindowEndPPQ, cursorPPQ, ppqToTime, gridConfig);
 
-    // The part's phrases plus this difficulty's activation bands, as FrameDataBuilder joins them.
-    SustainWindow phrases = partWindow.phraseWindow;
-    phrases.insert(phrases.end(), diffWindow.phraseWindow.begin(), diffWindow.phraseWindow.end());
-
     out.trackWindow = timeTrackWindow;
     out.sustainWindow = timeSustainWindow;
-    out.phraseWindow = TimeConverter::convertSustainWindow(phrases, cursorPPQ, ppqToTime);
+    out.phraseWindow = TimeConverter::convertSustainWindow(partWindow.phrasesWith(diffWindow),
+                                                           cursorPPQ, ppqToTime);
     out.gridlines = timeGridlineMap;
     out.eventMarkers = TempoTimeSignatureEventHelper::buildTempoEventMarkers(tempoTimeSigMap, cursorPPQ, ppqToTime);
     out.windowStartTime = 0.0;

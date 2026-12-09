@@ -66,6 +66,12 @@ public:
     static inline const juce::Identifier sliderTrackPxProperty { "trackPx" };
     static inline const juce::Identifier sliderThumbPxProperty { "thumbPx" };
 
+    static void setSliderSizePx(juce::Slider& slider, float trackPx, float thumbPx)
+    {
+        slider.getProperties().set(sliderTrackPxProperty, trackPx);
+        slider.getProperties().set(sliderThumbPxProperty, thumbPx);
+    }
+
 private:
 
     // The readout card, matching ValueStepper's TooltipLabel.

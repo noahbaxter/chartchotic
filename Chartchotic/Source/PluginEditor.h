@@ -667,6 +667,9 @@ private:
     /** Opens the export window, or brings it forward when already open. */
     void showExportDialog();
     std::unique_ptr<ExportWindow> exportWindow;
+    // Read fresh each call: the project keeps being edited while the window is open.
+    ChartExporter liveExporter() { return ChartExporter(audioProcessor.getReaperMidiProvider()); }
+    void rememberExportState(const juce::ValueTree& remembered);
     void applyLatencySetting(int latencyValue);
 
     FrameContext buildFrameContext();

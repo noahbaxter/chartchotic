@@ -28,6 +28,7 @@
 #include "../Geometry/PositionMath.h"
 #include "../Utils/DrawingConstants.h"
 #include "../Utils/RenderTiming.h"
+#include "../ViewLayers.h"
 
 
 class SceneRenderer
@@ -74,9 +75,8 @@ class SceneRenderer
         bool showTrack = true;
         bool showLaneSeparators = true;
         bool showStrikeline = true;
-        // Indexed by GateKind. Disco flips alone by default, which is what drew before gates
-        // had kinds.
-        std::array<bool, GATE_KIND_COUNT> showGate { false, false, false, true };
+        // Indexed by GateKind.
+        std::array<bool, GATE_KIND_COUNT> showGate = ViewLayers::gateDefaults();
 
         // Forward write-mode flag to gridline renderer (changes opacities + enables STEP)
         void setWriteMode(bool on) { gridlineRenderer.writeMode = on; }

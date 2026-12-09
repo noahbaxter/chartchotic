@@ -702,6 +702,10 @@ private:
     // The kinds the strip's Markings layers have on, whatever the view.
     std::vector<PhraseMath::Kind> shownPhraseKinds() const;
 
+    // Horizontal extent of one kind's sub-column inside one note source's column.
+    struct PhraseColumnSpan { float x, w; };
+    PhraseColumnSpan phraseColumnSpan(size_t source, size_t kind, size_t kindCount) const;
+
     // One kind's phrases on one part, read off its reference pitch.
     std::vector<PhraseMath::PhraseSpan> phraseSpans(PhraseMath::Kind kind,
                                                          const NoteSource& source) const;

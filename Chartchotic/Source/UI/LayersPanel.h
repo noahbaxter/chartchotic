@@ -5,6 +5,7 @@
 #include <vector>
 #include "Theme.h"
 #include "Controls/SlideToggle.h"
+#include "Controls/MenuCheckbox.h"
 #include "../Visual/ViewLayers.h"
 
 // The menu's Layers page. A Read / Write / Mark switch picks whose layers are shown, opening on
@@ -121,8 +122,6 @@ private:
     static constexpr float listGapRef = 14.0f;
     static constexpr float highwayColRef = 46.0f;
     static constexpr float stripColRef = 34.0f;
-    static constexpr float boxRef = 14.0f;
-    static constexpr float boxCornerRef = 3.0f;
     static constexpr float switchWRef = SlideToggle::trackWRef;
     static constexpr float switchHRef = SlideToggle::trackHRef;
     static constexpr float segWidthRef = 190.0f;
@@ -319,8 +318,7 @@ private:
         if (!live) g.endTransparencyLayer();
     }
 
-    // A layer's checkbox: coral with a white tick when on. A dash where the surface has no
-    // such layer.
+    // A layer's checkbox, or a dash where the surface has no such layer.
     void paintBox(juce::Graphics& g, juce::Rectangle<float> c, bool on, bool applies) const
     {
         if (!applies)
@@ -329,27 +327,7 @@ private:
             g.fillRect(juce::Rectangle<float>(px(7.0f), juce::jmax(1.0f, px(1.2f))).withCentre(c.getCentre()));
             return;
         }
-        const float size = px(boxRef);
-        const auto box = juce::Rectangle<float>(size, size).withCentre(c.getCentre());
-        const float corner = px(boxCornerRef);
-        if (on)
-        {
-            g.setColour(juce::Colour(Theme::controlSelected));
-            g.fillRoundedRectangle(box, corner);
-            // The mock's tick, drawn on a 14px box: M3.5 7.2 l2.4 2.4 l4.6 -5.
-            const float u = size / boxRef;
-            juce::Path tick;
-            tick.startNewSubPath(box.getX() + 3.5f * u, box.getY() + 7.2f * u);
-            tick.lineTo(box.getX() + 5.9f * u, box.getY() + 9.6f * u);
-            tick.lineTo(box.getX() + 10.5f * u, box.getY() + 4.6f * u);
-            g.setColour(juce::Colour(Theme::textWhite));
-            g.strokePath(tick, juce::PathStrokeType(2.0f * u));
-        }
-        else
-        {
-            g.setColour(juce::Colour(Theme::menuSwitchRing));
-            g.drawRoundedRectangle(box.reduced(0.5f), corner, 1.0f);
-        }
+        MenuCheckbox::paint(g, c, scale, on);
     }
 
     void changed()

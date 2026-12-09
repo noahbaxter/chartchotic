@@ -397,3 +397,14 @@ inline PartIconData getPartIcon(Part p)
 // Drum track type — variants within PART DRUMS, distinguished by heuristics / song.ini
 enum class DrumType { NORMAL = 1, PRO, FIVE_LANE };
 enum class SkillLevel { EASY = 1, MEDIUM, HARD, EXPERT };
+
+// Difficulties as the UI lays them out: column 0 is Expert, the last column Easy.
+constexpr int difficultyCount = (int)SkillLevel::EXPERT;
+constexpr int difficultyColumn(SkillLevel s) { return (int)SkillLevel::EXPERT - (int)s; }
+constexpr SkillLevel skillAtColumn(int column) { return (SkillLevel)((int)SkillLevel::EXPERT - column); }
+
+inline const char* difficultyLetter(int column)
+{
+    static constexpr const char* letters[difficultyCount] = { "X", "H", "M", "E" };
+    return letters[std::clamp(column, 0, difficultyCount - 1)];
+}

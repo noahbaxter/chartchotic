@@ -130,6 +130,19 @@ juce::Image* NoteRenderer::activationRecut(juce::Image* image, uint gemColumn, G
         PHRASE_ACTIVATION_VIVID_NEUTRAL_PULL);
 }
 
+juce::Image* NoteRenderer::overlayFor(uint gemColumn, const GemWrapper& gemWrapper,
+                                      bool barNote, bool isDrums) const
+{
+    // A drum bar carries its dynamic in its own bake, and the overlay is sized off the column,
+    // which for a bar is the whole board: the chevron would stretch the width of the highway.
+    if (barNote && isDrums) return nullptr;
+    juce::Image* overlay = assetManager.getOverlayImage(
+        gemWrapper.gem, isGuitarLike(activePart) ? Part::GUITAR : Part::DRUMS);
+    if (showActivation && gemWrapper.activation)
+        overlay = activationRecut(overlay, gemColumn, gemWrapper.gem);
+    return overlay;
+}
+
 bool NoteRenderer::isEliteHiHatGlyph(const GemWrapper& gemWrapper, uint gemColumn, bool starPowerActive) const
 {
     if (activePart != Part::ELITE_DRUMS || gemColumn < 1 || gemColumn > 8) return false;
@@ -485,11 +498,6 @@ void NoteRenderer::appendGemSprites(uint gemColumn, const GemWrapper& gemWrapper
         glyphImage = assetManager.getDrumGlyphImage(gemWrapper, gemColumn, starPowerActive, elite, activePart);
     }
 
-    // The activation gem swaps in a more vivid cut of its own art. Not a tint sprite over the
-    // top: the gem is already its lane's colour, so a flat wash of that colour barely moves it,
-    // and the pixels that would move most -- the neutral highlights -- are the ones recolorGem
-    // deliberately leaves alone. Recolouring the source reaches them, and goes through the same
-    // cache and curve bake as every other glyph.
     if (showActivation && gemWrapper.activation)
         glyphImage = activationRecut(glyphImage, gemColumn, gemWrapper.gem);
 
@@ -639,7 +647,6 @@ void NoteRenderer::appendGemSprites(uint gemColumn, const GemWrapper& gemWrapper
     // lane's distance (the pedal zone is centred on the hi-hat). A flam half uses its own
     // sub-lane's distance, which is what lifts the two copies onto the arc separately instead
     // of parking both at the parent lane's height.
-    constexpr int ELITE_HIHAT_COLUMN = 2;
     float curvature = (barNote && !pedalBar) ? PositionConstants::BAR_CURVATURE : currentNoteCurvature;
     float arcOffsetStrike = 0.0f;
     if (curvature != 0.0f && (!barNote || pedalBar))
@@ -681,14 +688,7 @@ void NoteRenderer::appendGemSprites(uint gemColumn, const GemWrapper& gemWrapper
     }
 
     // --- Append overlay sprite if present ---
-    juce::Image* overlayImage = assetManager.getOverlayImage(
-        gemWrapper.gem, isGuitarLike(activePart) ? Part::GUITAR : Part::DRUMS);
-    // A drum bar carries its dynamic in its own bake now, and the overlay is sized off the
-    // column, which for a bar is the whole board: the chevron stretched the width of the
-    // highway. The rim says accent on its own.
-    if (barNote && isDrums) overlayImage = nullptr;
-    if (showActivation && gemWrapper.activation)
-        overlayImage = activationRecut(overlayImage, gemColumn, gemWrapper.gem);
+    juce::Image* overlayImage = overlayFor(gemColumn, gemWrapper, barNote, isDrums);
     const OverlayAdjust* overlayAdjPtr = nullptr;
     int ovlIdx = -1;
     // Single-overlay flams: the left copy draws no overlay, and the right one draws it centred
@@ -873,14 +873,7 @@ void NoteRenderer::drawGemBemani(uint gemColumn, const GemWrapper& gemWrapper, f
         frame.sprites.push_back(s);
     }
 
-    juce::Image* overlayImage = assetManager.getOverlayImage(
-        gemWrapper.gem, isGuitarLike(activePart) ? Part::GUITAR : Part::DRUMS);
-    // A drum bar carries its dynamic in its own bake now, and the overlay is sized off the
-    // column, which for a bar is the whole board: the chevron stretched the width of the
-    // highway. The rim says accent on its own.
-    if (barNote && isDrums) overlayImage = nullptr;
-    if (showActivation && gemWrapper.activation)
-        overlayImage = activationRecut(overlayImage, gemColumn, gemWrapper.gem);
+    juce::Image* overlayImage = overlayFor(gemColumn, gemWrapper, barNote, isDrums);
     const OverlayAdjust* overlayAdjPtr = nullptr;
     int ovlIdx = -1;
     if (overlayImage != nullptr)
@@ -964,31 +957,6 @@ int NoteRenderer::curveSizeBucket(float drawnWidthPx, int sourceWidth)
     return juce::jmin(bucket, juce::jmax(1, sourceWidth));
 }
 
-// Visible box of a gem master, scanned once. Keyed on the pixel buffer AND its size: a rescale
-// frees the old data and the allocator can hand the same address straight back, which would
-// otherwise serve bounds belonging to an image that had changed size.
-const juce::Rectangle<int>& NoteRenderer::visibleBoundsOf(juce::Image* src)
-{
-    const auto key = std::make_tuple((void*)src->getPixelData().get(),
-                                     src->getWidth(), src->getHeight());
-    auto hit = visibleBoundsCache.find(key);
-    if (hit != visibleBoundsCache.end()) return hit->second;
-
-    juce::Image::BitmapData bmp(*src, juce::Image::BitmapData::readOnly);
-    int x0 = src->getWidth(), y0 = src->getHeight(), x1 = -1, y1 = -1;
-    for (int y = 0; y < src->getHeight(); ++y)
-        for (int x = 0; x < src->getWidth(); ++x)
-            if (bmp.getPixelColour(x, y).getAlpha() > CURVE_VISIBLE_ALPHA)
-            {
-                x0 = juce::jmin(x0, x); x1 = juce::jmax(x1, x);
-                y0 = juce::jmin(y0, y); y1 = juce::jmax(y1, y);
-            }
-
-    auto bounds = x1 < 0 ? src->getBounds()
-                         : juce::Rectangle<int>(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
-    return visibleBoundsCache.emplace(key, bounds).first->second;
-}
-
 const NoteRenderer::CurvedImageEntry& NoteRenderer::getCurvedImage(
     juce::Image* src, int column, bool isDrums, float drawnWidthPx)
 {
@@ -996,7 +964,7 @@ const NoteRenderer::CurvedImageEntry& NoteRenderer::getCurvedImage(
 
     // Bucket on the width the VISIBLE part is drawn at, not the canvas: a gem whose art fills
     // half its canvas needs half the bake to hit the same on-screen resolution.
-    const auto vis = visibleBoundsOf(src);
+    const auto vis = visibleBounds.of(*src);
     const float visWFrac = (float)vis.getWidth() / (float)src->getWidth();
     int bucket = curveSizeBucket(drawnWidthPx * visWFrac, vis.getWidth());
     CurveKey key{src->getPixelData().get(), column, isDrums, (int)std::lround(curv * 10000.0f), bucket};

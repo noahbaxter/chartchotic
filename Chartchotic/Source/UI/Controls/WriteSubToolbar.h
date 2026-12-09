@@ -216,9 +216,7 @@ public:
         };
 
         guitarForceButtons.onSelectionChanged = [this](int idx) {
-            static const GuitarForce forces[] = { GuitarForce::None, GuitarForce::Hopo,
-                                                   GuitarForce::Strum, GuitarForce::Tap };
-            if (onGuitarForceChanged) onGuitarForceChanged(forces[idx]);
+            if (onGuitarForceChanged) onGuitarForceChanged(FORCE_ORDER[idx]);
             if (onLaneToolChanged) onLaneToolChanged(false);
             selectView(EditorView::Notes);
         };
@@ -397,9 +395,8 @@ public:
             }
             else if (modifiersEnabled)
             {
-                auto dyn = interactionController.drumDynamic();
-                for (int i = 0; i < (int)std::size(DYNAMIC_ORDER); ++i)
-                    if (DYNAMIC_ORDER[i] == dyn) drumDynamicButtons.setSelectedIndex(i);
+                if (const int i = indexOf(DYNAMIC_ORDER, interactionController.drumDynamic()); i >= 0)
+                    drumDynamicButtons.setSelectedIndex(i);
             }
 
             if (readTomCym)
@@ -420,14 +417,7 @@ public:
 
             if (!noteTypeActive) guitarForceButtons.setSelectedIndex(-1);
             else if (modifiersEnabled)
-            {
-                auto force = interactionController.guitarForce();
-                int forceIdx = 0;
-                if (force == GuitarForce::Hopo) forceIdx = 1;
-                else if (force == GuitarForce::Strum) forceIdx = 2;
-                else if (force == GuitarForce::Tap) forceIdx = 3;
-                guitarForceButtons.setSelectedIndex(forceIdx);
-            }
+                guitarForceButtons.setSelectedIndex(juce::jmax(0, indexOf(FORCE_ORDER, interactionController.guitarForce())));
         }
 
         resized();
@@ -739,14 +729,17 @@ private:
     // Values and labels from one table each, so a dropdown's index cannot mean one division here
     // and another where it is applied.
     static constexpr int STEP_DIVISIONS[] = { 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64 };
-    // Off, then kTuplets.
-    static constexpr int TUPLETS[] = { 0, 3, 5, 7, 9, 11, 13, 15, 17, 19 };
-    static_assert(std::size(TUPLETS) == std::size(kTuplets) + 1, "TUPLETS is Off followed by kTuplets");
+    // Off (0), then kTuplets.
+    static constexpr auto TUPLETS = [] {
+        std::array<int, std::size(kTuplets) + 1> t {};
+        for (size_t i = 0; i < std::size(kTuplets); ++i) t[i + 1] = kTuplets[i];
+        return t;
+    }();
 
-    template <size_t N>
-    static int indexOf(const int (&table)[N], int value)
+    template <typename Table, typename T>
+    static int indexOf(const Table& table, T value)
     {
-        for (size_t i = 0; i < N; ++i) if (table[i] == value) return (int)i;
+        for (size_t i = 0; i < std::size(table); ++i) if (table[i] == value) return (int)i;
         return -1;
     }
 
@@ -764,6 +757,9 @@ private:
     // Soft to loud, the same order as the home-row slots in ModifierSlots.h.
     static constexpr DrumDynamic DYNAMIC_ORDER[] = { DrumDynamic::Ghost, DrumDynamic::Normal,
                                                      DrumDynamic::Accent };
+    // The guitar force keys, left to right.
+    static constexpr GuitarForce FORCE_ORDER[] = { GuitarForce::None, GuitarForce::Hopo,
+                                                   GuitarForce::Strum, GuitarForce::Tap };
 
     // The mock's CSS px (its row is 62px tall).
     static constexpr float ROW_REF = 62.0f;

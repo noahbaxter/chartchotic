@@ -1,4 +1,5 @@
 #include "Shortcuts.h"
+#include "../Utils/SupportPaths.h"
 
 namespace
 {
@@ -105,12 +106,7 @@ Shortcuts::Shortcuts()
 
 juce::File Shortcuts::file()
 {
-    auto dir = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory);
-#if JUCE_MAC
-    return dir.getChildFile("Application Support/Chartchotic/shortcuts.ini");
-#else
-    return dir.getChildFile("Chartchotic/shortcuts.ini");
-#endif
+    return chartchoticSupportDir().getChildFile("shortcuts.ini");
 }
 
 void Shortcuts::reloadIfChanged()

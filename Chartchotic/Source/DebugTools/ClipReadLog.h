@@ -14,6 +14,7 @@
 
 #include <JuceHeader.h>
 #include <memory>
+#include "../Utils/SupportPaths.h"
 
 /*
     Reading the timeline is the part of this plugin with the least to show for itself when it
@@ -46,9 +47,7 @@ namespace ClipReadLog
         if (!s.armed)
         {
             s.armed = true;
-            s.on = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
-                       .getChildFile("Application Support/Chartchotic/clips")
-                       .existsAsFile();
+            s.on = chartchoticSupportDir().getChildFile("clips").existsAsFile();
         }
         return s.on;
     }
@@ -59,8 +58,7 @@ namespace ClipReadLog
 
         static std::unique_ptr<juce::FileLogger> logger = []
         {
-            auto f = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
-                         .getChildFile("Logs/Chartchotic/clips.log");
+            auto f = chartchoticLogDir().getChildFile("clips.log");
             f.getParentDirectory().createDirectory();
             return std::make_unique<juce::FileLogger>(f, "Chartchotic clip reads", 0);
         }();

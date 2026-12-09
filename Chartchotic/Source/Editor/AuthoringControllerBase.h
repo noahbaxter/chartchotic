@@ -462,9 +462,7 @@ protected:
     // Phrases carry no gem and no lane, so they skip both the marker write and the patch.
     bool createPhraseNote(int trackIdx, double qn, double duration, int pitch)
     {
-        auto existing = findNote(trackIdx, qn, pitch);
-        if (existing.noteIndex >= 0 && GridMath::same(existing.startQN, qn))
-            noteEditor.eraseNoteAt(trackIdx, qn, pitch, currentActivePart, -1, currentActiveSkill);
+        eraseMarkerNoteStartingAt(trackIdx, qn, pitch);
         return noteEditor.createNote(trackIdx, qn, pitch, phraseVelocity(pitch), duration);
     }
 
@@ -485,6 +483,14 @@ protected:
     {
         return noteEditor.eraseNoteAt(trackIdx, qn, pitch, currentActivePart, lane,
                                       currentActiveSkill);
+    }
+
+    // Only the marker starting exactly at qn, never one whose body merely covers it.
+    void eraseMarkerNoteStartingAt(int trackIdx, double qn, int pitch)
+    {
+        auto note = findNote(trackIdx, qn, pitch);
+        if (note.noteIndex >= 0 && GridMath::same(note.startQN, qn))
+            eraseMarkerNote(trackIdx, qn, pitch, -1);
     }
 
     // Velocity is the drum dynamic, so this retypes the gem and has to patch like a placement.

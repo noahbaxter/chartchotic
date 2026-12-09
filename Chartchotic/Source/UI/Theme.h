@@ -71,6 +71,13 @@ public:
     static constexpr juce::uint32 blue   = 0xFF3A7BD5;
     static constexpr juce::uint32 orange = 0xFFE8853A;
 
+    // A difficulty's colour by its menu column, Expert first.
+    static inline juce::Colour difficultyColour(int column)
+    {
+        static constexpr juce::uint32 cols[] = { red, orange, yellow, green };
+        return juce::Colour(cols[juce::jlimit(0, (int)std::size(cols) - 1, column)]);
+    }
+
     // The lane band in the LANE pill's art. Deliberately NOT controlSelected: the pill fills
     // with that colour when it is on, so a band painted the same vanished into it exactly when
     // the tool was active. Yellow reads against both that fill and the dark ground.

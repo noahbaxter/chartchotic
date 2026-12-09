@@ -33,4 +33,12 @@ struct PartWindow {
     {
         return difficulties[(int)skill - 1];
     }
+
+    // The part's phrases plus one difficulty's fill activation bands, as the phrase views draw them.
+    SustainWindow phrasesWith(const DifficultyWindow& diff) const
+    {
+        SustainWindow out = phraseWindow;
+        out.insert(out.end(), diff.phraseWindow.begin(), diff.phraseWindow.end());
+        return out;
+    }
 };

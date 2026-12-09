@@ -1,4 +1,5 @@
 #include "AssetController.h"
+#include "../Utils/SupportPaths.h"
 
 void AssetController::init(ToolbarComponent& tb,
                            std::function<void(std::function<void(HighwayComponent&)>)> hwIterator)
@@ -16,13 +17,7 @@ void AssetController::init(ToolbarComponent& tb,
 
 void AssetController::scanBackgrounds()
 {
-#if JUCE_MAC
-    backgroundDirectory = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
-        .getChildFile("Application Support/Chartchotic/backgrounds");
-#elif JUCE_WINDOWS
-    backgroundDirectory = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
-        .getChildFile("Chartchotic/backgrounds");
-#endif
+    backgroundDirectory = chartchoticSupportDir().getChildFile("backgrounds");
 
     backgroundNames.clear();
 
@@ -64,13 +59,7 @@ void AssetController::loadBackground(const juce::String& filename)
 
 void AssetController::scanHighwayTextures()
 {
-#if JUCE_MAC
-    highwayTextureDirectory = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
-        .getChildFile("Application Support/Chartchotic/highways");
-#elif JUCE_WINDOWS
-    highwayTextureDirectory = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
-        .getChildFile("Chartchotic/highways");
-#endif
+    highwayTextureDirectory = chartchoticSupportDir().getChildFile("highways");
 
     highwayTextureNames.clear();
 

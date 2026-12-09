@@ -47,6 +47,12 @@ namespace ChartExportRules
     */
     inline constexpr int kTicksPerQuarter = 960;
 
+    // Any drum part, 4-lane or elite, going by the name it is written under.
+    inline bool isDrumTrackName(const juce::String& trackName)
+    {
+        return trackName.containsIgnoreCase("DRUM");
+    }
+
     /**
         A song's span in the file's own ticks. Membership is decided on the
         rounded tick, not on raw QN: REAPER hands back region edges and the bar

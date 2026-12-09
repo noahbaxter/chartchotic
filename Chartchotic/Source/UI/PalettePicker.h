@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 #include <optional>
 #include "Theme.h"
+#include "FloatingDialog.h"
 #include "ControlConstants.h"
 #include "LookAndFeel/ChartchoticLookAndFeel.h"
 #include "../Visual/Utils/PaletteLanes.h"
@@ -13,7 +14,7 @@
 //
 // Its own window at a fixed size, for the same reason the confirm prompt is: a colour wheel
 // squeezed into a plugin scaled down inside a DAW is not a colour wheel.
-class PalettePicker : public juce::Component,
+class PalettePicker : public FloatingDialog,
                       public juce::FileDragAndDropTarget,
                       private juce::ChangeListener,
                       private juce::Timer
@@ -23,11 +24,9 @@ public:
     // rather than when the window shuts.
     std::function<void()> onChanged;
 
-    PalettePicker()
+    PalettePicker() : FloatingDialog(panelW, panelH)
     {
         setWantsKeyboardFocus(true);
-        setVisible(false);
-        setSize(panelW, panelH);
 
         selector = std::make_unique<juce::ColourSelector>(
             juce::ColourSelector::showColourspace | juce::ColourSelector::showSliders);
@@ -63,18 +62,7 @@ public:
         working = PartPalettes::global().forPart(part);
         selected = 0;
 
-        if (!isOnDesktop())
-            addToDesktop(juce::ComponentPeer::windowIsTemporary
-                         | juce::ComponentPeer::windowHasDropShadow);
-
-        const auto over = owner != nullptr
-                        ? owner->getScreenBounds()
-                        : juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userArea;
-        setBounds(juce::Rectangle<int>(panelW, panelH).withCentre(over.getCentre()));
-
-        setAlwaysOnTop(true);
-        setVisible(true);
-        toFront(true);
+        showCentredOver(owner);
         grabKeyboardFocus();
 
         rebuildHexBoxes();
@@ -86,11 +74,7 @@ public:
 
     void paint(juce::Graphics& g) override
     {
-        const auto panel = getLocalBounds().reduced(1).toFloat();
-        g.setColour(juce::Colour(Theme::panelNeutralBg));
-        g.fillRoundedRectangle(panel, corner);
-        g.setColour(juce::Colour(Theme::textDim).withAlpha(outlineAlpha));
-        g.drawRoundedRectangle(panel, corner, 1.0f);
+        paintPanel(g);
 
         // A bar to grab. The window has no host chrome of its own, so without one there is
         // nothing to move it by, and a colour picker you cannot move covers the thing you are
@@ -110,8 +94,8 @@ public:
         paintCloseButton(g);
 
         paintSwatches(g);
-        paintButton(g, resetBounds(), "Reset", hovered == Hit::Reset);
-        paintButton(g, doneBounds(),  "Done",  hovered == Hit::Done);
+        paintSecondaryButton(g, resetBounds(), "Reset", hovered == Hit::Reset, bodyFontH);
+        paintSecondaryButton(g, doneBounds(),  "Done",  hovered == Hit::Done,  bodyFontH);
 
         // Says the drop will land, and says it in the app's own accent rather than leaving the
         // OS cursor to be the only sign anything is happening.
@@ -245,8 +229,6 @@ private:
     static constexpr float titleFontH = 21.0f;
     static constexpr float labelFontH = 11.0f;
     static constexpr float bodyFontH = 14.0f;
-    static constexpr float corner = 6.0f;
-    static constexpr float outlineAlpha = 0.5f;
     // How far the pad gradient's top sits under the colour that was picked. The stock pairs
     // run about this far apart, so a picked colour gets a gradient of the same character
     // rather than a flat slab.
@@ -348,18 +330,6 @@ private:
                            .toNearestInt(),
                        juce::Justification::centred, false);
         }
-    }
-
-    void paintButton(juce::Graphics& g, juce::Rectangle<int> box, const juce::String& label, bool isHovered)
-    {
-        g.setColour(juce::Colour(Theme::darkBgLighter).withAlpha(isHovered ? 1.0f : 0.6f));
-        g.fillRoundedRectangle(box.toFloat(), corner);
-        g.setColour(juce::Colour(Theme::textDim).withAlpha(0.4f));
-        g.drawRoundedRectangle(box.toFloat(), corner, 1.0f);
-
-        g.setColour(juce::Colour(isHovered ? Theme::textWhite : Theme::textDim));
-        g.setFont(juce::FontOptions().withHeight(bodyFontH));
-        g.drawText(label, box, juce::Justification::centred, false);
     }
 
     // One box per lane holding that lane's colour as hex, and one holding the whole part as
@@ -517,8 +487,7 @@ private:
     void close()
     {
         flushSave();
-        setVisible(false);
-        removeFromDesktop();
+        hideWindow();
         hovered = Hit::None;
         hoveredIndex = -1;
     }

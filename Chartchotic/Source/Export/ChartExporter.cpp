@@ -1,4 +1,6 @@
 #include "ChartExporter.h"
+#include "ChartExportRules.h"
+#include "../Utils/SupportPaths.h"
 
 namespace
 {
@@ -28,9 +30,7 @@ ChartMidiWriter::Result ChartExporter::writeNotesMidi(const TimeRange& range,
 
 juce::File ChartExporter::logFile()
 {
-    return juce::FileLogger::getSystemLogFileFolder()
-             .getChildFile("Chartchotic")
-             .getChildFile("export.log");
+    return chartchoticLogDir().getChildFile("export.log");
 }
 
 void ChartExporter::log(const juce::String& message)
@@ -364,19 +364,21 @@ ChartExporter::ChartName ChartExporter::inferChartName(const TimeRange& range) c
 
     // Disagreement means we do not know, so the field is left empty rather
     // than guessed at from whichever item happened to come first.
-    bool conflict = false;
-    name.artist = consensus(artists, conflict);
-    if (conflict) name.ambiguous.add("artist");
-    name.album = consensus(albums, conflict);
-    if (conflict) name.ambiguous.add("album");
-    name.track = consensus(tracks, conflict);
-    if (conflict) name.ambiguous.add("track");
-    name.title = consensus(titles, conflict);
-    if (conflict) name.ambiguous.add("title");
-    name.genre = consensus(genres, conflict);
-    if (conflict) name.ambiguous.add("genre");
-    name.year = consensus(years, conflict);
-    if (conflict) name.ambiguous.add("year");
+    const struct { const char* field; const juce::StringArray& votes; juce::String& out; } fields[] = {
+        { "artist", artists, name.artist },
+        { "album",  albums,  name.album },
+        { "track",  tracks,  name.track },
+        { "title",  titles,  name.title },
+        { "genre",  genres,  name.genre },
+        { "year",   years,   name.year },
+    };
+
+    for (const auto& f : fields)
+    {
+        bool conflict = false;
+        f.out = consensus(f.votes, conflict);
+        if (conflict) name.ambiguous.add(f.field);
+    }
 
     return name;
 }
@@ -393,6 +395,9 @@ namespace
     const char* kStringRenderKeys[] = { "RENDER_FILE", "RENDER_PATTERN", "RENDER_FORMAT", nullptr };
 
     constexpr int kRenderActionId = 41824;   // render with last settings, auto-close
+
+    // Room for any string render setting: a full output path, a pattern, a format code.
+    constexpr int kRenderSettingBufferSize = 4096;
 }
 
 ChartExporter::RenderResult ChartExporter::renderSongAudio(const TimeRange& range,
@@ -421,29 +426,24 @@ ChartExporter::RenderResult ChartExporter::renderSongAudio(const TimeRange& rang
     std::vector<juce::String> stringBackup;
     for (int i = 0; kStringRenderKeys[i]; ++i)
     {
-        char buf[4096] = {};
+        char buf[kRenderSettingBufferSize] = {};
         apis.GetSetProjectInfo_String(proj, kStringRenderKeys[i], buf, false);
         stringBackup.push_back(juce::String(juce::CharPointer_UTF8(buf)));
     }
+
+    auto setString = [&](const char* key, const juce::String& value)
+    {
+        std::vector<char> buf(kRenderSettingBufferSize, 0);
+        value.copyToUTF8(buf.data(), (int)buf.size());
+        return apis.GetSetProjectInfo_String(proj, key, buf.data(), true);
+    };
 
     auto restore = [&]()
     {
         for (int i = 0; kNumericRenderKeys[i]; ++i)
             apis.GetSetProjectInfo(proj, kNumericRenderKeys[i], numericBackup[(size_t)i], true);
         for (int i = 0; kStringRenderKeys[i]; ++i)
-        {
-            auto copy = stringBackup[(size_t)i];
-            std::vector<char> buf(4096, 0);
-            copy.copyToUTF8(buf.data(), (int)buf.size());
-            apis.GetSetProjectInfo_String(proj, kStringRenderKeys[i], buf.data(), true);
-        }
-    };
-
-    auto setString = [&](const char* key, const juce::String& value)
-    {
-        std::vector<char> buf(4096, 0);
-        value.copyToUTF8(buf.data(), (int)buf.size());
-        return apis.GetSetProjectInfo_String(proj, key, buf.data(), true);
+            setString(kStringRenderKeys[i], stringBackup[(size_t)i]);
     };
 
     // --- configure ----------------------------------------------------------
@@ -526,7 +526,7 @@ juce::StringPairArray ChartExporter::songIniValues(const TimeRange& range,
     values.set("icon", options.icon);
 
     const bool hasDrums = std::any_of(midi.trackNames.begin(), midi.trackNames.end(),
-                                      [](const juce::String& t) { return t.containsIgnoreCase("DRUM"); });
+                                      ChartExportRules::isDrumTrackName);
     if (hasDrums)
     {
         // Both written, always, and pro is the default for anything that is
@@ -655,6 +655,14 @@ juce::Array<juce::File> ChartExporter::artworkSearchPaths(const TimeRange& range
     return paths;
 }
 
+namespace
+{
+    void logResult(bool ok, const juce::String& message)
+    {
+        ChartExporter::log(juce::String("[export] ") + (ok ? "OK " : "FAILED ") + message);
+    }
+}
+
 ChartExporter::StagedChart ChartExporter::stageChart(const SongExport& song)
 {
     const auto& options = song.options;
@@ -695,7 +703,7 @@ ChartExporter::StagedChart ChartExporter::stageChart(const SongExport& song)
     log("=== export: " + options.folderName + (options.packAsSng ? " (.sng)" : " (folder)") + " ===");
 
     auto midi = writeNotesMidi(song.range, staged.staging, options.title);
-    log(juce::String("[export] ") + (midi.ok ? "OK " : "FAILED ") + midi.message);
+    logResult(midi.ok, midi.message);
     if (midi.detail.isNotEmpty()) log(midi.detail.trimEnd());
     if (!midi.ok)
     {
@@ -739,7 +747,7 @@ ChartExporter::StagedChart ChartExporter::stageChart(const SongExport& song)
     if (!options.packAsSng)
     {
         auto ini = writeSongIni(staged.staging, staged.iniValues);
-        log(juce::String("[export] ") + (ini.ok ? "OK " : "FAILED ") + ini.message);
+        logResult(ini.ok, ini.message);
     }
 
     staged.needsAudio = options.renderAudio;
@@ -768,7 +776,7 @@ void ChartExporter::finishChart(StagedChart& staged)
         entries.push_back({ file.getFileName().toLowerCase(), file });
 
     auto packed = SngPacker::pack(staged.destination, staged.iniValues, entries);
-    log(juce::String("[export] ") + (packed.ok ? "OK " : "FAILED ") + packed.message);
+    logResult(packed.ok, packed.message);
 
     staged.staging.deleteRecursively();
     if (!packed.ok) staged.failure = packed.message;
@@ -807,7 +815,7 @@ ChartExporter::BatchOutcome ChartExporter::runBatch(const std::vector<SongExport
         if (stopped) { ++skipped; continue; }
 
         auto result = renderSongAudio(chart.range, chart.staging, chart.options->audioFormatCode);
-        log(juce::String("[export] ") + (result.ok ? "OK " : "FAILED ") + result.message);
+        logResult(result.ok, result.message);
         if (result.ok) ++rendered;
         else
         {

@@ -4,6 +4,7 @@
 #include <set>
 #include <vector>
 #include "Theme.h"
+#include "ControlConstants.h"
 
 // The part menu's grid: a row per part, a column per difficulty. A flat tab heads each column
 // and a thin one sits between each part's name and its cells; clicking a tab takes the whole
@@ -51,9 +52,9 @@ public:
             const auto tab = columnTab(c);
             g.setColour(tabColour(hovered == Hit { Kind::ColumnTab, -1, c }));
             g.fillRoundedRectangle(tab, px(tabCornerRef));
-            g.setColour(difficultyColour(c));
+            g.setColour(Theme::difficultyColour(c));
             g.setFont(Theme::menuFont(tabFontRef, scale).boldened());
-            g.drawText(letters[c], tab, juce::Justification::centred, false);
+            g.drawText(difficultyLetter(c), tab, juce::Justification::centred, false);
         }
 
         for (int r = 0; r < (int)rows.size(); ++r)
@@ -133,8 +134,7 @@ private:
         bool operator==(const Hit& o) const { return kind == o.kind && row == o.row && column == o.column; }
     };
 
-    static constexpr int columns = 4;
-    static constexpr const char* letters[columns] = { "X", "H", "M", "E" };
+    static constexpr int columns = difficultyCount;
 
     std::vector<Row> rows;
     std::set<int> lit;
@@ -167,12 +167,6 @@ private:
     static constexpr float dimAlpha = 0.55f;
 
     float px(float ref) const { return ref * scale; }
-
-    static juce::Colour difficultyColour(int c)
-    {
-        static const juce::uint32 cols[] = { Theme::red, Theme::orange, Theme::yellow, Theme::green };
-        return juce::Colour(cols[c]);
-    }
 
     static juce::Colour tabColour(bool hot) { return juce::Colour(hot ? Theme::menuTabHot : Theme::menuTab); }
 
@@ -240,7 +234,7 @@ private:
         const float radius = cell.getHeight() * 0.5f;
         if (on)
         {
-            g.setColour(difficultyColour(c));
+            g.setColour(Theme::difficultyColour(c));
             g.fillRoundedRectangle(cell, radius);
             if (hot)
             {
@@ -255,10 +249,10 @@ private:
             g.fillRoundedRectangle(cell, radius);
             g.setColour(juce::Colour(hot ? Theme::menuCaption : Theme::menuCellRing));
             g.drawRoundedRectangle(cell.reduced(0.5f), radius - 0.5f, 1.0f);
-            g.setColour(difficultyColour(c));
+            g.setColour(Theme::difficultyColour(c));
         }
         g.setFont(Theme::menuFont(cellFontRef, scale).boldened());
-        g.drawText(letters[c], cell, juce::Justification::centred, false);
+        g.drawText(difficultyLetter(c), cell, juce::Justification::centred, false);
     }
 
     void setHovered(Hit h)
