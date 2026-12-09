@@ -151,6 +151,7 @@ void DebugEditorController::buildStandaloneFrameData(HighwayFrameData& out,
     out.eventMarkers = TempoTimeSignatureEventHelper::buildTempoEventMarkers(tempoTimeSigMap, cursorPPQ, ppqToTime);
     out.windowStartTime = 0.0;
     out.windowEndTime = displayWindowTimeSeconds;
+    out.windowOriginTime = ppqToTime(cursorPPQ.toDouble());
     out.isPlaying = playbackController.isPlaying();
 
     bool isProDrums = (int)statePtr->getProperty("drumType") == 2;

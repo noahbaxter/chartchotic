@@ -16,9 +16,13 @@
 //     --write             write mode on
 //     --edit              edit (select) submode instead of draw
 //     --flam              the flam tool armed (elite drums)
-//     --reaper-ui         the REAPER-only UI on (Export, waveform layer and footer button)
-//     --waveform          with --reaper-ui, the footer's waveform on (its focus and gain show)
-//     --mapped A,B        with --reaper-ui, only these parts mapped on the Tracks page; the rest
+//     --reaper            as if hosted in REAPER: Export, the waveform layer and footer button,
+//                         and a sample project's tracks on the Tracks page and part menu
+//     --audio FILE        with --reaper, the waveform layer on and drawn from FILE (wav, flac,
+//                         ogg, mp3, aiff) starting at the chart's time 0, laid out through the
+//                         chart's tempo map so hits sit under their notes, since standalone
+//                         plays the whole chart at its first tempo
+//     --mapped A,B        with --reaper, only these parts mapped on the Tracks page; the rest
 //                         are offered to add
 //     --view V           notes | phrase | sections | tempo
 //     --strip 0|1         utility strip shown (default 1)
@@ -31,7 +35,7 @@
 //     --picker-diffs XH   the difficulty picker in multi-select, these difficulties on
 //     --open WHICH        open a menu: parts, layers, look, tracks, settings, audio
 //                         (layers:GROUP picks a group, e.g. layers:timing), or waveform, the
-//                         footer's panel (needs --reaper-ui). With --reaper-ui the part menu
+//                         footer's panel (needs --reaper). With --reaper the part menu
 //                         and the waveform panel show a sample project's tracks
 //     --speed RATE        REAPER's playrate as the header shows it (REAPER-only, so faked here)
 //     --no-keep-pitch     with --speed, keep pitch off
@@ -44,9 +48,11 @@ class EditorRenderHarness
 {
 public:
     // Loads as the standalone chart picker does, then keeps only the named parts' highways, in
-    // the order given. An empty list keeps every part the file has.
+    // the order given. An empty list keeps every part the file has. Hands back the chart's tempo
+    // map, which standalone itself ignores, for laying audio out under the notes.
     static void loadChart(ChartchoticAudioProcessorEditor& ed, const juce::String& name,
-                          const juce::StringArray& parts, const juce::String& asPart)
+                          const juce::StringArray& parts, const juce::String& asPart,
+                          TempoTimeSignatureMap& tempoOut)
     {
         auto& d = ed.debug;
         // A path to a .mid anywhere joins the picker's list, as if it were bundled.
@@ -68,6 +74,7 @@ public:
             juce::MemoryBlock data;
             file.loadFileAsData(data);
             auto chart = DebugMidiFilePlayer::loadMidiFile((const char*)data.getData(), (int)data.getSize());
+            tempoOut = chart.tempoMap;
 
             juce::StringArray found;
             for (auto p : chart.foundParts) found.add(getPartDisplayName(p));
@@ -242,11 +249,101 @@ public:
         ed.resized();
     }
 
-    // The footer's waveform switched on, so its focus and gain show. Footer only: the harness
-    // has no REAPER audio to draw.
-    static void setWaveformOn(ChartchoticAudioProcessorEditor& ed, bool on)
+    // Where a quarter note falls in the song's own seconds, by the chart's tempo map.
+    static double songSeconds(const TempoTimeSignatureMap& tempo, double qn, double fallbackBpm)
     {
-        if (on) ed.footer.setWaveformOn(true);
+        double seconds = 0.0, at = 0.0, bpm = tempo.empty() ? fallbackBpm : tempo.begin()->second.bpm;
+        for (const auto& [ppq, ev] : tempo)
+        {
+            const double pos = ppq.toDouble();
+            if (pos >= qn) break;
+            seconds += (pos - at) * 60.0 / bpm;
+            at = pos;
+            bpm = ev.bpm;
+        }
+        return seconds + (qn - at) * 60.0 / bpm;
+    }
+
+    // A file's audio reduced to the peaks REAPER's accessor would have given the pool: resampled
+    // to the read rate, folded to two channels, and run through the same band splitter. Laid out
+    // on standalone's clock, which holds the chart's first tempo throughout, rather than the
+    // song's, so a hit lands under its note.
+    static bool loadPeaks(ChartchoticAudioProcessorEditor& ed, const juce::File& file,
+                          const TempoTimeSignatureMap& tempo, Waveform::Peaks& peaks)
+    {
+        const double standaloneBpm = ed.debug.playbackController.getBPM();
+        juce::AudioFormatManager formats;
+        formats.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
+        if (reader == nullptr) return false;
+
+        const int inChannels = (int)reader->numChannels;
+        juce::AudioBuffer<float> in(inChannels, (int)reader->lengthInSamples);
+        reader->read(&in, 0, in.getNumSamples(), 0, true, true);
+
+        const double ratio = reader->sampleRate / Waveform::READ_SAMPLE_RATE;
+        const int frames = (int)(in.getNumSamples() / ratio);
+        juce::AudioBuffer<float> out(Waveform::MAX_CHANNELS, frames);
+        for (int c = 0; c < Waveform::MAX_CHANNELS; ++c)
+        {
+            juce::LagrangeInterpolator resampler;
+            resampler.process(ratio, in.getReadPointer(juce::jmin(c, inChannels - 1)),
+                              out.getWritePointer(c), frames);
+        }
+
+        // Standalone seconds to song samples: a bucket spans whatever stretch of audio its beats
+        // cover in the song, more than a bucket's worth where the song is faster than standalone.
+        auto sampleAt = [&](double standaloneSeconds)
+        {
+            const double qn = standaloneSeconds * standaloneBpm / 60.0;
+            return juce::jlimit(0, frames, (int)std::llround(songSeconds(tempo, qn, standaloneBpm)
+                                                             * Waveform::READ_SAMPLE_RATE));
+        };
+        int buckets = 0;
+        while (sampleAt((buckets + 1) * Waveform::SECONDS_PER_PEAK) < frames) ++buckets;
+
+        peaks.reset(inChannels, 0.0);
+        peaks.allocateSeconds(buckets * Waveform::SECONDS_PER_PEAK);
+        Waveform::BandSplitter bands;
+        bands.reset();
+        for (int b = 0; b < buckets; ++b)
+        {
+            const int from = sampleAt(b * Waveform::SECONDS_PER_PEAK);
+            const int count = juce::jmax(1, sampleAt((b + 1) * Waveform::SECONDS_PER_PEAK) - from);
+            Waveform::Peak frame[Waveform::MAX_CHANNELS];
+            for (int c = 0; c < Waveform::MAX_CHANNELS; ++c)
+            {
+                const float* s = out.getReadPointer(c, from);
+                float lo = 0.0f, hi = 0.0f;
+                double sumSquares = 0.0;
+                for (int i = 0; i < count; ++i)
+                {
+                    lo = juce::jmin(lo, s[i]);
+                    hi = juce::jmax(hi, s[i]);
+                    sumSquares += (double)s[i] * (double)s[i];
+                }
+                frame[c] = { lo, hi, (float)std::sqrt(sumSquares / count) };
+            }
+            for (int i = 0; i < count; ++i)
+                bands.push(0.5f * (out.getSample(0, from + i) + out.getSample(1, from + i)));
+            peaks.writeFrame(b, frame, bands.take());
+        }
+        return true;
+    }
+
+    // The waveform layer on, as the layers menu would switch it, so the footer button follows.
+    static void setWaveformLayer(ChartchoticAudioProcessorEditor& ed)
+    {
+        ed.views[ed.viewMode].set(ViewLayers::Layer::Waveform, ViewLayers::Surface::Highway, true);
+        ed.applyView();
+    }
+
+    // Every highway pointed at the peaks. After the last frame, because each frame re-points
+    // them at the pool, which outside REAPER has nothing.
+    static void setWaveformPeaks(ChartchoticAudioProcessorEditor& ed, const Waveform::Peaks& peaks)
+    {
+        for (int i = 0; i < ed.activeSlotCount; ++i)
+            ed.slots[(size_t)i].highway->setWaveformPeaks(&peaks);
     }
 
     // The flam tool armed, as clicking the write row's Flam key does.
@@ -288,7 +385,8 @@ int main(int argc, char** argv)
     int w = 1200, h = 760, frames = 4;
     float scale = 2.0f;
     double beat = 0.0, stripStart = 0.0, stripSpan = 0.0;
-    bool write = false, edit = false, strip = true, flam = false, reaperUi = false, waveformOn = false;
+    bool write = false, edit = false, strip = true, flam = false, reaperUi = false;
+    juce::String audioPath;
     std::vector<std::pair<juce::String, juce::String>> sets;
 
     for (int i = 1; i < argc; ++i)
@@ -304,8 +402,8 @@ int main(int argc, char** argv)
         else if (a == "--write")  write = true;
         else if (a == "--edit")   edit = true;
         else if (a == "--flam")   flam = true;
-        else if (a == "--reaper-ui") reaperUi = true;
-        else if (a == "--waveform")  waveformOn = true;
+        else if (a == "--reaper") reaperUi = true;
+        else if (a == "--audio")  audioPath = next();
         else if (a == "--mapped")    mapped.addTokens(next(), ",", "");
         else if (a == "--strip-view") { stripStart = next().getDoubleValue(); stripSpan = next().getDoubleValue(); }
         else if (a == "--view")   view = next();
@@ -348,7 +446,8 @@ int main(int argc, char** argv)
         dynamic_cast<ChartchoticAudioProcessorEditor*>(processor->createEditor()));
     editor->setSize(w, h);
 
-    if (chart.isNotEmpty()) EditorRenderHarness::loadChart(*editor, chart, parts, asPart);
+    TempoTimeSignatureMap tempo;
+    if (chart.isNotEmpty()) EditorRenderHarness::loadChart(*editor, chart, parts, asPart, tempo);
     EditorRenderHarness::setBeat(*editor, beat);
     EditorRenderHarness::setStrip(*editor, strip);
     EditorRenderHarness::setStripView(*editor, stripStart, stripSpan);
@@ -356,8 +455,16 @@ int main(int argc, char** argv)
     EditorRenderHarness::setPickers(*editor, pickerFound, pickerOn, pickerDiffs);
     EditorRenderHarness::setFlam(*editor, flam);
     EditorRenderHarness::setReaperUi(*editor, reaperUi, mapped);
-    EditorRenderHarness::setWaveformOn(*editor, waveformOn);
+    Waveform::Peaks peaks;
+    if (audioPath.isNotEmpty())
+    {
+        const auto file = juce::File::getCurrentWorkingDirectory().getChildFile(audioPath);
+        if (!reaperUi) { std::cerr << "--audio needs --reaper\n"; return 2; }
+        if (!EditorRenderHarness::loadPeaks(*editor, file, tempo, peaks)) { std::cerr << "could not read " << audioPath << "\n"; return 2; }
+        EditorRenderHarness::setWaveformLayer(*editor);
+    }
     EditorRenderHarness::step(*editor, frames);
+    if (audioPath.isNotEmpty()) EditorRenderHarness::setWaveformPeaks(*editor, peaks);
     EditorRenderHarness::setSpeed(*editor, speed, keepPitch);
     EditorRenderHarness::openMenu(*editor, openWhich);
     juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
