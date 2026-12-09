@@ -17,6 +17,9 @@
 //     --strip 0|1         utility strip shown (default 1)
 //     --set KEY=VALUE     a property on the plugin's state tree before the editor opens (repeatable)
 //     --frames N          frames stepped before the snapshot (default 4)
+//     --picker-parts A,B  the header's part picker in multi-select, as REAPER discovery fills it
+//     --picker-on A,B     which of those are switched on (default: all)
+//     --picker-diffs XH   the difficulty picker in multi-select, these difficulties on
 
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
@@ -85,6 +88,37 @@ public:
 
     static void setStrip(ChartchoticAudioProcessorEditor& ed, bool on) { ed.setUtilityStripVisible(on); }
 
+    // The header's part and difficulty pickers as REAPER mode drives them: what discovery found,
+    // what is switched on. Only the pickers change; the highways stay as loaded.
+    static void setPickers(ChartchoticAudioProcessorEditor& ed, const juce::StringArray& found,
+                           const juce::StringArray& on, const juce::String& diffs)
+    {
+        auto byName = [](const juce::String& n) -> std::optional<Part> {
+            for (int i = (int)Part::GUITAR; i <= (int)Part::EVENTS; ++i)
+                if (getPartDisplayName((Part)i).equalsIgnoreCase(n)) return (Part)i;
+            std::cerr << "unknown part " << n << "\n";
+            std::exit(2);
+        };
+        if (!found.isEmpty())
+        {
+            std::vector<Part> parts;
+            for (const auto& n : found) parts.push_back(*byName(n));
+            ed.toolbar.setDiscoveredParts(parts);
+            std::set<Part> enabled;
+            for (const auto& n : (on.isEmpty() ? found : on)) enabled.insert(*byName(n));
+            ed.toolbar.setEnabledParts(enabled);
+        }
+        if (diffs.isNotEmpty())
+        {
+            std::set<SkillLevel> skills;
+            for (auto c : diffs)
+                skills.insert(c == 'X' ? SkillLevel::EXPERT : c == 'H' ? SkillLevel::HARD
+                            : c == 'M' ? SkillLevel::MEDIUM : SkillLevel::EASY);
+            ed.toolbar.enableMultiDifficultyMode(true);
+            ed.toolbar.setEnabledDifficulties(skills);
+        }
+    }
+
     static void step(ChartchoticAudioProcessorEditor& ed, int frames)
     {
         for (int i = 0; i < frames; ++i)
@@ -109,7 +143,8 @@ int main(int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI gui;
 
     juce::String outPath, chart, view = "notes";
-    juce::StringArray parts;
+    juce::StringArray parts, pickerFound, pickerOn;
+    juce::String pickerDiffs;
     int w = 1200, h = 760, frames = 4;
     float scale = 2.0f;
     double beat = 0.0;
@@ -130,6 +165,9 @@ int main(int argc, char** argv)
         else if (a == "--view")   view = next();
         else if (a == "--strip")  strip = next().getIntValue() != 0;
         else if (a == "--frames") frames = next().getIntValue();
+        else if (a == "--picker-parts") pickerFound.addTokens(next(), ",", "");
+        else if (a == "--picker-on")    pickerOn.addTokens(next(), ",", "");
+        else if (a == "--picker-diffs") pickerDiffs = next();
         else if (a == "--set")
         {
             const auto kv = next();
@@ -157,6 +195,7 @@ int main(int argc, char** argv)
     EditorRenderHarness::setBeat(*editor, beat);
     EditorRenderHarness::setStrip(*editor, strip);
     EditorRenderHarness::setWrite(*editor, write, edit, view);
+    EditorRenderHarness::setPickers(*editor, pickerFound, pickerOn, pickerDiffs);
     EditorRenderHarness::step(*editor, frames);
 
     const auto image = editor->createComponentSnapshot(editor->getLocalBounds(), true, scale);
