@@ -50,6 +50,12 @@ public:
                  float farFadeEnd, float farFadeLen, float farFadeCurve,
                  float posEnd, bool geometryOnly = false);
 
+    /** Same, in colours handed in rather than read from PartPalettes, which belongs to the
+        message thread. The off-thread bake must use this. */
+    void rebuild(const LaneColours::Palette& palette, int width, int height, int overflow,
+                 float farFadeEnd, float farFadeLen, float farFadeCurve,
+                 float posEnd, bool geometryOnly = false);
+
     /** Invalidate cached state so the next rebuild() is not skipped. */
     void invalidate() { cached.width = -1; prebaked.valid = false; }
 

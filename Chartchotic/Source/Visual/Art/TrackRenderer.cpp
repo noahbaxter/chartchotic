@@ -26,7 +26,7 @@ static int strikeGroupKey(Part part, int lane);   // defined below; used by lane
 // PNG's vertical gradient. Declared here so BOTH the bemani overlay and the baked perspective
 // strikeline colour their pads from the one part-aware (elite-aware) source.
 struct PadColours { juce::Colour top, bottom; };
-static PadColours strikePadColours(Part part, int lane);   // defined below
+static PadColours strikePadColours(const LaneColours::Palette& palette, Part part, int lane);   // defined below
 
 static float strikelineArcY(const LaneCorners& e, float x)
 {
@@ -121,7 +121,8 @@ void TrackRenderer::paintBemaniOverlay(juce::Graphics& g, int viewportWidth, int
             // strikePadColours is part-aware -- elite reads its 8-lane tint table -- so it colours
             // all 8 elite pads correctly and matches the gems. (Was a hardcoded 4/5-colour array
             // indexed by i, which read out of bounds past lane 3 for elite's 8 lanes.)
-            juce::Colour padCol = strikePadColours(activePart, i + 1).bottom;
+            juce::Colour padCol = strikePadColours(PartPalettes::global().forPart(activePart),
+                                                   activePart, i + 1).bottom;
 
             float cx = leftX + ((float)i + 0.5f) / (float)numCols * fbWidth;
             float pw = colW - inset * 2.0f;
@@ -403,13 +404,19 @@ void TrackRenderer::rebuild(int width, int height, int overflow,
                                float farFadeEnd, float farFadeLen, float farFadeCurve,
                                float posEnd, bool geometryOnly)
 {
+    rebuild(PartPalettes::global().forPart(activePart), width, height, overflow,
+            farFadeEnd, farFadeLen, farFadeCurve, posEnd, geometryOnly);
+}
+
+void TrackRenderer::rebuild(const LaneColours::Palette& palette, int width, int height, int overflow,
+                               float farFadeEnd, float farFadeLen, float farFadeCurve,
+                               float posEnd, bool geometryOnly)
+{
     if (width <= 0 || height <= 0) return;
 
     // Skip if nothing changed. The palette counts as "something": the strikeline is painted
     // in it, and a bake made in another part's colours is as stale as one made at another
     // size, however unchanged the geometry is.
-    const auto& palette = PartPalettes::global().forPart(activePart);
-
     if (width == cached.width && height == cached.height && overflow == cached.overflow &&
         posEnd == cached.posEnd && farFadeEnd == cached.fadeEnd &&
         farFadeLen == cached.fadeLen && farFadeCurve == cached.fadeCurve &&
@@ -618,7 +625,7 @@ static int strikeGroupKey(Part part, int lane)
 // one: a lane whose gem is a cymbal still sits on its drum's pad, so recolouring a cymbal
 // leaves the strikeline where it was. Which hue a lane wears comes from AssetManager, the
 // same answer the gems use, so the pad and the gem on it cannot disagree.
-static PadColours strikePadColours(Part part, int lane)
+static PadColours strikePadColours(const LaneColours::Palette& palette, Part part, int lane)
 {
     using namespace FretColour;
 
@@ -631,7 +638,6 @@ static PadColours strikePadColours(Part part, int lane)
                                       == PositionConstants::DrumLaneTint::None)
         return none;
 
-    const auto& palette = PartPalettes::global().forPart(part);
     return pad(palette.padFor(AssetManager::laneHue((uint)lane, part)));
 }
 
@@ -776,7 +782,7 @@ void TrackRenderer::bakeStrikelinePadsPerspective(int w, int h, int overflow, bo
             pad.nearEdge.push_back({ xn, arcY(eN, xn) });
         }
 
-        auto pc = strikePadColours(activePart, gi);
+        auto pc = strikePadColours(cached.palette, activePart, gi);
         pad.baseColour = pc.top;
         pad.bottomColour = pc.bottom;
         pads.push_back(pad);

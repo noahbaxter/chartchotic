@@ -97,6 +97,10 @@ public:
         std::copy_n(guitarLaneCoords, guitarLaneCount, gLanes.begin());
         std::copy_n(drumLaneCoords, drumLaneCount, dLanes.begin());
 
+        // PartPalettes is written by the picker on this thread, so the bake gets copies.
+        const auto guitarPalette = PartPalettes::global().forPart(Part::GUITAR);
+        const auto drumPalette   = PartPalettes::global().forPart(Part::DRUMS);
+
         // Copy texture settings to scratch renderer before spawning thread
         renderer.textureScale = texScale;
         renderer.textureOpacity = texOpacity;
@@ -110,7 +114,7 @@ public:
         bakeThread = std::thread([this, &renderer, sizes = std::move(sizes),
                                   farFadeEnd, farFadeLen, farFadeCurve, posEnd,
                                   gLanes, dLanes, guitarLaneCount, drumLaneCount,
-                                  requestGen, aliveFlag,
+                                  guitarPalette, drumPalette, requestGen, aliveFlag,
                                   onComplete = std::move(onComplete)]() mutable {
             std::vector<Entry> staged;
             staged.reserve(sizes.size());
@@ -121,7 +125,8 @@ public:
                 e.size = size;
                 bakeInto(renderer, e.guitar, e.drums, size,
                          farFadeEnd, farFadeLen, farFadeCurve, posEnd,
-                         gLanes.data(), guitarLaneCount, dLanes.data(), drumLaneCount);
+                         gLanes.data(), guitarLaneCount, dLanes.data(), drumLaneCount,
+                         guitarPalette, drumPalette);
                 staged.push_back(std::move(e));
             }
 
@@ -203,7 +208,8 @@ private:
                          const BakeSize& size,
                          float farFadeEnd, float farFadeLen, float farFadeCurve, float posEnd,
                          const PositionConstants::NormalizedCoordinates* guitarLaneCoords, int guitarLaneCount,
-                         const PositionConstants::NormalizedCoordinates* drumLaneCoords, int drumLaneCount)
+                         const PositionConstants::NormalizedCoordinates* drumLaneCoords, int drumLaneCount,
+                         const LaneColours::Palette& guitarPalette, const LaneColours::Palette& drumPalette)
     {
         auto bakeOne = [&](bool isDrums, BakedTrack& out) {
             // One bake per board shape, painted in that shape's canonical part. Which colours
@@ -212,6 +218,7 @@ private:
             auto* coords = isDrums ? drumLaneCoords : guitarLaneCoords;
             int count = isDrums ? drumLaneCount : guitarLaneCount;
             int ov = isDrums ? size.overflowDrums : size.overflowGuitar;
+            const auto& palette = isDrums ? drumPalette : guitarPalette;
             renderer.setLaneCoords(coords, count);
             renderer.invalidate();
 
@@ -220,14 +227,14 @@ private:
             // stops interpolating.
             const auto pxX = [&](int v) { return juce::jmax(1, (int)std::lround(v * size.scaleX)); };
             const auto pxY = [&](int v) { return juce::jmax(1, (int)std::lround(v * size.scaleY)); };
-            renderer.rebuild(pxX(size.width), pxY(size.height), pxY(ov),
+            renderer.rebuild(palette, pxX(size.width), pxY(size.height), pxY(ov),
                              farFadeEnd, farFadeLen, farFadeCurve, posEnd);
 
             out.fadedTrack = renderer.getFadedTrackImage().createCopy();
             for (int i = 0; i < TrackRenderer::NUM_LAYERS; i++)
                 out.layers[i] = renderer.getLayerImage((TrackRenderer::Layer)i).createCopy();
             out.overflow = ov;
-            out.palette = PartPalettes::global().forPart(renderer.activePart);
+            out.palette = palette;
             out.valid = true;
         };
 
