@@ -6,7 +6,7 @@ Work from the top.
 
 ## Up Next
 
-- **Header redesign polish (1.4 follow-ups).** Small things found testing `feature/header-redesign` in REAPER.
+- **Header redesign polish (1.5 follow-ups).** Small things found testing `feature/header-redesign` in REAPER.
   - Footer metronome and waveform buttons: when on, the icon takes the highlight colour too, not only the bar under it.
   - Settings > Framerate: the picked value fills coral like every other pick-one.
   - Part menu: a hovered difficulty cell or tab draws behind the drum rules' top border. Raise it, or stop the hover running into the rules.

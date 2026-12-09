@@ -1,7 +1,10 @@
 # Changelog
 
-## 1.4.0
+## 1.5.0
 [DRAFT] [TODO: headline line, like 1.3.0's]
+
+### Before You Update
+- **AU users** - The AU is now an audio effect instead of a MIDI effect, so it can read track audio. Projects saved with the 1.3 AU need it added again. VST3 projects carry over as they are. [DRAFT: confirm the AU reload in REAPER]
 
 ### Header
 - **Read / Write / Mark** - One switch for what you're doing: reading the chart, writing notes, or marking phrases, sections and tempo. Each mode keeps its own layers.
