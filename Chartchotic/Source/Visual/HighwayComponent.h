@@ -369,14 +369,7 @@ private:
 
 #ifdef DEBUG
 public:
-    static constexpr bool showDebugColour = false;
-    static constexpr bool showClickZones = false;
-    mutable float debugLastHitY = -1.0f;
-    mutable double debugLastResolvedQN = 0.0;
-    mutable int debugLastLane = -1;
     double debugTrackRender_us = 0.0;
     double debugHighwayPaint_us = 0.0;
-private:
-    juce::Colour debugColour;
 #endif
 };

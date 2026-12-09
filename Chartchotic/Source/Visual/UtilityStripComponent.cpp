@@ -831,11 +831,10 @@ int UtilityStripComponent::stickyIndex(const View& v) const
     return -1;
 }
 
-juce::Rectangle<int> UtilityStripComponent::sectionRowBounds(size_t index, const View& v) const
+juce::Rectangle<int> UtilityStripComponent::sectionRowBounds(size_t index) const
 {
     // Only names that made it onto the map: one that gave way has no row to hit, or hovering
     // where it would have been lit a section the pointer was not on.
-    juce::ignoreUnused(v);
     if (index >= framePlates.size()) return {};
     auto plate = framePlates[index];
     if (plate.isEmpty()) return {};
@@ -849,13 +848,12 @@ int UtilityStripComponent::sectionHeaderAt(juce::Point<int> p) const
     // Only where names are drawn. Hidden names still had rows to hit, so the pointer lit a
     // section somewhere other than the line it had snapped to: two lines lit at once.
     if (sections == nullptr || !sectionNamesShown()) return -1;
-    auto v = visibleRange();
     const auto& list = sections->getSections();
 
     // No range check: the pinned section's line sits outside the view while its label is
     // still on screen, and skipping it would make that label unclickable.
     for (size_t i = 0; i < list.size(); ++i)
-        if (sectionRowBounds(i, v).contains(p)) return (int)i;
+        if (sectionRowBounds(i).contains(p)) return (int)i;
     return -1;
 }
 
@@ -1350,7 +1348,6 @@ void UtilityStripComponent::drawSections(juce::Graphics& g, const View& v) const
 std::vector<PhraseMath::Kind> UtilityStripComponent::phraseColumns() const
 {
     using Kind = PhraseMath::Kind;
-    using L = ViewLayers::Layer;
     if (editorView == EditorView::StarPower) return { Kind::StarPower };
     if (editorView != EditorView::Phrase)    return {};
     return shownPhraseKinds();
@@ -1413,7 +1410,7 @@ void UtilityStripComponent::drawPhraseBands(juce::Graphics& g, const View& v) co
                 const float yEnd = (float)yForQN(span.endQN, v);
                 const float yStart = (float)yForQN(span.startQN, v);
                 if (yStart < top || yEnd > bottom) continue;
-                g.setColour(phraseColour(kind, span.startQN, src.part).withMultipliedAlpha(PHRASE_BAND_ALPHA));
+                g.setColour(phraseColour(kind, src.part).withMultipliedAlpha(PHRASE_BAND_ALPHA));
                 g.fillRect(x0, yEnd, sourceW, yStart - yEnd);
             }
     }
@@ -1445,15 +1442,13 @@ std::vector<double> UtilityStripComponent::codasInView(const View& v) const
     return out;
 }
 
-juce::Colour UtilityStripComponent::phraseColour(PhraseMath::Kind kind,
-                                                 double startQN, Part part) const
+juce::Colour UtilityStripComponent::phraseColour(PhraseMath::Kind kind, Part part) const
 {
     switch (kind)
     {
         case PhraseMath::Kind::StarPower: return UtilityColours::phraseStarPower;
         case PhraseMath::Kind::Solo:      return UtilityColours::phraseSolo;
 
-        // Both read off 120, so each has to ignore the spans that belong to the other.
         case PhraseMath::Kind::Fill:
             return isDrumLike(part) ? UtilityColours::phraseFill : UtilityColours::phraseInert;
 
@@ -1514,7 +1509,7 @@ void UtilityStripComponent::drawPhrases(juce::Graphics& g, const View& v) const
                 float yEnd = (float)yForQN(span.endQN, v);
                 float yStart = (float)yForQN(span.startQN, v);
                 if (yStart < top || yEnd > bottom) continue;
-                g.setColour(phraseColour(kind, span.startQN, src.part).withMultipliedAlpha(fade));
+                g.setColour(phraseColour(kind, src.part).withMultipliedAlpha(fade));
                 g.fillRect(colX + barPad, yEnd, kindW - barPad * 2.0f, yStart - yEnd);
             }
         }

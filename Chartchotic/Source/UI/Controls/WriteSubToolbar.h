@@ -38,9 +38,6 @@ public:
         tupletDropdown.setItems(tupletLabels);
         addAndMakeVisible(tupletDropdown);
 
-        for (auto* d : { &divisionDropdown, &tupletDropdown })
-            d->setArrowVisible(false);
-
         guitarForceButtons.setItems({ "Auto", "HOPO", "Strum", "Tap" });
         drumDynamicButtons.setItems({ "Ghost", "Normal", "Accent" });
         tomCymButtons.setItems({ "Tom", "Cymbal" });
@@ -721,28 +718,8 @@ private:
     TintedIcon timeSigIcon   { BinaryData::icon_time_sig_svg,   BinaryData::icon_time_sig_svgSize };
     TintedIcon eventIcon     { BinaryData::icon_event_svg,      BinaryData::icon_event_svgSize };
 
-    // No separate SP view: Phrase shows and writes star power, solo and fill as three lanes.
-    // enabledByDefault is whether a key may switch to that view.
-    struct ViewItem { EditorView view; const char* label; bool enabledByDefault; };
-    static constexpr ViewItem VIEWS[] = {
-        { EditorView::Notes,     "Notes",    true  },
-        { EditorView::Phrase,    "Phrase",   true  },
-        { EditorView::Sections,  "Sections", true  },
-        { EditorView::Tempo,     "Tempo",    false },
-    };
-
-    std::array<bool, std::size(VIEWS)> viewEnabled = [] {
-        std::array<bool, std::size(VIEWS)> a{};
-        for (size_t i = 0; i < std::size(VIEWS); ++i) a[i] = VIEWS[i].enabledByDefault;
-        return a;
-    }();
-
-    // Switch views, but only when that view is enabled and is not already the one showing.
     void selectView(EditorView v)
     {
-        for (size_t i = 0; i < std::size(VIEWS); ++i)
-            if (VIEWS[i].view == v && !viewEnabled[i]) return;
-
         if (onViewChanged && v != interactionController.view())
             onViewChanged(v);
     }

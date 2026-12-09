@@ -4,8 +4,6 @@
 #include <set>
 #include <JuceHeader.h>
 #include "ChartchoticLogo.h"
-#include "Controls/PillToggle.h"
-#include "Controls/CheckboxToggle.h"
 #include "Controls/InfoTooltip.h"
 #include "Controls/ValueStepper.h"
 #include "Controls/SegmentedButtons.h"
@@ -50,7 +48,6 @@ public:
     static constexpr float logoFontRatio = 0.90f;
     static constexpr float logoMinShrink = 0.6f;   // below this share of full size the logo hides
     static constexpr float logoPadPx = 8.0f;
-    static constexpr float selectorPairGapShare = 0.33f;   // instrument-to-difficulty, of the gap
 
     // The header menus are specced in the mock's CSS px. A menu's scale is the header's height
     // over this, the header's height at the default window size, where the menus come out at the

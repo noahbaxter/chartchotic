@@ -665,8 +665,8 @@ ChartExporter::StagedChart ChartExporter::stageChart(const SongExport& song)
     staged.options = &options;
 
     if (!song.range.plausible())      { staged.failure = "range too short"; return staged; }
-    if (!options.nameable())          { staged.failure = "needs a title and an artist"; return staged; }
-    if (options.folderName.isEmpty()) { staged.failure = "needs a title and an artist"; return staged; }
+    if (!options.nameable() || options.folderName.isEmpty())
+                                      { staged.failure = "needs a title and an artist"; return staged; }
     if (!options.rated())             { staged.failure = "needs a difficulty rating"; return staged; }
 
     const juce::File root = options.destinationRoot.getFullPathName().isNotEmpty()
@@ -822,7 +822,7 @@ ChartExporter::BatchOutcome ChartExporter::runBatch(const std::vector<SongExport
 
     // A song exported from a bare time selection becomes a region, so the
     // next export is a tickbox rather than setting the selection up again.
-    for (size_t i = 0; i < staged.size() && i < songs.size(); ++i)
+    for (size_t i = 0; i < staged.size(); ++i)
     {
         if (!staged[i].ok() || songs[i].regionGuid.isNotEmpty()) continue;
 

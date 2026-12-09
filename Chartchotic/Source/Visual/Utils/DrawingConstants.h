@@ -199,8 +199,8 @@ constexpr float PHRASE_ACTIVATION_HOLE_FRACTION_BAR = 0.07f;
 
 // Each rail also fades across its width, solid at the lane's outer edge to nothing at the inner.
 // It is banded because a fill takes one gradient and the length fade already has it: enough strips
-// to read as smooth, each overlapping the next by a fraction of a strip to hide the seams. The
-// curve bends the falloff -- above 1 holds the colour out at the edge and drops off later.
+// to read as smooth. Strips abut rather than overlap: overlapping translucent fills stack to
+// roughly double alpha in the shared strip, which reads louder than the thin seam it would hide.
 // Hand lanes cut lengthwise into vertical strips, sized in pixels so a wider lane gets more of
 // them rather than wider ones. A kick's board-wide lane cuts across depth instead.
 constexpr float PHRASE_ACTIVATION_EDGE_STRIP_PX = 5.0f;
@@ -208,10 +208,6 @@ constexpr int PHRASE_ACTIVATION_EDGE_STRIPS_MIN = 8;
 constexpr int PHRASE_ACTIVATION_EDGE_STRIPS_MAX = 80;
 constexpr int PHRASE_ACTIVATION_DEPTH_BANDS = 28;
 constexpr int PHRASE_ACTIVATION_EDGE_CURVE_STOPS = 6;
-// Bands abut rather than overlap. Overlapping translucent fills stack to roughly double alpha in
-// the shared strip, and that jump reads far louder than the thin antialiased seam it was hiding.
-constexpr float PHRASE_ACTIVATION_EDGE_OVERLAP = 0.0f;
-constexpr float PHRASE_ACTIVATION_EDGE_FADE_CURVE = 1.0f;
 
 // The bar closing the band's top end at the note, as a fraction of the lane's width there, so it
 // keeps its thickness relative to the lane at any depth.

@@ -152,22 +152,6 @@ public:
         }
     }
 
-    // Whether every requested set has finished building, for the debug readout. Asked of the
-    // requested sets only: a set being kept around for a switch back is not something anyone is
-    // waiting on.
-    bool isComplete() const
-    {
-        for (const auto& key : requested)
-        {
-            auto it = entries.find(key);
-            if (it != entries.end() && !it->second.provider->isComplete()) return false;
-        }
-
-        return true;
-    }
-
-    int sourceCount() const { return (int)entries.size(); }
-
 private:
     struct Entry
     {

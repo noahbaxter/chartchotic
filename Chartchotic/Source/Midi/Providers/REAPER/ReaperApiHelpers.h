@@ -145,15 +145,11 @@ struct ReaperAPIs
     double (*GetSetProjectInfo)(void* proj, const char* desc, double value, bool is_set) = nullptr;
     bool (*GetSetProjectInfo_String)(void* proj, const char* desc,
                                      char* valuestrNeedBig, bool is_set) = nullptr;
-    void (*GetProjectPathEx)(void* proj, char* bufOut, int bufOut_sz) = nullptr;
-    int  (*ResolveRenderPattern)(void* proj, const char* path, const char* pattern,
-                                 char* targets, int targets_sz) = nullptr;
 
     // Sink enumeration: the fourcc a format wants for RENDER_FORMAT is
     // discovered here rather than hardcoded, since which sinks exist depends on
     // the install.
     unsigned int (*PCM_Sink_Enum)(int idx, const char** descstrOut) = nullptr;
-    const char*  (*PCM_Sink_GetExtension)(const char* data, int data_sz) = nullptr;
 
     // Source file behind a take. The audio item under the export range names
     // the chart, so nothing has to be typed in.
@@ -366,17 +362,12 @@ public:
             apiFunc("GetSetProjectInfo");
         outAPIs.GetSetProjectInfo_String = (bool(*)(void*, const char*, char*, bool))
             apiFunc("GetSetProjectInfo_String");
-        outAPIs.GetProjectPathEx = (void(*)(void*, char*, int))apiFunc("GetProjectPathEx");
-        outAPIs.ResolveRenderPattern = (int(*)(void*, const char*, const char*, char*, int))
-            apiFunc("ResolveRenderPattern");
         outAPIs.GetMediaItemTake_Source = (void*(*)(void*))apiFunc("GetMediaItemTake_Source");
         outAPIs.GetMediaSourceFileName = (void(*)(void*, char*, int))
             apiFunc("GetMediaSourceFileName");
         outAPIs.GetMediaFileMetadata = (int(*)(void*, const char*, char*, int))
             apiFunc("GetMediaFileMetadata");
         outAPIs.PCM_Sink_Enum = (unsigned int(*)(int, const char**))apiFunc("PCM_Sink_Enum");
-        outAPIs.PCM_Sink_GetExtension = (const char*(*)(const char*, int))
-            apiFunc("PCM_Sink_GetExtension");
         outAPIs.GetSet_LoopTimeRange2 = (void(*)(void*, bool, bool, double*, double*, bool))
             apiFunc("GetSet_LoopTimeRange2");
         outAPIs.CountProjectMarkers = (int(*)(void*, int*, int*))apiFunc("CountProjectMarkers");

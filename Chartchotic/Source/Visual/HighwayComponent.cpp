@@ -27,10 +27,6 @@ HighwayComponent::HighwayComponent(juce::ValueTree& state, AssetManager& assetMa
     // The view flags default on here but off in the renderer, and nothing reconciled them until
     // something happened to toggle a view. Push them down once at birth so they start in step.
     applyEditorView();
-#ifdef DEBUG
-    debugColour = juce::Colour::fromHSV(
-        juce::Random::getSystemRandom().nextFloat(), 0.4f, 0.4f, 1.0f);
-#endif
 }
 
 const PositionConstants::NormalizedCoordinates* HighwayComponent::activeLaneCoords() const
@@ -82,7 +78,6 @@ void HighwayComponent::paint(juce::Graphics& g)
         g.fillAll(HIGHWAY_LETTERBOX_COLOUR);
 
 #ifdef DEBUG
-    if (showDebugColour && debugColour != juce::Colour()) g.fillAll(debugColour);
     ScopedPhaseMeasure _hwPaintMeasure(debugHighwayPaint_us, sceneRenderer.collectPhaseTiming);
 #endif
 
@@ -670,33 +665,6 @@ void HighwayComponent::paint(juce::Graphics& g)
                         frameData.flipRegions, eventMarkers,
                         frameData.windowStartTime, frameData.windowEndTime, frameData.isPlaying);
 
-#ifdef DEBUG
-    if (showClickZones)
-    {
-        bool dbgBarMode = overlayStateGetter && overlayStateGetter().barMode;
-        Part dbgPart = isDrumLike(activePart) ? Part::DRUMS : Part::GUITAR;
-        g.setColour(juce::Colours::lime.withAlpha(0.35f));
-        for (const auto& hb : sceneRenderer.getNoteHitBoxes())
-            if (isBarNote((uint)hb.lane, dbgPart) == dbgBarMode)
-                g.drawEllipse(hb.rect, 1.5f);
-
-        if (debugLastHitY >= 0.0f)
-        {
-            int ly = (int)debugLastHitY;
-            g.setColour(juce::Colours::red.withAlpha(0.8f));
-            g.drawHorizontalLine(ly, 0.0f, (float)w);
-            juce::String label = (formatPositionQN ? formatPositionQN(debugLastResolvedQN)
-                                                   : juce::String(debugLastResolvedQN, 2))
-                + "  lane=" + juce::String(debugLastLane);
-            g.setFont(20.0f);
-            g.setColour(juce::Colours::black.withAlpha(0.6f));
-            g.fillRect(2, ly - 26, 380, 24);
-            g.setColour(juce::Colours::red);
-            g.drawText(label, 6, ly - 26, 372, 24, juce::Justification::left);
-        }
-    }
-#endif
-
     // Edit-mode overlays (marquee, selection highlight)
     if (overlayStateGetter && projectQNToSeconds)
     {
@@ -1142,12 +1110,6 @@ void HighwayComponent::buildAuthoringPayload(const juce::MouseEvent& e,
     auto renderPt = screenToRenderCoords(local);
     float hitY = renderPt.y - (float)topOverflow;
 
-#ifdef DEBUG
-    debugLastHitY = hitY;
-    debugLastLane = -1;
-    debugLastResolvedQN = 0.0;
-#endif
-
     bool isDrums = isDrumLike(activePart);
     bool isElite = getRenderType(activePart) == RenderType::ELITE_DRUMS;
     // Hit-test against the SAME (debug-tunable) lane coords the renderers use, so click
@@ -1200,11 +1162,6 @@ void HighwayComponent::buildAuthoringPayload(const juce::MouseEvent& e,
     {
         outPoint.rawProjectQN = secondsToProjectQN ? secondsToProjectQN(hit.timeFromCursor) : 0.0;
     }
-
-#ifdef DEBUG
-    debugLastResolvedQN = outPoint.rawProjectQN;
-    debugLastLane = hit.laneIndex;
-#endif
 
     outPoint.overExistingNote = false;
     outPoint.hitSustainBody   = false;

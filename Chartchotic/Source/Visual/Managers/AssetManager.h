@@ -113,43 +113,27 @@ public:
     // Bar/Open notes. The coloured ones name the default palette's entry; a part's own kick
     // and open colours come through barGem from the glyph getters, which know the part.
     juce::Image* getBarKickImage()   { return barGem(BarVariant::Kick,   LaneColours::kick); }
-    juce::Image* getBarKick2xImage() { return barGem(BarVariant::Kick2x, LaneColours::kick2x); }
     juce::Image* getBarOpenImage()   { return barGem(BarVariant::Open,   LaneColours::openBar); }
     juce::Image* getBarWhiteImage() { return &barWhiteImage; }
     juce::Image* getBarKickEliteImage()   { return barGem(BarVariant::KickElite,   LaneColours::kick); }
-    juce::Image* getBarKick2xEliteImage() { return barGem(BarVariant::Kick2xElite, LaneColours::kick2x); }
     juce::Image* getBarWhiteEliteImage()  { return &barWhiteEliteImage; }
     juce::Image* getBarKickAccentImage()   { return barGem(BarVariant::KickAccent,   LaneColours::kick); }
-    juce::Image* getBarKick2xAccentImage() { return barGem(BarVariant::Kick2xAccent, LaneColours::kick2x); }
-    juce::Image* getBarKickGhostImage()    { return barGem(BarVariant::KickGhost,    LaneColours::kick); }
-    juce::Image* getBarKick2xGhostImage()  { return barGem(BarVariant::Kick2xGhost,  LaneColours::kick2x); }
     juce::Image* getBarWhiteAccentImage()  { return &barWhiteAccentImage; }
     // Elite hi-hat pedal bars, drawn on cols 10 / 11.
     juce::Image* getBarStompImage() { return &barStompImage; }
     juce::Image* getBarSplashImage() { return &barSplashImage; }
 
-    // Cymbal notes. The colours are bakes off the metallic master, so these name the default
-    // palette's entry rather than an image of their own; white keeps its PNG.
-    juce::Image* getCymBlueImage() { return laneGem(GemFamily::Cymbal, LaneColours::blue); }
-    juce::Image* getCymGreenImage() { return laneGem(GemFamily::Cymbal, LaneColours::green); }
-    juce::Image* getCymRedImage() { return laneGem(GemFamily::Cymbal, LaneColours::red); }
+    // Cymbal notes. The colours are bakes off the metallic master, so yellow names the default
+    // palette's entry rather than an image of its own; white keeps its PNG.
     juce::Image* getCymWhiteImage() { return &cymWhiteImage; }
     juce::Image* getCymYellowImage() { return laneGem(GemFamily::Cymbal, LaneColours::yellow); }
-    juce::Image* getCymPurpleImage() { return laneGem(GemFamily::Cymbal, LaneColours::purple); }
     // Elite hi-hat: extracted gold art used as-is (not tinted), replaces the yellow cym on the Hi-Hat lane.
     juce::Image* getCymHiHatClosedImage() { return &cymHiHatClosedImage; }
     juce::Image* getCymHiHatOpenImage() { return &cymHiHatOpenImage; }
 
     // HOPO notes
-    juce::Image* getHopoBarOpenImage() { return barGem(BarVariant::OpenHopo, LaneColours::openBar); }
     juce::Image* getHopoBarWhiteImage() { return &barWhiteImage; }  // TODO: create unique asset
-    juce::Image* getHopoBlueImage() { return laneGem(GemFamily::Hopo, LaneColours::blue); }
-    juce::Image* getHopoGreenImage() { return laneGem(GemFamily::Hopo, LaneColours::green); }
-    juce::Image* getHopoOrangeImage() { return laneGem(GemFamily::Hopo, LaneColours::orange); }
-    juce::Image* getHopoRedImage() { return laneGem(GemFamily::Hopo, LaneColours::red); }
     juce::Image* getHopoWhiteImage() { return &hopoWhiteImage; }
-    juce::Image* getHopoYellowImage() { return laneGem(GemFamily::Hopo, LaneColours::yellow); }
-    juce::Image* getHopoPurpleImage() { return laneGem(GemFamily::Hopo, LaneColours::purple); }
 
     // Lane graphics
     juce::Image* getLaneEndImage() { return &laneEndImage; }
@@ -166,13 +150,7 @@ public:
     juce::Image* getMarkerBeatWriteImage()    { return &markerBeatWriteImage; }
 
     // Regular notes
-    juce::Image* getNoteBlueImage() { return laneGem(GemFamily::Note, LaneColours::blue); }
-    juce::Image* getNoteGreenImage() { return laneGem(GemFamily::Note, LaneColours::green); }
-    juce::Image* getNoteOrangeImage() { return laneGem(GemFamily::Note, LaneColours::orange); }
-    juce::Image* getNoteRedImage() { return laneGem(GemFamily::Note, LaneColours::red); }
     juce::Image* getNoteWhiteImage() { return &noteWhiteImage; }
-    juce::Image* getNoteYellowImage() { return laneGem(GemFamily::Note, LaneColours::yellow); }
-    juce::Image* getNotePurpleImage() { return laneGem(GemFamily::Note, LaneColours::purple); }
 
     // Ghost cursor blanks (write-mode hover preview)
     juce::Image* getNoteBlankImage() { return &noteBlankImage; }

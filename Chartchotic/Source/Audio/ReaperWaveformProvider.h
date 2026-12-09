@@ -59,8 +59,6 @@ public:
         releaseAccessor();
     }
 
-    const std::vector<int>& getSources() const { return sources; }
-
     static juce::String describe(const std::vector<int>& set)
     {
         if (set.empty()) return "nothing";
@@ -84,10 +82,6 @@ public:
     // being drawn and the one being filled to replace it. A pool budgeting by the published
     // cache alone would miss the moment of peak use, which is exactly the moment that matters.
     size_t approxBytes() const { return peaks.approxBytes() + staging.approxBytes(); }
-
-    // Whether the cache covers the whole source yet. The renderer draws what exists either
-    // way; this is for the debug readout.
-    bool isComplete() const { return complete; }
 
 private:
     // How much audio one read asks for. Small on purpose: the budget is only checked between

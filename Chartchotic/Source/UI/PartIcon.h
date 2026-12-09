@@ -52,7 +52,6 @@ namespace PartIcon
     {
         if (sizePx <= 0) return {};
 
-        struct Key { Part part; int size; };
         static std::map<std::pair<int, int>, juce::Image> cache;
 
         const auto key = std::make_pair((int)part, sizePx);

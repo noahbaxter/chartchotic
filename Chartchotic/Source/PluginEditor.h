@@ -26,7 +26,6 @@
 #include "UI/UpdateChecker.h"
 #include "UI/LookAndFeel/ChartchoticLookAndFeel.h"
 #include "UI/ToolbarComponent.h"
-#include "UI/Controls/WriteModeIcon.h"
 #include "UI/Controls/StripTab.h"
 #include "UI/UpdateBannerComponent.h"
 #include "UI/FooterComponent.h"

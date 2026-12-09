@@ -26,60 +26,22 @@ public:
 
     std::function<void(int index)> onSelectionChanged;
 
-    // A dropdown you click or scroll on does not need to advertise the fact with a chevron, and
-    // on a short value the arrow column costs more than the value it sits next to.
-    void setArrowVisible(bool v) { arrowVisible = v; repaint(); }
-
-    void setAccentColour(juce::Colour c) { accent = c; repaint(); }
-    void setCornerRadius(float r) { cornerRadius = r; repaint(); }
-
     // The write row's look: a plain word with no edge until hovered, coral while lit. The mock's
-    // CSS px, times scale; 0 goes back to the boxed look.
+    // CSS px, times scale.
     void setKeyStyle(float scale) { keyScale = scale; repaint(); }
     void setLit(bool l) { if (l != keyLit) { keyLit = l; repaint(); } }
 
     void paint(juce::Graphics& g) override
     {
-        if (keyScale > 0.0f)
+        const auto k = getLocalBounds().toFloat();
+        const bool hot = isMouseOver() || panel != nullptr;
+        if (keyLit || hot)
         {
-            const auto k = getLocalBounds().toFloat();
-            const bool hot = isMouseOver() || panel != nullptr;
-            if (keyLit || hot)
-            {
-                g.setColour(juce::Colour(keyLit ? Theme::coral : Theme::darkBgHover));
-                g.fillRoundedRectangle(k, RowKey::cornerRef * keyScale);
-            }
-            if (juce::isPositiveAndBelow(selectedIndex, items.size()))
-                RowKey::paintContent(g, k, {}, items[selectedIndex], keyLit || hot, keyScale);
-            return;
+            g.setColour(juce::Colour(keyLit ? Theme::coral : Theme::darkBgHover));
+            g.fillRoundedRectangle(k, RowKey::cornerRef * keyScale);
         }
-        auto bounds = getLocalBounds().toFloat().reduced(1.0f);
-        auto cornerSize = (cornerRadius >= 0.0f) ? cornerRadius : Theme::pillCorner;
-        bool lit = isMouseOver() || panel != nullptr;
-
-        g.setColour(juce::Colour(lit ? Theme::darkBgHover : Theme::darkBg));
-        g.fillRoundedRectangle(bounds, cornerSize);
-        g.setColour(accent.withAlpha(lit ? 0.8f : 0.5f));
-        g.drawRoundedRectangle(bounds, cornerSize, 1.0f);
-
-        const float arrowW = arrowVisible ? bounds.getHeight() * ARROW_W_RATIO : 0.0f;
-        auto textArea = bounds.withTrimmedRight(arrowW).toNearestInt();
-
-        g.setColour(juce::Colour(Theme::textWhite));
-        g.setFont(Theme::controlFont);
         if (juce::isPositiveAndBelow(selectedIndex, items.size()))
-            g.drawText(items[selectedIndex], textArea, juce::Justification::centred);
-
-        if (arrowVisible)
-        {
-            const float cx = bounds.getRight() - arrowW * 0.5f;
-            const float cy = bounds.getCentreY();
-            const float s = arrowW * ARROW_SIZE_RATIO;
-            juce::Path arrow;
-            arrow.addTriangle(cx - s, cy - s * 0.5f, cx + s, cy - s * 0.5f, cx, cy + s * 0.5f);
-            g.setColour(juce::Colour(Theme::textDim));
-            g.fillPath(arrow);
-        }
+            RowKey::paintContent(g, k, {}, items[selectedIndex], keyLit || hot, keyScale);
     }
 
     void mouseUp(const juce::MouseEvent& e) override
@@ -99,13 +61,7 @@ public:
     void mouseEnter(const juce::MouseEvent&) override { repaint(); }
     void mouseExit(const juce::MouseEvent&) override  { repaint(); }
 
-    // Public so a caller sizing a dropdown reserves exactly the column the paint trims off. Held
-    // separately, the two drifted and the text ellipsised inside a button wide enough for it.
-    static constexpr float ARROW_W_RATIO = 0.5f;     // of the height
-
 private:
-    bool arrowVisible = true;
-    static constexpr float ARROW_SIZE_RATIO = 0.25f; // of the arrow column
     static constexpr float PANEL_PAD_RATIO = 0.18f;  // of a row, around the list
     static constexpr int PANEL_GAP = 4;              // px between button and panel
 
@@ -121,7 +77,7 @@ private:
 
             if (selected || isMouseOver())
             {
-                g.setColour(selected ? owner.accent : juce::Colour(Theme::darkBgHover));
+                g.setColour(juce::Colour(selected ? Theme::coral : Theme::darkBgHover));
                 g.fillRoundedRectangle(r, Theme::pillCorner);
             }
 
@@ -215,8 +171,6 @@ private:
 
     juce::StringArray items;
     int selectedIndex = 0;
-    juce::Colour accent { Theme::coral };
-    float cornerRadius = -1.0f;
     float keyScale = 0.0f;
     bool keyLit = false;
 

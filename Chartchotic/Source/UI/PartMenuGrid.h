@@ -183,11 +183,9 @@ private:
         return false;
     }
 
-public:
     // Cells hug the right edge; the row tab sits just left of them.
     float cellsLeft() const { return (float)getWidth() - (px(cellWRef) * columns + px(cellGapRef) * (columns - 1)); }
 
-private:
     float gridTop() const { return px(titleRef) + px(titleGapRef); }
     float rowTop(int r) const { return gridTop() + px(tabRef) + px(rowGapRef) + (px(rowRef) + px(rowGapRef)) * (float)r; }
 

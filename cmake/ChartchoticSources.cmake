@@ -195,13 +195,11 @@ set(CHARTCHOTIC_SOURCES
         Chartchotic/Source/UI/Controls/CheckboxToggle.h
         Chartchotic/Source/UI/Controls/DropdownButton.h
         Chartchotic/Source/UI/Controls/PanelSectionHeader.h
-        Chartchotic/Source/UI/Controls/PillToggle.h
         Chartchotic/Source/UI/Controls/PopupMenuButton.h
         Chartchotic/Source/UI/Controls/PartPickerButton.h
         Chartchotic/Source/UI/PartMenuGrid.h
         Chartchotic/Source/UI/Controls/SegmentedButtons.h
         Chartchotic/Source/UI/Controls/ValueStepper.h
-        Chartchotic/Source/UI/Controls/WriteModeIcon.h
         Chartchotic/Source/UI/Controls/WriteSubToolbar.h
         Chartchotic/Source/UI/Controls/TintedIcon.h
         Chartchotic/Source/UI/Controls/IconMenuButton.h

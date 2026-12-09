@@ -617,7 +617,7 @@ private:
 
     int sectionHeaderAt(juce::Point<int> p) const;
     juce::Rectangle<int> sectionHeaderBounds(size_t index, const View& v) const;
-    juce::Rectangle<int> sectionRowBounds(size_t index, const View& v) const;
+    juce::Rectangle<int> sectionRowBounds(size_t index) const;
     int stickyIndex(const View& v) const;
 
     // Where a section stops: the next one, or the end of its own clip if that comes first.
@@ -710,7 +710,7 @@ private:
     std::optional<double> codaQN(double qn) const;
     std::vector<double> codasInView(const View& v) const;
 
-    juce::Colour phraseColour(PhraseMath::Kind kind, double startQN, Part part) const;
+    juce::Colour phraseColour(PhraseMath::Kind kind, Part part) const;
     void drawPhrases(juce::Graphics& g, const View& v) const;
     void drawPhraseBands(juce::Graphics& g, const View& v) const;
     // How strongly a phrase band shows behind the note map.

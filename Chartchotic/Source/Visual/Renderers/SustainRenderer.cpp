@@ -317,8 +317,7 @@ void SustainRenderer::drawPhrase(const TimeBasedSustainEvent& phrase, double win
                         const float u0 = (float)i / (float)bands;
                         const float u1 = (float)(i + 1) / (float)bands;
                         const float pNear = startPos + (endPos - startPos) * u0;
-                        const float pFar = startPos + (endPos - startPos)
-                                         * std::min(1.0f, u1 + PHRASE_ACTIVATION_EDGE_OVERLAP / (float)bands);
+                        const float pFar = startPos + (endPos - startPos) * u1;
 
                         // Length fade, stepped: sampled at the band's midpoint.
                         const float mid = (u0 + u1) * 0.5f;
@@ -336,12 +335,11 @@ void SustainRenderer::drawPhrase(const TimeBasedSustainEvent& phrase, double win
                             juce::ColourGradient grad(colour.withAlpha(a), ml + (mr - ml) * fOuter, 0.0f,
                                                       colour.withAlpha(0.0f), ml + (mr - ml) * fInner, 0.0f,
                                                       false);
-                            // Stops bend the ramp: a plain gradient is linear, the curve is not.
+                            // Linear stops on a linear ramp, kept because they set the 8-bit table's rounding.
                             for (int s = 1; s < PHRASE_ACTIVATION_EDGE_CURVE_STOPS; ++s)
                             {
                                 const float t = (float)s / (float)PHRASE_ACTIVATION_EDGE_CURVE_STOPS;
-                                grad.addColour(t, colour.withAlpha(a * std::pow(1.0f - t,
-                                                                   PHRASE_ACTIVATION_EDGE_FADE_CURVE)));
+                                grad.addColour(t, colour.withAlpha(a * (1.0f - t)));
                             }
                             g.setGradientFill(grad);
                         }
@@ -364,11 +362,10 @@ void SustainRenderer::drawPhrase(const TimeBasedSustainEvent& phrase, double win
                     const float t0 = (float)i / (float)strips;
                     const float t1 = (float)(i + 1) / (float)strips;
                     const float fa = fOuter + (fInner - fOuter) * t0;
-                    const float fb = fOuter + (fInner - fOuter)
-                                   * std::min(1.0f, t1 + PHRASE_ACTIVATION_EDGE_OVERLAP / (float)strips);
+                    const float fb = fOuter + (fInner - fOuter) * t1;
 
                     // Crossing fade, stepped per strip; the length fade stays a real gradient.
-                    const float edge = std::pow(1.0f - (t0 + t1) * 0.5f, PHRASE_ACTIVATION_EDGE_FADE_CURVE);
+                    const float edge = 1.0f - (t0 + t1) * 0.5f;
                     const float a = opacity * edge;
 
                     if (view.bemani)

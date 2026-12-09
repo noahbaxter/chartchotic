@@ -47,8 +47,6 @@ public:
         else               palettes[part] = p;
     }
 
-    void resetToDefault(Part part) { palettes.erase(part); }
-
     //==========================================================================
     // Persistence. Same directory AssetController already makes for backgrounds.
 
