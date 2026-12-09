@@ -902,9 +902,26 @@ std::vector<juce::Rectangle<int>> UtilityStripComponent::labelPlates(const View&
         plates[(size_t)i] = plate;
     };
 
-    // Priority, for when the names will not all fit: the section under the pointer, because you
-    // are asking about it; then the one the playhead is in, the one whose absence you would
-    // notice; then everything else as room allows.
+    // Which names have room is settled over the whole project at this zoom, first come first
+    // served from its start, so scrolling never changes it. Settling it over what was on
+    // screen re-picked every time a name left the bottom, and in playback, with the view
+    // moving every frame, names near each other flickered in and out.
+    const double pxPerQN = trackHeight() / std::max(1.0e-6, v.endQN - v.startQN);
+    const double room = (double)(m.sectionPlateH + m.labelMinGap);
+    std::vector<bool> hasRoom(list.size(), false);
+    double lastNamedQN = -std::numeric_limits<double>::max();
+    for (size_t i = 0; i < list.size(); ++i)
+    {
+        const double qn = list[i].position.toDouble();
+        if ((qn - lastNamedQN) * pxPerQN < room) continue;
+        hasRoom[i] = true;
+        lastNamedQN = qn;
+    }
+
+    // The section under the pointer always gets its name, since you are asking about it, and
+    // the pinned one keeps its place at the bottom. Each only hides the names it lands on;
+    // nothing else is re-picked around them. The playhead's section claims nothing: it is lit
+    // already, and its claim moving through the song was what shuffled names in playback.
     if (hoverY >= 0)
     {
         const double hoverQN = qnForY(hoverY, v);
@@ -912,16 +929,10 @@ std::vector<juce::Rectangle<int>> UtilityStripComponent::labelPlates(const View&
             if (hoverQN >= list[i].position.toDouble() && hoverQN < sectionEndQN(i, v))
                 place((int)i, true);
     }
-    place(litSectionIndex(v), true);
-
-    // The pinned label is the same argument once its own line has scrolled below the view,
-    // but it yields to the playhead's section on the rare frame where they differ.
     place(stickyIndex(v), false);
 
-    // Everything else, bottom up, first come first served. Where they are too close for all of
-    // them, some names give way and their lines stay.
     for (int i = 0; i < (int)list.size(); ++i)
-        place(i, false);
+        if (hasRoom[(size_t)i]) place(i, false);
 
     return plates;
 }
