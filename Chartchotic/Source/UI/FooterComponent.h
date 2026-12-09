@@ -16,8 +16,6 @@ class FooterComponent : public juce::Component,
                         private juce::Slider::Listener
 {
 public:
-    static constexpr float footerRatio = FOOTER_RATIO;
-    static constexpr int maxFooterHeight = FOOTER_MAX_HEIGHT;
     static constexpr float paddingRatio = 0.15f;
 
     FooterComponent(UpdateBannerComponent& b) : banner(b)
@@ -170,7 +168,7 @@ public:
             x -= pad + juce::roundToInt(h * bannerWidthRatio);
 
         // The waveform, then the metronome left of it: the audio pair, one size.
-        const int buttonSize = juce::roundToInt(h * waveformButtonRatio);
+        const int buttonSize = juce::roundToInt(h * HEADER_BUTTON_RATIO);
         if (waveformButton.isVisible())
         {
             x -= pad + buttonSize;
@@ -183,7 +181,7 @@ public:
         }
 
         helpArea = { pad, 0, x - pad * 2, h };
-        helpFontSize = juce::jmax(11.0f, h * 0.45f);
+        helpFontSize = juce::jmax(11.0f, h * FOOTER_HELP_FONT_RATIO);
 
         if (banner.hasUpdate())
         {
@@ -288,7 +286,7 @@ private:
         bool wraps = totalW > (float)helpArea.getWidth();
         float x = (float)helpArea.getX();
         float y = wraps ? (float)helpArea.getY()
-                        : (float)(helpArea.getY() + helpArea.getHeight()) - normalFont.getHeight();
+                        : (float)helpArea.getCentreY() - normalFont.getHeight() * 0.5f;
         float maxX = (float)(helpArea.getX() + helpArea.getWidth());
         float lineH = normalFont.getHeight();
 
@@ -333,8 +331,6 @@ private:
     NotchSlider waveformGain { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
     juce::Label gainReadout;
     SlideToggle focusToggle { "Drum focus" };
-    // The waveform button fills nearly all of the footer's height, as its one control.
-    static constexpr float waveformButtonRatio = 0.92f;
     // The waveform panel, in the header menus' px.
     static constexpr float waveformPanelWPx = 300.0f;
     static constexpr float panelMarginPx = 12.0f;

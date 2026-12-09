@@ -1707,10 +1707,9 @@ void ChartchoticAudioProcessorEditor::resized()
     // row when write mode is active.
     toolbar.setBounds(0, 0, getWidth(), tbHeight);
 
-    // Footer bar height
-    int footerFromWidth = juce::roundToInt(getWidth() * FooterComponent::footerRatio);
-    int footerFromHeight = juce::roundToInt(getHeight() * 0.08f);
-    int footerH = std::min({ footerFromWidth, footerFromHeight, FooterComponent::maxFooterHeight });
+    // The footer's audio buttons are used as often as the header's, so it is the header's height
+    // and they are its buttons' size.
+    int footerH = tbStripHeight;
 
     // Tell popup panels where the footer starts so they don't overlap it
     toolbar.setPanelBottomMargin(footerH);

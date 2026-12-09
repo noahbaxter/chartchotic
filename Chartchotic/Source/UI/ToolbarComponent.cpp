@@ -575,7 +575,7 @@ void ToolbarComponent::resized()
         writeSubToolbar.setBounds(0, stripH, getWidth(), 0);
     }
 
-    int h = juce::roundToInt(28.0f * scale);
+    int h = juce::roundToInt((float)stripH * HEADER_BUTTON_RATIO);
     Theme::setControlHeight((float)h);
     int gap = juce::roundToInt(6.0f * scale);
     int y = (stripH - h) / 2;

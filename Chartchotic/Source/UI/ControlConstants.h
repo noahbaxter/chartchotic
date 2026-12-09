@@ -134,7 +134,7 @@ constexpr bool DEFAULT_SHOW_FPS         = false;
 //  │  [Draw|Edit][BAR]   [Snap][◂1/8▸][◂Off▸]     [None|HOPO|Strum|Tap]    │
 //  ├────────────────────────────────────────────────────────────────────────-┤
 //  │                         highway                                        │
-//  ├──── footer (footerRatio * editorW) ───────────────────────────────────-┤
+//  ├──── footer (the header's height) ─────────────────────────────────────-┤
 //  │  Click place | Shift+drag paint           1: song    v1.2.3-dev        │
 //  └───────────────────────────────────────────────────────────────────────-─┘
 
@@ -150,9 +150,12 @@ constexpr float SUBTOOLBAR_HEIGHT_RATIO = 62.0f / 72.0f;
 // the cursor crosses the bar on its way somewhere else.
 constexpr int   TOOLTIP_DELAY_MS = 600;
 
+// A header button's side, of the header's height. The footer is the header's height and its
+// buttons share this size.
+constexpr float HEADER_BUTTON_RATIO = 28.0f / 36.0f;
+
 // Footer
-constexpr float FOOTER_RATIO       = 0.055f;
-constexpr int   FOOTER_MAX_HEIGHT  = 48;
+constexpr float FOOTER_HELP_FONT_RATIO = 0.32f;   // of the footer's height
 constexpr float HELP_KEY_PAD_X     = 1.2f;  // horizontal padding around key badges (× space width)
 constexpr float HELP_KEY_PAD_Y     = 1.0f; // vertical padding inside key badges (× line height)
 constexpr bool DEFAULT_AUTO_HOPO        = true;
