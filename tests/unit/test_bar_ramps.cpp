@@ -63,8 +63,10 @@ TEST_CASE("BarRamps - the kick is its art's yellow, the 2x a distinct orange", "
     REQUIRE(kick.getHue() >= yellow.getHue());
 
     // The 2x sits in the orange between the red and yellow lanes, and well clear of the kick.
-    // As two shades of one orange the pair could not be told apart on a board.
-    REQUIRE(kick2x.getHue() > red.getHue());
+    // As two shades of one orange the pair could not be told apart on a board. The red lane is
+    // just short of a full turn (358 degrees), so it is read as the 2 degrees before zero.
+    const float redHue = red.getHue() > 0.5f ? red.getHue() - 1.0f : red.getHue();
+    REQUIRE(kick2x.getHue() > redHue);
     REQUIRE(kick2x.getHue() < yellow.getHue());
     REQUIRE(kick.getHue() - kick2x.getHue() > 0.06f);
 }
