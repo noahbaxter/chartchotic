@@ -117,7 +117,7 @@ void MidiProcessor::processMidiMessages(juce::MidiBuffer &midiMessages, PPQ star
         return a.position < b.position;
     });
 
-    // Store raw velocity — no gem calculation
+    // Store raw velocity, no gem calculation
     for (const auto& noteMsg : noteMessages) {
         processNoteMessage(noteMsg.message, noteMsg.position);
     }

@@ -112,7 +112,7 @@ namespace LaneColours
 }
 
 // Structural / neutral render colours (highway backing, strikeline pad bevels, side
-// rails). Kept here so every colour in the renderer lives in ONE place — no inline
+// rails). Kept here so every colour in the renderer lives in ONE place, no inline
 // juce::Colour literals scattered through the drawing code. The juce::Colour is built
 // once, here; consumers just name the constant.
 namespace TrackColours

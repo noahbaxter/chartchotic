@@ -587,7 +587,7 @@ int main(int argc, char** argv)
                            stripScan, stripView, stripHideFills);
 
     // Isolation dump: save just the baked Stomp bar asset (for pixel-accurate iteration
-    // against the source art), then exit — no scene, no highway.
+    // against the source art), then exit, no scene, no highway.
     if (dumpKick.isNotEmpty())
     {
         // Fat over thin on one canvas: the two arcs must trace the same curve.

@@ -89,7 +89,7 @@ inline bool authorsCymbal(uint lane, Part part, bool cymbalToggle)
     return lane >= 2 && lane <= 4 && cymbalToggle;
 }
 
-// The elite Hi-Hat lane (yellow cymbal) — the only lane that carries Open/Closed/Indifferent
+// The elite Hi-Hat lane (yellow cymbal), the only lane that carries Open/Closed/Indifferent
 // pedal state (spec: Yellow defaults to Open, coincident Pedal Down = Closed, coincident
 // Indifferent marker = Indifferent).
 inline bool isEliteHiHatLane(uint gemColumn)
@@ -106,7 +106,7 @@ inline bool isBarNote(uint gemColumn, Part part)
 }
 
 //==============================================================================
-// DRAWING — DrawOrder and DrawCallMap are in Visual/Utils/DrawingConstants.h
+// DRAWING, DrawOrder and DrawCallMap are in Visual/Utils/DrawingConstants.h
 #include "../Visual/Utils/DrawingConstants.h"
 
 //==============================================================================
@@ -158,7 +158,7 @@ struct GemWrapper
     HiHatState hihat;
     // Elite flam: a grace note ahead of the gem. Orthogonal to gem type, to dynamics and to
     // hat state (an "Open Ghost Flam" is legal), so it rides alongside them rather than
-    // doubling the Gem enum. Never set on kicks — those flam as stacked 1x + 2x.
+    // doubling the Gem enum. Never set on kicks, those flam as stacked 1x + 2x.
     bool flam;
     // The last note of a drum fill: the one that activates star power. Only the Phrase view
     // shows it; everywhere else it draws like any other gem.

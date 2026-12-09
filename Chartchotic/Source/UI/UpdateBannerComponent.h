@@ -118,7 +118,7 @@ private:
             }
             g.fillEllipse(bounds);
 
-            // Hand-drawn "!" — beam + dot with more separation than font glyphs
+            // Hand-drawn "!", beam + dot with more separation than font glyphs
             g.setColour(juce::Colour(Theme::textWhite));
             float cx = bounds.getCentreX();
             float cy = bounds.getCentreY();

@@ -264,7 +264,7 @@ private:
     AuthoringPoint lastPoint;
     bool           lastPointValid = false;
 
-    // Erase drag state (deferred — notes tinted red, erased on commit)
+    // Erase drag state (deferred, notes tinted red, erased on commit)
     bool        eraseDragActive    = false;
     int         eraseDragTrackIdx  = -1;
     MarqueeRect eraseRect;

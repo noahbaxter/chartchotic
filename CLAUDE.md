@@ -25,7 +25,7 @@ Build channel (`DEV`/`RELEASE`) is injected via preprocessor define `CHARTCHOTIC
 ## Watch Out
 
 **Threading**: Audio thread processes MIDI, GUI thread renders. When updating `noteStateMapArray`,
-hold `noteStateMapLock` for the ENTIRE clear+write operation. Never split it — the renderer reads
+hold `noteStateMapLock` for the ENTIRE clear+write operation. Never split it, the renderer reads
 between calls and you'll get flicker/race conditions. (Burned us in v0.8.6.)
 
 **Perspective math**: All perspective/positioning now flows through the bezier system in
@@ -62,4 +62,4 @@ Nothing loose in `review/` itself; a landed branch's folder moves to
 `../_refs/midi/` (quick reference) and `../chart-formats/docs/Chart-File-Formats/mid-format/`
 (full docs). Covers 5-fret guitar, drums, 6-fret, pro guitar, vocals.
 
-**Roadmap & Bugs**: `BACKLOG.md` — check before starting work to avoid duplicating known issues.
+**Roadmap & Bugs**: `BACKLOG.md`, check before starting work to avoid duplicating known issues.

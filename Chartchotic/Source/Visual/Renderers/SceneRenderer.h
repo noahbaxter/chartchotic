@@ -146,7 +146,7 @@ class SceneRenderer
         float flamSubLaneSpread = PositionConstants::FLAM_SUBLANE_SPREAD;
         bool  flamSingleOverlay = PositionConstants::FLAM_SINGLE_OVERLAY;
         float flamTilt = PositionConstants::FLAM_TILT;
-        // Per-instrument base scales — paint() picks the active one.
+        // Per-instrument base scales, paint() picks the active one.
         PositionConstants::ElementScale guitarGemScale = PositionConstants::GUITAR_GEM_SCALE;
         PositionConstants::ElementScale drumGemScale   = PositionConstants::DRUM_GEM_SCALE;
         PositionConstants::ElementScale guitarBarScale = PositionConstants::GUITAR_BAR_SCALE;

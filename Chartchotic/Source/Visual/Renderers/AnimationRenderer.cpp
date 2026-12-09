@@ -193,7 +193,7 @@ void AnimationRenderer::renderKickAnimation(juce::Graphics &g, const AnimationCo
     {
         const auto& colCoords = laneCoords[0]; // Both guitar open and drum kick use index 0
 
-        // Kick/open = bar note — match NoteRenderer sizing exactly
+        // Kick/open = bar note, match NoteRenderer sizing exactly
         PositionConstants::LaneCorners edge;
         float imageAspect = (float)animFrame->getWidth() / (float)animFrame->getHeight();
 

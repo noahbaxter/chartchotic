@@ -39,7 +39,7 @@ inline int findTrackByName(const juce::MidiFile& midiFile, const juce::String& n
     return -1;
 }
 
-// Pure parser — extracts structured data from a MIDI file.
+// Pure parser, extracts structured data from a MIDI file.
 // No NoteProcessor, no NoteStateMapArray, no state mutation.
 inline LoadedChart loadMidiFile(const char* data, int dataSize)
 {
@@ -111,7 +111,7 @@ inline LoadedChart loadMidiFile(const char* data, int dataSize)
         result.tempoMap[PPQ(0.0)] = TempoTimeSignatureEvent(PPQ(0.0), 120.0, 4, 4);
 
     // --- Detect which instrument parts exist ---
-    // Detect instrument parts — order matches Part enum / display priority
+    // Detect instrument parts, order matches Part enum / display priority
     if (findTrackByName(midiFile, "PART GUITAR") >= 0)
         result.foundParts.push_back(Part::GUITAR);
     if (findTrackByName(midiFile, "PART BASS") >= 0)

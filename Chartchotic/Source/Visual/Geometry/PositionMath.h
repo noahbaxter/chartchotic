@@ -83,7 +83,7 @@ public:
     }
 
     // Distance of a column center from the fretboard center, normalized to half
-    // the fretboard width. Range [-1, 1] — used by curvature math (arc = curv*(1-d²)).
+    // the fretboard width. Range [-1, 1], used by curvature math (arc = curv*(1-d²)).
     static float columnDistFromCenter(
         const PositionConstants::NormalizedCoordinates& fbCoords,
         const PositionConstants::NormalizedCoordinates& colCoords)

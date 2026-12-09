@@ -75,7 +75,7 @@ UpdateChecker::UpdateInfo UpdateChecker::checkReleaseChannel()
                        .withHttpRequestCmd("GET")
                        .withExtraHeaders("Accept: application/vnd.github+json\r\nUser-Agent: Chartchotic-UpdateChecker");
 
-    // Only check /releases/latest — this skips prereleases by design
+    // Only check /releases/latest, this skips prereleases by design
     auto stream = juce::URL(juce::String(GITHUB_API_BASE) + "/releases/latest")
                       .createInputStream(options);
 
@@ -254,7 +254,7 @@ UpdateChecker::UpdateInfo UpdateChecker::checkDevChannel()
         return info;
     }
 
-    // Same base version — compare dev timestamps if both have them
+    // Same base version, compare dev timestamps if both have them
     // Local builds without a timestamp (e.g. "0.9.5") are local dev builds, skip update
     auto localDevSuffix = localVersion.fromFirstOccurrenceOf("-dev.", false, false);
     if (localDevSuffix.isEmpty())
@@ -264,7 +264,7 @@ UpdateChecker::UpdateInfo UpdateChecker::checkDevChannel()
     if (remoteDevSuffix.isEmpty())
         return info;
 
-    // Timestamps are YYYYMMDDHHMMSS — lexicographic comparison works
+    // Timestamps are YYYYMMDDHHMMSS, lexicographic comparison works
     if (remoteDevSuffix > localDevSuffix)
     {
         info.available = true;

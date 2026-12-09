@@ -102,7 +102,7 @@ void TrackRenderer::paintBemaniOverlay(juce::Graphics& g, int viewportWidth, int
         }
     }
 
-    // Strikeline — colored rounded squares per lane
+    // Strikeline, colored rounded squares per lane
     if (showStrike)
     {
         float strikeAlpha = bemaniConfig.strikelineOpacity;
@@ -128,11 +128,11 @@ void TrackRenderer::paintBemaniOverlay(juce::Graphics& g, int viewportWidth, int
             float pw = colW - inset * 2.0f;
             auto padRect = juce::Rectangle<float>(cx - pw * 0.5f, padY, pw, padH);
 
-            // Outer rounded square — gem color, semi-transparent
+            // Outer rounded square, gem color, semi-transparent
             g.setColour(padCol.withAlpha(strikeAlpha * 0.5f));
             g.fillRoundedRectangle(padRect, corner);
 
-            // Darker inner rectangle — darker center chunk
+            // Darker inner rectangle, darker center chunk
             float innerInset = pw * 0.15f;
             auto innerRect = padRect.reduced(innerInset, padH * 0.2f);
             g.setColour(padCol.darker(0.6f).withAlpha(strikeAlpha * 0.7f));
@@ -183,7 +183,7 @@ void TrackRenderer::paintBemaniRails(juce::Graphics& g, int viewportWidth, int v
     float rightX = edge.rightX;
     float h = (float)viewportHeight;
 
-    // Sidebar rails — outer grey (narrow), black (wide), inner grey (wider)
+    // Sidebar rails, outer grey (narrow), black (wide), inner grey (wider)
     float fbW = rightX - leftX;
     float railInset = bemaniConfig.railInset * fbW;
     float outerGreyW = std::max(1.0f, fbW * 0.004f);
@@ -321,9 +321,9 @@ void TrackRenderer::paintTexture(juce::Graphics& g, float scrollOffset, int targ
                 dstLine[x] = px;
             }
         }
-    } // BitmapData destroyed here — flushes CPU writes to GPU on Windows
+    } // BitmapData destroyed here, flushes CPU writes to GPU on Windows
 
-    // Composite — stretch if baked size doesn't match virtual scene (during resize)
+    // Composite, stretch if baked size doesn't match virtual scene (during resize)
     g.setOpacity(textureOpacity);
     if (offscreen.getWidth() == targetW && offscreen.getHeight() == targetH)
         g.drawImageAt(offscreen, 0, 0);
@@ -432,7 +432,7 @@ void TrackRenderer::rebuild(const LaneColours::Palette& palette, int width, int 
 
     if (view.bemani)
     {
-        // In Bemani mode, skip all perspective baking — draw flat programmatically in paint()
+        // In Bemani mode, skip all perspective baking, draw flat programmatically in paint()
         cached.width = width;
         cached.height = height;
         cached.overflow = overflow;
@@ -483,7 +483,7 @@ void TrackRenderer::rebuild(const LaneColours::Palette& palette, int width, int 
 
     if (!geometryOnly)
     {
-        // Bake dark fill base (uses cached edges for polygon — already offset by overflow)
+        // Bake dark fill base (uses cached edges for polygon, already offset by overflow)
         fadedTrackImage = juce::Image(juce::Image::ARGB, width, totalH, true);
         compositeLayers(fadedTrackImage, width, totalH, isDrums, posEnd, farFadeEnd);
 #ifdef DEBUG

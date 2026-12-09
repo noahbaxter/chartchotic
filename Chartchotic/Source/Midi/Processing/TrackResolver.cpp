@@ -392,7 +392,7 @@ void TrackResolver::resolveNotes(PartWindow& result,
             if (noteCount == 0) continue;
 
             // Elite flam marker. The spec leaves multiple simultaneous hand gems undefined;
-            // we take the leftmost hand gem (kicks are excluded — they flam as stacked
+            // we take the leftmost hand gem (kicks are excluded, they flam as stacked
             // 1x + 2x) and drop the flam entirely if that gem sits inside a roll lane.
             if (isElite && ModifierRanges::isActiveAt(shared.modifiers.flam[dc.idx], position))
             {

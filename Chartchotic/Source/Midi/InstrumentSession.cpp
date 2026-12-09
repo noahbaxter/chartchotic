@@ -60,7 +60,7 @@ bool InstrumentSession::pollForChanges()
         return true;
     }
 
-    // No structural change — just check for note edits on existing tracks
+    // No structural change, just check for note edits on existing tracks
     bool anyChanged = false;
     for (int i = 0; i < (int)tracks.size(); ++i)
     {
@@ -114,7 +114,7 @@ void InstrumentSession::setDiscovery(std::unique_ptr<TrackDiscovery> newDiscover
     discovery = std::move(newDiscovery);
 }
 
-// Clips overlap across tracks — guitar, drums and EVENTS all cover the same song — so the
+// Clips overlap across tracks, guitar, drums and EVENTS all cover the same song, so the
 // union is what matters: one span per chart on the timeline, whatever it is made of.
 void InstrumentSession::rebuildClipSpans()
 {

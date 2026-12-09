@@ -130,11 +130,11 @@ Home row sets note type by position, so the same finger means the same slot on e
 | Mouse | Draw | Edit |
 |---|---|---|
 | Left click | Place note, drag for sustain | Select |
-| Left drag | — | Marquee |
-| `Alt`+left drag | — | Move selection, axis locked |
-| `Shift`+left drag | Paint | — |
-| Right click / drag | Erase | — |
-| Double-click | — | Create or delete note |
+| Left drag |, | Marquee |
+| `Alt`+left drag |, | Move selection, axis locked |
+| `Shift`+left drag | Paint |, |
+| Right click / drag | Erase |, |
+| Double-click |, | Create or delete note |
 
 | Scroll | Action |
 |---|---|

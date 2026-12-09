@@ -202,7 +202,7 @@ bool compareBaseline(const std::vector<BenchResult>& results, const std::string&
     }
     std::string json((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
 
-    // Simple JSON parser — find each {...} block
+    // Simple JSON parser, find each {...} block
     struct BL { std::string scenario, instrument, resolution; double total; };
     std::vector<BL> baseline;
     size_t pos = 0;
@@ -351,7 +351,7 @@ void runInstrument(const char* instrumentName, Part part, int maxColumn, bool no
     const bool isDrums = isDrumLike(part);
 
     // farFadeEnd defaults past HIGHWAY_POS_END, so the board geometry has to be stretched to
-    // cover the runway the fade draws over — same two lines HighwayComponent and the render
+    // cover the runway the fade draws over, same two lines HighwayComponent and the render
     // harness run. The old code pinned the fade to 0.85 instead, which put every gem in the
     // top 15% of the highway at zero opacity and still paid to blit it.
     renderer.highwayPosEnd = std::max(PositionConstants::HIGHWAY_POS_END, renderer.farFadeEnd);
@@ -618,7 +618,7 @@ int main(int argc, char* argv[])
                       results, combo, totalCombos);
 
     // Saving comes first: a regression makes compareBaseline return non-zero, and returning on
-    // that used to skip the save entirely — so you could never re-baseline a slower build, which
+    // that used to skip the save entirely, so you could never re-baseline a slower build, which
     // is the one time you actually want to.
     if (saveBaseline && !baselinePath.empty())
     {

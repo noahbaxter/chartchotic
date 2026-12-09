@@ -115,7 +115,7 @@ void FrameDataBuilder::buildReaper(HighwayFrameData& out,
     PPQ latencyBufferEnd = trackWindowStartPPQ;
     PPQ extendedStart = trackWindowStartPPQ - ctx.displaySizeInPPQ;
 
-    // Wire disco flip state — prefer InstrumentSession (multi-track), fall back to pipeline (single-track)
+    // Wire disco flip state, prefer InstrumentSession (multi-track), fall back to pipeline (single-track)
     const DiscoFlipState* flipState = nullptr;
     auto* reaperPipeline = dynamic_cast<ReaperMidiPipeline*>(ctx.processor.getMidiPipeline());
     if (!ctx.processor.getInstrumentSession())
@@ -132,7 +132,7 @@ void FrameDataBuilder::buildReaper(HighwayFrameData& out,
         flipState = interpreter.getDiscoFlipState();
     }
 
-    // Resolve all 4 difficulties in one lock — extract the active one
+    // Resolve all 4 difficulties in one lock, extract the active one
     interpreter.setPhraseOverride(sessionPhrases(ctx, interpreter.instrumentPart));
     PartWindow partWindow = interpreter.resolveAllDifficulties(extendedStart, trackWindowEndPPQ, latencyBufferEnd);
     SkillLevel activeSkill = (SkillLevel)((int)interpreter.getState().getProperty("skillLevel"));

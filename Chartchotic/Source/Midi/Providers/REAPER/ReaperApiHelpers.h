@@ -96,7 +96,7 @@ struct ReaperAPIs
     double (*MIDI_GetProjQNFromPPQPos)(void* take, double ppqpos) = nullptr;
     bool (*MIDI_GetTrackHash)(void* track, bool notesonly, char* hashOut, int hashOut_sz) = nullptr;
 
-    // MIDI write functions (optional — not required for read-only mode)
+    // MIDI write functions (optional, not required for read-only mode)
     bool (*MIDI_InsertNote)(void* take, bool selected, bool muted,
                             double startppqpos, double endppqpos,
                             int chan, int pitch, int vel,
@@ -112,7 +112,7 @@ struct ReaperAPIs
     void (*MIDI_DisableSort)(void* take) = nullptr;
     double (*MIDI_GetPPQPosFromProjQN)(void* take, double projqn) = nullptr;
 
-    // MIDI item extents — the correct way to resize MIDI items (handles PPQ
+    // MIDI item extents, the correct way to resize MIDI items (handles PPQ
     // mapping internally, unlike SetMediaItemInfo_Value("D_POSITION") which corrupts it).
     bool (*MIDI_SetItemExtents)(void* item, double startQN, double endQN) = nullptr;
 
@@ -120,12 +120,12 @@ struct ReaperAPIs
     double (*GetMediaItemInfo_Value)(void* item, const char* parmname) = nullptr;
     bool   (*SetMediaItemInfo_Value)(void* item, const char* parmname, double newvalue) = nullptr;
 
-    // Create a new (empty) MIDI item on a track — used when writing to a track
+    // Create a new (empty) MIDI item on a track, used when writing to a track
     // that has no MIDI items at all.
     void* (*CreateNewMIDIItemInProj)(void* track, double starttime, double endtime,
                                      const bool* qnInOptional) = nullptr;
 
-    // Text event write functions — chart-level switches are FF 01 text events,
+    // Text event write functions, chart-level switches are FF 01 text events,
     // not notes.
     bool (*MIDI_InsertTextSysexEvt)(void* take, bool selected, bool muted, double ppqpos,
                                     int type, const char* bytestr, int bytestr_sz) = nullptr;
@@ -171,7 +171,7 @@ struct ReaperAPIs
                                 double* rgnendOut, const char** nameOut,
                                 int* markrgnindexnumberOut, int* colorOut) = nullptr;
 
-    // Undo — only OnStateChange works reliably from plugin GUI threads.
+    // Undo, only OnStateChange works reliably from plugin GUI threads.
     // BeginBlock2/EndBlock2 open a block that never closes from plugin context.
     void (*Undo_OnStateChange)(const char* descchange) = nullptr;
 
@@ -202,7 +202,7 @@ struct ReaperAPIs
                TimeMap2_timeToBeats != nullptr;
     }
 
-    // Check if write APIs loaded (optional — don't gate basic operation on these)
+    // Check if write APIs loaded (optional, don't gate basic operation on these)
     bool writeApisLoaded() const
     {
         return MIDI_InsertNote != nullptr && MIDI_DeleteNote != nullptr &&

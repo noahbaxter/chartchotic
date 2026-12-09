@@ -21,7 +21,7 @@
 class TrackResolver
 {
 public:
-    // All settings needed for resolution — extracted from ValueTree once
+    // All settings needed for resolution, extracted from ValueTree once
     struct Config {
         Part part = Part::GUITAR;
         bool autoHopo = false;
@@ -96,7 +96,7 @@ private:
     static bool laneAppliesToSkill(const RawLaneMarker& lane, SkillLevel skill);
 
     // Elite: is a roll lane covering `gemColumn` at `position` on this difficulty? Flams
-    // inside a roll lane are ignored — the gem draws as a single note.
+    // inside a roll lane are ignored, the gem draws as a single note.
     static bool eliteRollLaneCovers(const SharedWindow& shared, uint gemColumn,
                                     PPQ position, SkillLevel skill);
 };

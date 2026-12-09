@@ -57,7 +57,7 @@ void GridlineRenderer::populate(DrawCallMap& drawCallMap, const TimeBasedGridlin
     const auto& fbCoords = *config->fretboardCoords;
     auto perspParams = config->getPerspectiveParams();
 
-    // Strike-reference geometry — same for every gridline at this resolution.
+    // Strike-reference geometry, same for every gridline at this resolution.
     auto strikeEdge = getColumnEdge(0.0f, fbCoords, PositionConstants::GRIDLINE_WIDTH_SCALE);
     float strikeWidth = strikeEdge.rightX - strikeEdge.leftX;
     float strikeHeight = (perspParams.barNoteHeightRatio > 0.0f)
@@ -291,7 +291,7 @@ void GridlineRenderer::populate(DrawCallMap& drawCallMap, const TimeBasedGridlin
 
         // Precision parity: if any sub-measure label (BEAT/HALF_BEAT/STEP)
         // survived, MEASURE labels gain a ".1" suffix so the right-side
-        // column reads consistently — "474.1" next to "474.2" / "474.3"
+        // column reads consistently, "474.1" next to "474.2" / "474.3"
         // beats more naturally than a bare "474" that looks like it lost
         // its sub-beat number.
         if (anySubMeasureKept)
@@ -406,7 +406,7 @@ void GridlineRenderer::populate(DrawCallMap& drawCallMap, const TimeBasedGridlin
         s.offsetY   = gridZOffset;
         s.width     = strikeWidth;
         s.height    = strikeHeight;
-        // All gridlines render at GRID — above the highway texture, BEHIND
+        // All gridlines render at GRID, above the highway texture, BEHIND
         // the track sidebars / lane lines / strikeline so the rails clip
         // the marker's 12% overhang. View-mode parity for the on-highway
         // line; MEASURE/BEAT distinguish themselves via the side
@@ -420,10 +420,10 @@ void GridlineRenderer::populate(DrawCallMap& drawCallMap, const TimeBasedGridlin
 
         // Side-of-highway protrusions: flat white tabs sticking outward from
         // the highway edges at every write-mode MEASURE/BEAT. Drawn as direct
-        // fillRect — they're NOT on the highway plane (they protrude past the
+        // fillRect, they're NOT on the highway plane (they protrude past the
         // edges), so the perspective sprite path doesn't apply. Same GRID
         // draw order as the on-highway line: track frame contains the tabs
-        // visually where they meet the rim. STEP gets no protrusion — the
+        // visually where they meet the rim. STEP gets no protrusion, the
         // step grid is the placement grid, kept visually quiet.
         if (writeAnchor)
         {
@@ -483,7 +483,7 @@ void GridlineRenderer::populate(DrawCallMap& drawCallMap, const TimeBasedGridlin
             if (fontPx < WRITE_MEASURE_LABEL_MIN_FONT_PX) return;
             auto fbEdge = PositionMath::getFretboardEdge(vg, rt, pos, w, h_,
                             PositionConstants::HIGHWAY_POS_START, pe);
-            // Anchor past the MEASURE protrusion tip — keeps the label
+            // Anchor past the MEASURE protrusion tip, keeps the label
             // column horizontally aligned across MEASURE/BEAT/HALF_BEAT.
             float protLen = sw * WRITE_PROTRUSION_MEASURE_LENGTH_FRAC * wr;
             float gap     = sw * WRITE_MEASURE_LABEL_GAP_FRAC * wr;

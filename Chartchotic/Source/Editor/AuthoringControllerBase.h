@@ -185,7 +185,7 @@ protected:
         return gridSectionSource ? gridSectionSource(qn) : GridSection{};
     }
 
-    // Patch-aware note operations — patching is automatic, sub-controllers
+    // Patch-aware note operations, patching is automatic, sub-controllers
     // never touch OptimisticPatchBuffer directly.
     void eraseConflictingKick(int trackIdx, double qn, int pitch)
     {

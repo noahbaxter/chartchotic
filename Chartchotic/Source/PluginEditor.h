@@ -322,7 +322,7 @@ private:
     // Custom look and feel
     ChartchoticLookAndFeel chartPreviewLnF;
 
-    // Interaction controller (must be declared before toolbar — toolbar holds a reference)
+    // Interaction controller (must be declared before toolbar, toolbar holds a reference)
     InteractionController interactionController;
 
     // UI Components

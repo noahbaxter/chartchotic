@@ -82,7 +82,7 @@ namespace PositionConstants
     {
         float gridZ;
         float gemZ;     // Toms / regular strum notes
-        float cymZ;     // Cymbals (drums) — tunable independently from toms
+        float cymZ;     // Cymbals (drums), tunable independently from toms
         float barZ;
         float hitGemZ;
         float hitBarZ;
@@ -107,15 +107,15 @@ namespace PositionConstants
 
     //==============================================================================
     // Size & Scale Factors
-    constexpr float GEM_SIZE = 1.252f;                   // Regular gem/note scaling factor (1.089 × 1.15 — the 1.15 is a baked default size bump; user-facing scales sit on top of this)
+    constexpr float GEM_SIZE = 1.252f;                   // Regular gem/note scaling factor (1.089 × 1.15, the 1.15 is a baked default size bump; user-facing scales sit on top of this)
     constexpr float BAR_SIZE = 1.026f;                  // Bar note (kick/open) scaling factor
     // Elite flam placeholder treatment (real art later): the gem draws twice inside its own
     // lane, each copy placed as if the lane were split into two narrower lanes, so both go
     // through the ordinary lane math and pick up the perspective, arc and curvature warp of
     // where they actually sit. Two independent knobs, both fractions of the parent lane's
     // width and both live on the debug panel's Flam section:
-    //   WIDTH  — how wide each copy is, so how big the gems read.
-    //   SPREAD — distance between the two copies' centres, so how much they overlap.
+    //   WIDTH , how wide each copy is, so how big the gems read.
+    //   SPREAD, distance between the two copies' centres, so how much they overlap.
     // At SPREAD = 1 - WIDTH the pair sits flush with the lane's outer edges. Above that they
     // pull apart (and eventually past the lane), below it they bury each other.
     // Per glyph type, because the art squishes differently: a wide flat snare/tom reads fine
@@ -418,7 +418,7 @@ namespace PositionConstants
     constexpr InstrumentOffsets GUITAR_OFFSETS = {
         0.0f,       // gridZ
         4.0f,       // gemZ
-        0.0f,       // cymZ (unused — guitars have no cymbals)
+        0.0f,       // cymZ (unused, guitars have no cymbals)
         16.0f,      // barZ
         14.0f,      // hitGemZ
         9.0f,       // hitBarZ
@@ -503,7 +503,7 @@ namespace PositionConstants
     };
 
     //==============================================================================
-    // Gem/bar base scales (ElementScale: width, height) — per-instrument
+    // Gem/bar base scales (ElementScale: width, height), per-instrument
     constexpr ElementScale GUITAR_GEM_SCALE = {0.9f, 1.035f};   // 0.9 × {1.0, 1.15}
     constexpr ElementScale GUITAR_BAR_SCALE = {1.06f, 1.10f};   // width trimmed so the open bar clears the side rails
     constexpr ElementScale DRUM_GEM_SCALE   = {0.9f, 1.035f};   // matches guitar

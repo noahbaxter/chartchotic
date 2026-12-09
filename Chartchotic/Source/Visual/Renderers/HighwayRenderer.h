@@ -41,7 +41,7 @@ public:
     // + lane count (derived from the render config). Generic: any number of lanes.
     const NormalizedCoordinates* laneCoords = nullptr;
     size_t laneCount = 0;
-    // Z values in ColumnAdjust are tuned at REFERENCE_HEIGHT — callers multiply
+    // Z values in ColumnAdjust are tuned at REFERENCE_HEIGHT, callers multiply
     // by resScale at the read site.
     float resScale = 1.0f;
 

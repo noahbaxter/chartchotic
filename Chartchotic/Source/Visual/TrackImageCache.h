@@ -135,7 +135,7 @@ public:
 
             juce::MessageManager::callAsync([this, requestGen, onComplete, aliveFlag,
                                              st = std::move(staged)]() mutable {
-                // Owner destroyed — discard silently
+                // Owner destroyed, discard silently
                 if (!aliveFlag->load(std::memory_order_relaxed))
                     return;
 

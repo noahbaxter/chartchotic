@@ -228,7 +228,7 @@ public:
                     || (rollingCount >= 10 && frameTotal > rollingMean * SPIKE_RELATIVE_FACTOR);
         pendingRecord.isSpike = isSpike ? 1 : 0;
 
-        // Write immediately — no batching.
+        // Write immediately, no batching.
         // Ensures data survives unclean shutdown (e.g. killall REAPER).
         writeRecord(pendingRecord);
         hasPending = false;

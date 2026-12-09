@@ -50,18 +50,18 @@ public:
         float x = ((float)getWidth() - totalW) * 0.5f;
         float cy = (float)getHeight() * 0.5f;
 
-        // "CHART" — white bold
+        // "CHART", white bold
         g.setColour(juce::Colour(Theme::textWhite));
         g.setFont(boldFont);
         g.drawText("CHART", juce::Rectangle<float>(x, 0.0f, chartW, (float)getHeight()),
                    juce::Justification::centredLeft, false);
         x += chartW + gapW;
 
-        // Dot cluster — vertically centered, nudged left under the T
+        // Dot cluster, vertically centered, nudged left under the T
         drawDotCluster(g, x + fontSize * dotNudge, cy);
         x += dotClusterW + gapW;
 
-        // "CHOTIC" — red-orange medium
+        // "CHOTIC", red-orange medium
         g.setColour(juce::Colour(Theme::coral));
         g.setFont(medFont);
         g.drawText("CHOTIC", juce::Rectangle<float>(x, 0.0f, choticW, (float)getHeight()),

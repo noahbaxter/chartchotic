@@ -35,7 +35,7 @@ std::vector<ReaperMidiProvider::ReaperMidiNote> ReaperNoteFetcher::fetchNotesInR
 {
     // REAPER API is main-thread-only for functions that touch project state
     // (CountMediaItems, GetMediaItem, MIDI_GetNote, etc.). Calling from the
-    // audio thread can deadlock against REAPER's own project/track locks —
+    // audio thread can deadlock against REAPER's own project/track locks,
     // this fired as a hang when duplicating a track (fix/reaper-duplicate-hang).
     JUCE_ASSERT_MESSAGE_THREAD
 

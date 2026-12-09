@@ -3,7 +3,7 @@
 
     NoteProcessor.h
     Writes raw MIDI notes into NoteStateMapArray.
-    No gem calculation — that happens at render time in TrackResolver.
+    No gem calculation, that happens at render time in TrackResolver.
 
   ==============================================================================
 */
@@ -20,7 +20,7 @@ class NoteProcessor
 public:
     NoteProcessor() = default;
 
-    // Process all notes into note state map — raw velocity only.
+    // Process all notes into note state map, raw velocity only.
     // Caller MUST hold noteStateMapLock.
     void processAllNotes(
         const std::vector<MidiCache::CachedNote>& notes,

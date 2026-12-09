@@ -144,7 +144,7 @@ public:
     juce::Image* getMarkerBeatImage() { return &markerBeatImage; }
     juce::Image* getMarkerHalfBeatImage() { return &markerHalfBeatImage; }
     juce::Image* getMarkerMeasureImage() { return &markerMeasureImage; }
-    // Write-mode boosted variants — alpha amplified at load time so write
+    // Write-mode boosted variants, alpha amplified at load time so write
     // mode anchors render at full opacity through the same sprite path.
     juce::Image* getMarkerMeasureWriteImage() { return &markerMeasureWriteImage; }
     juce::Image* getMarkerBeatWriteImage()    { return &markerBeatWriteImage; }
@@ -166,7 +166,7 @@ public:
     juce::Image* getOverlayNoteGhostImage() { return &overlayNoteGhostImage; }
     juce::Image* getOverlayNoteTapImage() { return &overlayNoteTapImage; }
 
-    // Sustain graphics (open only — colored sustains drawn flat by SustainRenderer)
+    // Sustain graphics (open only, colored sustains drawn flat by SustainRenderer)
     juce::Image* getSustainOpenWhiteImage() { return &sustainOpenWhiteImage; }
     juce::Image* getSustainOpenImage() { return &sustainOpenImage; }
 
@@ -184,7 +184,7 @@ public:
     juce::Image* getHitAnimationFrameTinted(int frameNumber, juce::Colour tint);
     // Star-power flare is the untinted greyscale "smoke" master itself.
     juce::Image* getHitFlareWhiteImage() { return &hitFlareWhite; }
-    // Guitar tap flare — the shared purple.
+    // Guitar tap flare, the shared purple.
     juce::Image* getHitFlarePurpleImage();
     // Per-lane flare: tint the one greyscale smoke master by the lane's colour
     // (getLaneColour is part- and lane-count-generic), so any highway lights up

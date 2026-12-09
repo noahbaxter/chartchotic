@@ -93,8 +93,8 @@ struct MidiPitchDefinitions
         SP = 104,   // Overdrive / Star Power / Unison (pan-difficulty)
 
         // Hi-hat pedal state modifiers (per difficulty, -24 offset like the gems):
-        //   Pedal Down (lower-octave C) — coincident under a Yellow note => Closed Hi-Hat.
-        //   Indifferent (upper-octave E) — coincident marker => Indifferent Yellow cymbal.
+        //   Pedal Down (lower-octave C), coincident under a Yellow note => Closed Hi-Hat.
+        //   Indifferent (upper-octave E), coincident marker => Indifferent Yellow cymbal.
         EXPERT_PEDAL = 72, HARD_PEDAL = 48, MEDIUM_PEDAL = 24, EASY_PEDAL = 0,
         EXPERT_INDIFFERENT = 88, HARD_INDIFFERENT = 64, MEDIUM_INDIFFERENT = 40, EASY_INDIFFERENT = 16,
 

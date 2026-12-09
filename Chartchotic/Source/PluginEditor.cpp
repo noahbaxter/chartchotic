@@ -104,7 +104,7 @@ ChartchoticAudioProcessorEditor::ChartchoticAudioProcessorEditor(ChartchoticAudi
             return cursorQN + secondsFromCursor * (bpm / 60.0);
         });
 
-        // Inverse of the above — used by the hover-ghost renderer to convert a
+        // Inverse of the above, used by the hover-ghost renderer to convert a
         // snapped project QN back into a seconds-from-cursor offset (then into a
         // normalized highway position).
         hw.setProjectQNToSeconds([this](double projectQN) -> double {
@@ -215,7 +215,7 @@ ChartchoticAudioProcessorEditor::ChartchoticAudioProcessorEditor(ChartchoticAudi
 
     // Wire and add all pooled highway slots to component tree (hidden by default).
     // In standalone debug mode, rebuildSlots may have already replaced
-    // the default slot during init — just re-wire to be safe.
+    // the default slot during init, just re-wire to be safe.
     for (int i = 0; i < MAX_HIGHWAY_SLOTS; i++)
     {
         slots[i].highway->onOverflowChanged = [this]() { resized(); };
@@ -288,7 +288,7 @@ ChartchoticAudioProcessorEditor::~ChartchoticAudioProcessorEditor()
     setLookAndFeel(nullptr);
 
     // Clear static typeface refs so JUCE leak detector doesn't fire on shutdown.
-    // Safe in plugin mode too — typefaces are lazily recreated on next use.
+    // Safe in plugin mode too, typefaces are lazily recreated on next use.
     Theme::clearTypefaces();
     ChartchoticLogo::clearTypefaces();
 }
@@ -877,7 +877,7 @@ void ChartchoticAudioProcessorEditor::onFrame()
                     waveformOn && i < activeSlotCount ? pool.peaksFor(slotSources[(size_t)i]) : nullptr);
     }
 
-    // Per-frame sync — wires MidiWriter, InstrumentSession, playingState,
+    // Per-frame sync, wires MidiWriter, InstrumentSession, playingState,
     // part, skill into both sub-controllers, then ticks frame timers.
     if (activeSlotCount > 0)
     {
@@ -931,7 +931,7 @@ void ChartchoticAudioProcessorEditor::onFrame()
             lastPlayingState = isCurrentlyPlaying;
 
             // REAPER mode: single owner of REAPER API traffic. Must run whether
-            // playing or paused — the audio thread no longer calls REAPER API
+            // playing or paused, the audio thread no longer calls REAPER API
             // (would deadlock during track duplication).
             // Hash-gated: pollReaperMidiHash only refetches when the track hash
             // actually changes, so the hot path is cheap during playback.
@@ -1389,7 +1389,7 @@ void ChartchoticAudioProcessorEditor::initToolbarCallbacks()
 
     // Refresh the floating mode chip + sub-toolbar whenever write-mode state
     // changes (W/Q toggles, [/]/S/T grid changes). When the sub-toolbar's
-    // visibility flips, the toolbar reports a new height — trigger our own
+    // visibility flips, the toolbar reports a new height, trigger our own
     // resized() so the highway reclaims/yields the row's space.
     // Refusals and notes from write mode go in the footer, with the rest of its help.
     interactionController.setFooterMessageHandler([this](const juce::String& reason) {
@@ -1636,7 +1636,7 @@ void ChartchoticAudioProcessorEditor::paintOverChildren(juce::Graphics& g)
 
         if (audioProcessor.isReaperHost && session.getDiscoveredParts().empty())
         {
-            // No instrument tracks found — show naming guide
+            // No instrument tracks found, show naming guide
             float s = (float)getHeight() / (float)defaultHeight;
             float headerSize = 20.0f * s;
             float listSize = 14.0f * s;
@@ -1707,7 +1707,7 @@ void ChartchoticAudioProcessorEditor::resized()
     int fromHeight = juce::roundToInt(getHeight() * 0.09f);
     int tbStripHeight = std::min({ fromWidth, fromHeight, ToolbarComponent::maxToolbarHeight });
 
-    // Total toolbar height — grows when write mode is active (sub-toolbar row).
+    // Total toolbar height, grows when write mode is active (sub-toolbar row).
     int tbHeight = toolbar.getReportedHeight(tbStripHeight);
 
     if (bemaniView())
@@ -1722,7 +1722,7 @@ void ChartchoticAudioProcessorEditor::resized()
         sceneHeight = juce::roundToInt(sceneWidth / sceneAspectRatio);
     }
 
-    // Toolbar at top — scales with editor width. Height includes sub-toolbar
+    // Toolbar at top, scales with editor width. Height includes sub-toolbar
     // row when write mode is active.
     toolbar.setBounds(0, 0, getWidth(), tbHeight);
 
@@ -2227,7 +2227,7 @@ float ChartchoticAudioProcessorEditor::computeScrollOffset()
     }
 #endif
 
-    // Use absolute time from the playhead — immune to BPM/time sig changes
+    // Use absolute time from the playhead, immune to BPM/time sig changes
     double absoluteTime = 0.0;
     if (auto* playHead = audioProcessor.getPlayHead())
     {
@@ -2240,7 +2240,7 @@ float ChartchoticAudioProcessorEditor::computeScrollOffset()
     int latencyOffsetMs = (int)state.getProperty("latencyOffsetMs");
     absoluteTime -= latencyOffsetMs / 1000.0;
 
-    // Raw continuous scroll value — consumers do their own modulo against tile size.
+    // Raw continuous scroll value, consumers do their own modulo against tile size.
     // No wrapping here avoids double-modulo precision snaps.
     double scrollRate = 1.0 / displayWindowTimeSeconds;
     return (float)(-absoluteTime * scrollRate);

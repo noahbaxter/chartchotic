@@ -34,7 +34,7 @@ HitTestResult HitTestMapper::hitTest(float screenX, float screenY,
                                        activePart, view, farFadeEnd);
 
     // Clamp at the visible highway bottom (HIGHWAY_POS_START).
-    // Negative positions are valid — they're "in front of" the strikeline.
+    // Negative positions are valid, they're "in front of" the strikeline.
     // PPQ floor at 0 is applied downstream when converting to absolute time.
     if (position < HIGHWAY_POS_START)
         position = HIGHWAY_POS_START;
@@ -84,7 +84,7 @@ static float invertYBemani(float screenY, uint viewportHeight, float bemaniHwySc
 //
 // Forward/inverse divergence above the vanishing-point line (yPos < A):
 //   The forward path compresses position 1..farFadeEnd into a tiny screen
-//   strip ([0, A] — typically ~2px). The asymptotic inverse can technically
+//   strip ([0, A], typically ~2px). The asymptotic inverse can technically
 //   resolve clicks in that strip back to position > 1, but the user can't
 //   reliably target 2 pixels. Instead, we linearly interpolate position
 //   from 1.0 (at progress=0) to farFadeEnd (at the viewport top edge,
@@ -171,7 +171,7 @@ int HitTestMapper::identifyLane(float screenX, float position,
     const auto* laneCoords = laneCoordsOverride ? laneCoordsOverride : config->bezierLaneCoords;
     const bool isDrums = isDrumLike(activePart);
 
-    // Outside fretboard — left = open/kick, right = last lane (or the 2x-kick column).
+    // Outside fretboard, left = open/kick, right = last lane (or the 2x-kick column).
     auto fbEdge = PositionMath::getFretboardEdge(
         view, rt, position, viewportWidth, viewportHeight,
         HIGHWAY_POS_START, HIGHWAY_POS_END);

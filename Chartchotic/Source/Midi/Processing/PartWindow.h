@@ -2,7 +2,7 @@
   ==============================================================================
 
     PartWindow.h
-    Interpreted output for one Part — all 4 difficulties computed at once.
+    Interpreted output for one Part, all 4 difficulties computed at once.
 
   ==============================================================================
 */

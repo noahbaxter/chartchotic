@@ -6,7 +6,7 @@ system. You can reskin the plugin by replacing these PNGs and rebuilding.
 ## Quick Start
 
 1. Create a folder and drop in your replacement PNGs (same filenames as the originals)
-2. Only include the files you want to change — everything else falls back to defaults
+2. Only include the files you want to change, everything else falls back to defaults
 3. Build with `--skin-dir`:
 
 ```bash
@@ -17,12 +17,12 @@ The build checks your skin dir first for each asset and falls back to defaults f
 missing. No need to touch the `assets/` submodule. You can also pass it directly to CMake:
 `cmake -DSKIN_DIR=/path/to/my-skin ...`
 
-**Highway textures and backgrounds don't require a rebuild** — they're loaded from disk at
+**Highway textures and backgrounds don't require a rebuild**: they're loaded from disk at
 runtime. See [Runtime-loaded assets](#runtime-loaded-assets-no-rebuild-needed) below.
 
 ## Skin Directory Structure
 
-Your skin directory is completely flat — just drop PNGs in a folder:
+Your skin directory is completely flat, just drop PNGs in a folder:
 
 ```
 my-skin/
@@ -98,7 +98,7 @@ consistent visual alignment. The stock assets use these ratios:
 ### Not Currently Skinnable
 
 **Sustains** and **lanes** are drawn entirely programmatically as perspective-projected
-trapezoids — no image assets are used. The sustain and lane PNGs exist in the asset pipeline
+trapezoids, no image assets are used. The sustain and lane PNGs exist in the asset pipeline
 and are compiled into BinaryData, but the renderer does not reference them. Image-based
 rendering for these may be added as a toggleable option in a future update.
 
@@ -114,7 +114,7 @@ rendering for these may be added as a toggleable option in a future update.
 
 | Filename               | Description                            |
 |------------------------|----------------------------------------|
-| `hit_flare_white.png`  | White flare (also used to generate purple — see gotchas) |
+| `hit_flare_white.png`  | White flare (also used to generate purple, see gotchas) |
 | `hit_flare_orange.png` | Orange flare                           |
 | `hit_flare_blue.png`   | Blue flare                             |
 | `hit_flare_yellow.png` | Yellow flare                           |
@@ -144,7 +144,7 @@ Each UI asset has independent dimensions.
 
 ### Runtime-Loaded Assets (No Rebuild Needed)
 
-Highway textures and backgrounds are loaded from disk at runtime — no rebuild needed.
+Highway textures and backgrounds are loaded from disk at runtime, no rebuild needed.
 Drop files in these folders and they appear in the in-plugin picker:
 
 | Asset       | macOS                                                    | Windows                          |
@@ -153,7 +153,7 @@ Drop files in these folders and they appear in the in-plugin picker:
 | Backgrounds | `~/Library/Application Support/Chartchotic/backgrounds/` | `%APPDATA%/Chartchotic/backgrounds/` |
 
 Highway textures accept `.png`. Backgrounds accept `.png`, `.jpg`, `.jpeg`. Name them
-whatever you want — the filename (without extension) becomes the display name.
+whatever you want, the filename (without extension) becomes the display name.
 
 ## Renaming Files
 
@@ -161,14 +161,14 @@ whatever you want — the filename (without extension) becomes the display name.
 JUCE derives the BinaryData identifier from the filename (`note_blue.png` →
 `BinaryData::note_blue_png`), so a renamed file won't be found by the code.
 
-**Highway textures and backgrounds are the exception** — since they're loaded from disk,
+**Highway textures and backgrounds are the exception**: since they're loaded from disk,
 you can name them anything.
 
 ## Gotchas
 
 **Purple flare is runtime-generated from the white flare.** At startup, `hit_flare_white.png`
 is pixel-tinted to produce a purple flare for tap notes. The tinting reads the red channel as
-luminance (`R==G==B` assumed), so the white flare source must be grayscale-friendly — a
+luminance (`R==G==B` assumed), so the white flare source must be grayscale-friendly, a
 colorized white flare will produce wrong purple tones.
 
 **BinaryData naming.** JUCE converts filenames to C++ identifiers. Underscores are fine, but
@@ -177,7 +177,7 @@ dashes and spaces become underscores too, which can cause collisions. Stick to
 
 **All animation frames are viewport-scaled.** Kick, open, flash, and flare frames are all in
 the `scalableAssets` list and get downscaled to match the viewport width at runtime via
-`AssetManager::rescaleForWidth`. Source PNGs should be high-resolution — the renderer
+`AssetManager::rescaleForWidth`. Source PNGs should be high-resolution, the renderer
 downscales as needed but cannot upscale beyond your original resolution.
 
 **Highway textures tile vertically.** Highway textures scroll down the fretboard, so they

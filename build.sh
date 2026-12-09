@@ -106,7 +106,7 @@ else
 fi
 
 echo "========================================"
-echo "Chartchotic — $BUILD_CONFIG Build (update channel: $BUILD_CHANNEL)"
+echo "Chartchotic, $BUILD_CONFIG Build (update channel: $BUILD_CHANNEL)"
 echo "========================================"
 
 # Setup REAPER SDK header if missing
@@ -149,7 +149,7 @@ if [ "$NEEDS_CONFIGURE" = false ] && [ -f "$NINJA_BUILD_DIR/CMakeCache.txt" ]; t
     CACHED_TARGET=$(grep "^CMAKE_OSX_DEPLOYMENT_TARGET:" "$NINJA_BUILD_DIR/CMakeCache.txt" 2>/dev/null | cut -d= -f2-)
     CACHED_ARCHS=$(grep "^CMAKE_OSX_ARCHITECTURES:" "$NINJA_BUILD_DIR/CMakeCache.txt" 2>/dev/null | cut -d= -f2-)
     if [ "$CACHED_TARGET" != "$DEPLOYMENT_TARGET" ] || [ "$CACHED_ARCHS" != "$OSX_ARCHITECTURES" ]; then
-        echo "Build settings changed (deployment target / architectures) — reconfiguring"
+        echo "Build settings changed (deployment target / architectures), reconfiguring"
         NEEDS_CONFIGURE=true
     fi
 fi
@@ -220,7 +220,7 @@ if [ -d "$SYSTEM_VST3" ] || [ -d "$SYSTEM_AU" ]; then
         [ -d "$SYSTEM_VST3" ] && sudo rm -rf "$SYSTEM_VST3" && echo "    Removed $SYSTEM_VST3"
         [ -d "$SYSTEM_AU" ]   && sudo rm -rf "$SYSTEM_AU"   && echo "    Removed $SYSTEM_AU"
     else
-        echo "  Skipped — REAPER may load the old system copy instead of your build."
+        echo "  Skipped, REAPER may load the old system copy instead of your build."
     fi
 fi
 

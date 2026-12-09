@@ -373,7 +373,7 @@ void ChartchoticAudioProcessor::changeProgramName (int index, const juce::String
 void ChartchoticAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
 #ifdef DEBUG
-    // Don't persist state in debug standalone — always start fresh for testing
+    // Don't persist state in debug standalone, always start fresh for testing
     if (wrapperType == wrapperType_Standalone) return;
 #endif
 
@@ -388,7 +388,7 @@ void ChartchoticAudioProcessor::getStateInformation (juce::MemoryBlock& destData
 void ChartchoticAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
 #ifdef DEBUG
-    // Don't restore state in debug standalone — always use defaults for testing
+    // Don't restore state in debug standalone, always use defaults for testing
     if (wrapperType == wrapperType_Standalone) return;
 #endif
 

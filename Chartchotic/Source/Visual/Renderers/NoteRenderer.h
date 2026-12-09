@@ -50,7 +50,7 @@ public:
     PositionConstants::ElementScale gemScale = PositionConstants::GEM_SCALE;
     PositionConstants::ElementScale barScale = PositionConstants::BAR_SCALE;
     PositionConstants::GemTypeScales gemTypeScales;
-    // Scene-side arrays referenced via const-pointer — no per-frame copy.
+    // Scene-side arrays referenced via const-pointer, no per-frame copy.
     // Initialized to compile-time defaults; SceneRenderer::paint repoints
     // to its (mutable) arrays so debug-panel edits flow through.
     const PositionConstants::OverlayAdjust* overlayAdjusts = PositionConstants::OVERLAY_DEFAULTS;
@@ -59,7 +59,7 @@ public:
     // Active highway's lane coords are held by HighwayRenderer (set per-part by
     // SceneRenderer); resScale (ColumnAdjust::z reads) too.
     float gemZOffset = 0.0f;
-    float cymZOffset = 0.0f;  // Drums only — cymbals tuned separately from toms
+    float cymZOffset = 0.0f;  // Drums only, cymbals tuned separately from toms
     float barZOffset = 0.0f;
     float strikePosGem = 0.0f;
     float strikePosBar = 0.0f;
@@ -176,7 +176,7 @@ private:
                           FlamHalf flamHalf = FlamHalf::None);
     // Bemani path: flat / no perspective. Builds and draws its own single-gem
     // Frame directly (anchor at gem's screen position, scale 1.0). Doesn't
-    // contribute to the shared composite — bemani has no chord-stack drift.
+    // contribute to the shared composite, bemani has no chord-stack drift.
     void drawGemBemani(uint gemColumn, const GemWrapper& gemWrapper, float position,
                        double frameTime, juce::Image* glyphImage, bool barNote, float opacity,
                        bool kickFlam);
@@ -194,7 +194,7 @@ private:
 
     // Replace gem (and optional overlay) sprite images with cached curved variants
     // and adjust their height/offsetY accordingly. Shared between perspective and
-    // bemani paths — anchorX/anchorY supply the path-specific overlay baseline
+    // bemani paths, anchorX/anchorY supply the path-specific overlay baseline
     // (strikeOffsetX / zOff+arc for perspective; 0 / 0 for bemani).
     struct CurvedSwapArgs
     {

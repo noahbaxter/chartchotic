@@ -115,7 +115,7 @@ public:
     static constexpr juce::uint32 waveformHigh = 0xFFF2C94C;
 
     //==========================================================================
-    // Overlay parent — returns the AudioProcessorEditor so overlays inherit
+    // Overlay parent, returns the AudioProcessorEditor so overlays inherit
     // the host DPI scale transform. Falls back to getTopLevelComponent() for
     // standalone mode where the editor IS the top-level.
 
@@ -220,7 +220,7 @@ private:
     Theme() = delete;
 
     //==========================================================================
-    // Design ratios — tune these, components never reference them directly.
+    // Design ratios, tune these, components never reference them directly.
 
     static constexpr float uiFontScale_   = 1.2f;
     static constexpr float chakraLineEm_  = 1.3f;   // (ascent + descent) / em, from the font file

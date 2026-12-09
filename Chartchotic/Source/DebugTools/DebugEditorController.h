@@ -30,10 +30,10 @@ public:
     // Call at top of onFrame(), after throttle check
     void beginFrame(double frameDelta_us);
 
-    // Call at top of onFrame() — advances standalone playhead
+    // Call at top of onFrame(), advances standalone playhead
     void onFrame(PPQ& lastKnownPosition, bool& lastPlayingState);
 
-    // Call after building all slot frame data — logs frame metrics to TSV
+    // Call after building all slot frame data, logs frame metrics to TSV
     void recordFrameData(const HighwayFrameData& primaryFrameData, double dataBuild_us,
                          int slotCount, Part activePart, SkillLevel skill,
                          int viewportW, int viewportH, bool isPlaying);
@@ -45,7 +45,7 @@ public:
                            HighwayComponent* const* allHighways, int highwayCount,
                            bool hasSlotsVisible);
 
-    // RAII lock wait measurement — use around interpreter calls
+    // RAII lock wait measurement, use around interpreter calls
     ScopedPhaseMeasure measureLockWait() { return ScopedPhaseMeasure(lockWait_us, true); }
 
     // Build frame data for standalone debug mode
@@ -60,7 +60,7 @@ public:
     // Returns true if handled (caller should use outOffset), false if not standalone
     bool computeScrollOffset(float& outOffset, double displayWindowTimeSeconds) const;
 
-    // Key/wheel handlers — return true if consumed
+    // Key/wheel handlers, return true if consumed
     bool keyPressed(const juce::KeyPress& key);
     bool mouseWheelMove(const juce::MouseWheelDetails& wheel, bool shiftDown,
                         double scrollNormalBeats, double scrollShiftBeats);
@@ -70,7 +70,7 @@ public:
     bool isNotesActive() const { return playbackController.isNotesActive(); }
     const DiscoFlipState* getDiscoFlipState() const { return &discoFlipState; }
 
-    // Callback when chart load discovers instrument parts — provides parts + per-track notes
+    // Callback when chart load discovers instrument parts, provides parts + per-track notes
     std::function<void(const DebugMidiFilePlayer::LoadedChart&)> onChartLoaded;
 
     // Reload current chart (e.g. after instrument switch)

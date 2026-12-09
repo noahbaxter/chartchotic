@@ -45,7 +45,7 @@ void SceneRenderer::paint(juce::Graphics &g, int viewportWidth, int viewportHeig
 void SceneRenderer::populate(int viewportWidth, int viewportHeight, const TimeBasedTrackWindow& trackWindow, const TimeBasedSustainWindow& sustainWindow, const TimeBasedGridlineMap& gridlines, const TimeBasedFlipRegions& flipRegions, const TimeBasedEventMarkers& eventMarkers, double windowStartTime, double windowEndTime, bool isPlaying)
 {
 
-    // Use the full viewport size, not clip bounds — partial repaints must not
+    // Use the full viewport size, not clip bounds, partial repaints must not
     // change the perspective math or the scene will render incorrectly.
     width = viewportWidth;
     height = viewportHeight;

@@ -94,7 +94,7 @@ public:
         updateContentBounds();
     }
 
-    // Outside-click callback — set by PopupMenuButton to dismiss on click-outside
+    // Outside-click callback, set by PopupMenuButton to dismiss on click-outside
     std::function<void(const juce::MouseEvent&)> onOutsideMouseDown;
 
     void mouseDown(const juce::MouseEvent& e) override
@@ -376,7 +376,7 @@ private:
         if (onPanelShown) onPanelShown(true);
     }
 
-    // Lay out at requestedScale, then clamp height to the window — overflow
+    // Lay out at requestedScale, then clamp height to the window, overflow
     // scrolls inside the panel instead of shrinking the whole UI unreadably.
     void fitAndPositionPanel()
     {

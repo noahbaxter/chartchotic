@@ -67,7 +67,7 @@ constexpr int GEM_SCALE_DEFAULT_PCT = 100;
 // bigger and the Gem Size setting scales from there.
 constexpr float ELITE_GEM_BASE_SCALE = 1.7f;
 
-// Bar Scale (continuous %) — kicks, opens, etc.
+// Bar Scale (continuous %), kicks, opens, etc.
 constexpr int BAR_SCALE_MIN_PCT     = 20;
 constexpr int BAR_SCALE_MAX_PCT     = 200;
 constexpr int BAR_SCALE_STEP_PCT    = 5;
@@ -164,7 +164,7 @@ constexpr bool DEFAULT_DISCO_FLIP       = true;
 //==============================================================================
 // Menu Enums (1-based, matching state storage)
 
-// Instrument types — organized by input family.
+// Instrument types, organized by input family.
 // Values are 1-based to match state storage.
 enum class Part
 {
@@ -180,10 +180,10 @@ enum class Part
     GHL_BASS,           // PART BASS GHL
 
     // Drums
-    DRUMS,              // PART DRUMS (4-lane, 5-lane, Pro — variant via DrumType)
+    DRUMS,              // PART DRUMS (4-lane, 5-lane, Pro, variant via DrumType)
     ELITE_DRUMS,        // PART ELITE_DRUMS (separate track, 8-lane, 2 octaves/difficulty)
 
-    // Vocals (pitch-based, not fret-based — completely different rendering)
+    // Vocals (pitch-based, not fret-based, completely different rendering)
     VOCALS,             // PART VOCALS
     HARMONIES,          // PART HARM1, PART HARM2, PART HARM3
 
@@ -201,7 +201,7 @@ enum class Part
 // The non-instrument tracks, grouped apart from the parts in the menu.
 inline bool isUtilityPart(Part p) { return p == Part::EVENTS; }
 
-// How a Part renders on the highway — determines interpreter, lane count, gem style
+// How a Part renders on the highway, determines interpreter, lane count, gem style
 enum class RenderType
 {
     FIVE_FRET,          // 5-fret guitar/bass/keys (6 lanes: open + 5 frets)
@@ -237,7 +237,7 @@ inline RenderType getRenderType(Part p)
     }
 }
 
-// Convenience — most code just needs "guitar-like or drum-like"
+// Convenience, most code just needs "guitar-like or drum-like"
 inline bool isGuitarLike(Part p) { return getRenderType(p) == RenderType::FIVE_FRET; }
 inline bool isDrumLike(Part p)   { auto r = getRenderType(p); return r == RenderType::FOUR_LANE_DRUMS || r == RenderType::FIVE_LANE_DRUMS || r == RenderType::ELITE_DRUMS; }
 
@@ -389,7 +389,7 @@ inline PartIconData getPartIcon(Part p)
 #endif
 }
 
-// Drum track type — variants within PART DRUMS, distinguished by heuristics / song.ini
+// Drum track type, variants within PART DRUMS, distinguished by heuristics / song.ini
 enum class DrumType { NORMAL = 1, PRO, FIVE_LANE };
 enum class SkillLevel { EASY = 1, MEDIUM, HARD, EXPERT };
 

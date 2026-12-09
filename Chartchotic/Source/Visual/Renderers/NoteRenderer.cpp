@@ -603,7 +603,7 @@ void NoteRenderer::appendGemSprites(uint gemColumn, const GemWrapper& gemWrapper
         strikeOffsetX = (flamEdge.leftX + flamEdge.rightX) * 0.5f - ctx.fbStrikeCenterX;
     }
 
-    // userScale (settings popup) — sprite-size multiplier; center stays at lane
+    // userScale (settings popup), sprite-size multiplier; center stays at lane
     float userScale = userSpriteScale(barNote);
 
     // Per-gem-type scale + star-power multiplier
@@ -1051,7 +1051,7 @@ const NoteRenderer::CurvedImageEntry& NoteRenderer::getCurvedImage(
 
     juce::Image dest(juce::Image::ARGB, srcW, destH, true);
 
-    // Per-pixel warp via BitmapData — inverse mapping: for each dest pixel, sample source
+    // Per-pixel warp via BitmapData, inverse mapping: for each dest pixel, sample source
     {
         juce::Image::BitmapData srcData(downSrc, juce::Image::BitmapData::readOnly);
         juce::Image::BitmapData dstData(dest, juce::Image::BitmapData::writeOnly);

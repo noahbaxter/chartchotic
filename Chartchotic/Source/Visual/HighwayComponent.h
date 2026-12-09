@@ -60,7 +60,7 @@ public:
     void resized() override;
     void timerCallback() override;
 
-    // Mouse input — dispatches into write-mode callbacks (M1.3).
+    // Mouse input, dispatches into write-mode callbacks (M1.3).
     void mouseEnter(const juce::MouseEvent& e) override;
     void mouseExit (const juce::MouseEvent& e) override;
     void mouseMove (const juce::MouseEvent& e) override;
@@ -90,7 +90,7 @@ public:
     // and returns project QN. If unset, mouse handlers fall back to rawProjectQN = 0.
     void setSecondsToProjectQN(std::function<double(double)> fn) { secondsToProjectQN = std::move(fn); }
 
-    // Inverse of secondsToProjectQN — given a project QN, return the seconds-offset-from-cursor
+    // Inverse of secondsToProjectQN, given a project QN, return the seconds-offset-from-cursor
     // used by the rendering window. Required for drawing the hover ghost at the snapped QN.
     void setProjectQNToSeconds(std::function<double(double)> fn) { projectQNToSeconds = std::move(fn); }
 
@@ -246,7 +246,7 @@ public:
     bool showDifficultyLabel = false;
     SkillLevel displaySkillLevel = SkillLevel::EXPERT;
 
-    /** When cache is active, instrument change only swaps overlay pointers — no rebuild. */
+    /** When cache is active, instrument change only swaps overlay pointers, no rebuild. */
     void onInstrumentChanged();
 
     void setTrackImageCache(TrackImageCache* cache) { trackImageCache = cache; }
@@ -340,7 +340,7 @@ private:
     const OptimisticPatchBuffer*  patchBuffer = nullptr;
     std::function<juce::String(double)> formatPositionQN;
 
-    // Last ghost state seen at end of mouseMove. Used to throttle repaint —
+    // Last ghost state seen at end of mouseMove. Used to throttle repaint,
     // vblank already drives 60fps, mouseMove fires at 100+ Hz on fast pointers,
     // so re-rendering on every cursor pixel saturates the renderer at high
     // step subdivisions (cost scales with gridline count).

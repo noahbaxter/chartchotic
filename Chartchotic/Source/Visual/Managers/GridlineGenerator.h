@@ -20,7 +20,7 @@
 #include "../../Midi/Utils/TimeConverter.h"
 #include "../../Midi/Utils/TempoTimeSignatureEventHelper.h"
 
-// Write-mode gridline overlay config — drives optional STEP lines that mark
+// Write-mode gridline overlay config, drives optional STEP lines that mark
 // the active snap division while authoring. When `active` is false the
 // generator behaves exactly as before (MEASURE / BEAT / HALF_BEAT only).
 struct WriteGridConfig
@@ -59,7 +59,7 @@ public:
         double cursorTime = ppqToTime(cursorPPQ.toDouble());
 
         // If no tempo/timesig events, use default 120 BPM, 4/4. The empty
-        // map still works for measure numbering — pPqToMeasureNumber falls
+        // map still works for measure numbering, pPqToMeasureNumber falls
         // through to the default 4/4 segment math.
         if (tempoTimeSigMap.empty())
         {
@@ -275,7 +275,7 @@ private:
             double stepRelPos = stepCurrent - measureAnchor;
 
             // Distance to nearest half-beat (covers MEASURE / BEAT / HALF_BEAT
-            // — they're all on the half-beat lattice).
+            //, they're all on the half-beat lattice).
             double hbMod = std::fmod(stepRelPos, halfBeatSpacing);
             if (hbMod < 0.0) hbMod += halfBeatSpacing;
             double distToHalfBeat = std::min(hbMod, halfBeatSpacing - hbMod);

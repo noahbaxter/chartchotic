@@ -161,11 +161,11 @@ void AssetManager::initAssets()
     markerMeasureWriteImage = makeAlphaBoostedCopy(markerMeasureImage);
     markerBeatWriteImage    = makeAlphaBoostedCopy(markerBeatImage);
 
-    // STEP gridlines reuse the half-beat marker image — same loading path,
+    // STEP gridlines reuse the half-beat marker image, same loading path,
     // same scaling, same visual treatment. They're differentiated from
     // half-beats by opacity in GridlineRenderer (STEP 0.25 vs HALF_BEAT 0.35),
     // not by a separate asset. Adding a dedicated thinner PNG is an asset-pack
-    // task tracked in BACKLOG.md — do not invent parallel rendering paths.
+    // task tracked in BACKLOG.md, do not invent parallel rendering paths.
 
     noteBlankImage = juce::ImageCache::getFromMemory(BinaryData::note_blank_png, BinaryData::note_blank_pngSize);
     hopoBlankImage = juce::ImageCache::getFromMemory(BinaryData::hopo_blank_png, BinaryData::hopo_blank_pngSize);
@@ -229,7 +229,7 @@ void AssetManager::initAssets()
         {&cymHiHatClosedImage, cymHiHatClosedImage}, {&cymHiHatOpenImage, cymHiHatOpenImage},
         // HOPOs
         {&hopoWhiteImage, hopoWhiteImage},
-        // Bars — full board width, so they keep a full-width master
+        // Bars, full board width, so they keep a full-width master
         {&barWhiteImage, barWhiteImage, FULL},
         {&barWhiteEliteImage, barWhiteEliteImage, FULL},
         {&barWhiteAccentImage, barWhiteAccentImage, FULL},
@@ -244,17 +244,17 @@ void AssetManager::initAssets()
         {&hitAnimationFrames[4], hitAnimationFrames[4]},
         // Hit flare: only the greyscale master is scaled; lane tints derive from it.
         {&hitFlareWhite, hitFlareWhite},
-        // Kick animation frames — the kick flash spans the board like its bar
+        // Kick animation frames, the kick flash spans the board like its bar
         {&kickAnimationFrames[0], kickAnimationFrames[0], FULL}, {&kickAnimationFrames[1], kickAnimationFrames[1], FULL},
         {&kickAnimationFrames[2], kickAnimationFrames[2], FULL}, {&kickAnimationFrames[3], kickAnimationFrames[3], FULL},
         {&kickAnimationFrames[4], kickAnimationFrames[4], FULL}, {&kickAnimationFrames[5], kickAnimationFrames[5], FULL},
         {&kickAnimationFrames[6], kickAnimationFrames[6], FULL},
-        // Open animation frames — same, they follow the open bar
+        // Open animation frames, same, they follow the open bar
         {&openAnimationFrames[0], openAnimationFrames[0], FULL}, {&openAnimationFrames[1], openAnimationFrames[1], FULL},
         {&openAnimationFrames[2], openAnimationFrames[2], FULL}, {&openAnimationFrames[3], openAnimationFrames[3], FULL},
         {&openAnimationFrames[4], openAnimationFrames[4], FULL}, {&openAnimationFrames[5], openAnimationFrames[5], FULL},
         {&openAnimationFrames[6], openAnimationFrames[6], FULL},
-        // Gridline markers — drawn across the whole fretboard
+        // Gridline markers, drawn across the whole fretboard
         {&markerBeatImage, markerBeatImage, FULL}, {&markerHalfBeatImage, markerHalfBeatImage, FULL},
         {&markerMeasureImage, markerMeasureImage, FULL},
         {&markerMeasureWriteImage, markerMeasureWriteImage, FULL},
@@ -281,7 +281,7 @@ juce::Image AssetManager::makeAlphaBoostedCopy(const juce::Image& src)
             juce::uint8* px = line + x * bd.pixelStride;
             // ARGB byte order on macOS/Win is BGRA in memory; alpha is the
             // 4th byte regardless. juce::PixelARGB stores it as the A
-            // component — use the explicit getter for portability.
+            // component, use the explicit getter for portability.
             juce::PixelARGB* pixel = reinterpret_cast<juce::PixelARGB*>(px);
             if (pixel->getAlpha() > 0)
                 pixel->setAlpha(255);
@@ -345,7 +345,7 @@ void AssetManager::rescaleForWidth(int viewportWidth)
     for (auto& [key, bar] : barGems)
         bar.scaled = downscale(bar.fullRes, fullBoardWidth);
 
-    // Flare tints derive from the (now rescaled) smoke master — drop them so they
+    // Flare tints derive from the (now rescaled) smoke master, drop them so they
     // regenerate at the new scale on next use.
     flareTintCache.clear();
     hitFrameTintCache.clear();
@@ -764,7 +764,7 @@ juce::Image* AssetManager::getGridlineImage(Gridline gridlineType)
     case Gridline::MEASURE: return getMarkerMeasureImage();
     case Gridline::BEAT: return getMarkerBeatImage();
     case Gridline::HALF_BEAT: return getMarkerHalfBeatImage();
-    case Gridline::STEP: return getMarkerHalfBeatImage(); // alias — opacity differentiates
+    case Gridline::STEP: return getMarkerHalfBeatImage(); // alias, opacity differentiates
     }
 
     return nullptr;

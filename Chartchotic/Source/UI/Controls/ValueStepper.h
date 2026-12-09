@@ -56,7 +56,7 @@ public:
         else
             g.drawText(name, 0, 0, nameW - folderW, getHeight(), juce::Justification::centredLeft);
 
-        // Folder icon — at right edge of label area, just left of pill
+        // Folder icon, at right edge of label area, just left of pill
         if (folderIconVisible)
         {
             bool folderHover = isMouseOver() && folderHoverZone;
@@ -79,7 +79,7 @@ public:
             g.strokePath(folder, juce::PathStrokeType(1.2f));
         }
 
-        // Value pill — same position as non-folder steppers
+        // Value pill, same position as non-folder steppers
         auto valueRect = (labelOnRight ? bounds.withRight(bounds.getWidth() - nameW)
                                        : bounds.withLeft(nameW)).toFloat().reduced(1.0f);
 
@@ -326,7 +326,7 @@ private:
     bool atMax = false;
 
     // TextEditor subclass that uses Desktop global mouse listener to detect
-    // clicks outside and give away focus. This is the JUCE-recommended pattern —
+    // clicks outside and give away focus. This is the JUCE-recommended pattern,
     // giveAwayKeyboardFocus() triggers onFocusLost without modifying any listener
     // list during iteration, avoiding the crash that happens with component-level
     // mouse listeners that destroy themselves in their own callback.
@@ -394,7 +394,7 @@ private:
     {
         if (!editor) return;
         auto text = editor->getText().trim();
-        // Hide immediately but defer destruction — destroying during JUCE's
+        // Hide immediately but defer destruction, destroying during JUCE's
         // mouse/focus dispatch causes use-after-free in mouseEnter routing.
         editor->setVisible(false);
         auto editorToDelete = std::move(editor);

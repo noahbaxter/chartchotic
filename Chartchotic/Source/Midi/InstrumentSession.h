@@ -52,7 +52,7 @@ public:
     void setDiscovery(std::unique_ptr<TrackDiscovery> newDiscovery);
 
     // Force a refetch of one track's notes/text (e.g. after authoring writes).
-    // Does NOT re-run discovery — only refreshes data for an existing track index.
+    // Does NOT re-run discovery, only refreshes data for an existing track index.
     void invalidateTrack(int trackIdx);
 
     // Refetch the first track carrying this part, if any.

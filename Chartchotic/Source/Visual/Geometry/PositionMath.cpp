@@ -48,7 +48,7 @@ juce::Rectangle<float> PositionMath::createPerspectiveGlyphRect(
         // Position 0 = strikeline, positive = toward top of viewport.
         // Strikeline pixel Y = height * strikelinePos (matches TrackRenderer overlay).
         // Pixels per position unit = REFERENCE_HEIGHT * strikelinePos / bemaniHwyScale
-        // (constant regardless of viewport height — taller = see more highway).
+        // (constant regardless of viewport height, taller = see more highway).
         float strikePixelY = (float)height * bemaniConfig.strikelinePos;
         float pixelsPerUnit = REFERENCE_HEIGHT * bemaniConfig.strikelinePos
                             / std::max(0.1f, view.bemaniHwyScale);
@@ -164,14 +164,14 @@ LaneCorners PositionMath::getColumnPosition(
             // Evenly spaced lanes: center of lane i = (i + 0.5) / numLanes
             centerFrac = ((float)bemaniLaneIdx + 0.5f) / (float)numLanes;
         }
-        // else: bar notes (bemaniLaneIdx = -1) — keep original centerFrac (centered)
+        // else: bar notes (bemaniLaneIdx = -1), keep original centerFrac (centered)
 
         widthFrac = sizeScale / (float)numLanes;
     }
 
     // Expand fretboard reference from center (matches visual highway width)
     float edgeCenter = (edge.leftX + edge.rightX) * 0.5f;
-    // In Bemani mode, fretboard is already correctly sized — don't apply perspective expansion
+    // In Bemani mode, fretboard is already correctly sized, don't apply perspective expansion
     float edgeWidth = (edge.rightX - edge.leftX) * (view.bemani ? 1.0f : fretboardScale);
     float scaledLeftX = edgeCenter - edgeWidth * 0.5f;
 

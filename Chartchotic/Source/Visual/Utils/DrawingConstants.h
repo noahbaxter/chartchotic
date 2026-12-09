@@ -256,7 +256,7 @@ constexpr float WRITE_STEP_OPACITY      = 0.25f;  // baked-in 0.50 -> ~0.13 effe
 
 // Maximum non-MEASURE gridlines rendered per frame. Budget is filled
 // by subdivision priority (coarsest first) front-to-back, so zooming
-// out naturally drops finer divisions. This is a ceiling — fewer render
+// out naturally drops finer divisions. This is a ceiling, fewer render
 // when fewer exist.
 constexpr int MAX_HIGHWAY_GRIDLINES = 150;
 
@@ -266,17 +266,17 @@ constexpr double GRID_VIEW_MAX_LINES = 48.0;
 
 // Side-of-highway protrusions: flat white tabs at write-mode MEASURE/BEAT
 // gridlines, sticking horizontally outward from each highway edge. STEP
-// gets no protrusion. The protrusion is THE structural anchor indicator —
+// gets no protrusion. The protrusion is THE structural anchor indicator,
 // the on-highway lines stay subtle (same look as the placement grid).
 //
-// All sizes are fractions of strike-reference highway width — they scale
+// All sizes are fractions of strike-reference highway width, they scale
 // with the highway like gems/glyphs do, NOT with absolute window pixels.
 // Multiplied by widthRatio at render time for perspective foreshortening.
 constexpr float WRITE_PROTRUSION_MEASURE_LENGTH_FRAC    = 0.080f;
 constexpr float WRITE_PROTRUSION_BEAT_LENGTH_FRAC       = 0.045f;
 constexpr float WRITE_PROTRUSION_MEASURE_THICKNESS_FRAC = 0.008f;
 constexpr float WRITE_PROTRUSION_BEAT_THICKNESS_FRAC    = 0.008f;
-// Small downward (closer-to-camera) Y nudge — protrusions are flat 2D, so
+// Small downward (closer-to-camera) Y nudge, protrusions are flat 2D, so
 // they draw at the gridline's projected centerY, but the marker PNG's
 // visible alpha line sits slightly below sprite center on the highway
 // plane. This nudges the tabs to visually meet the line as drawn.
@@ -289,14 +289,14 @@ constexpr float WRITE_PROTRUSION_Z_NUDGE_FRAC           = 0.006f;
 // consistently. REAPER-style 1-indexed display.
 constexpr float WRITE_MEASURE_LABEL_FONT_FRAC      = 0.075f;
 constexpr float WRITE_MEASURE_LABEL_GAP_FRAC       = 0.030f;
-constexpr float WRITE_MEASURE_LABEL_MIN_FONT_PX    = 9.0f;   // screen-pixel readability floor — kept absolute
+constexpr float WRITE_MEASURE_LABEL_MIN_FONT_PX    = 9.0f;   // screen-pixel readability floor, kept absolute
 
 // Single visibility knob: approximate maximum number of labels visible
 // across the rendered highway at once.
 //
 // Higher = more labels (denser, sub-divisions fill in). Lower = fewer
 // (sparser, only structural beats). Internally converted to a normalized-
-// position spacing threshold (1.0 / count) — labels are linear in TIME /
+// position spacing threshold (1.0 / count), labels are linear in TIME /
 // scroll speed, so faster scroll naturally fits fewer measures-of-music
 // per highway and finer divisions drop out, while the back of the
 // highway can't stack regardless of perspective compression.

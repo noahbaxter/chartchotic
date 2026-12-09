@@ -179,7 +179,7 @@ public:
     void setEnabledDifficulties(const std::set<SkillLevel>& diffs);
 
     //==============================================================================
-    // Callbacks — the editor wires these
+    // Callbacks, the editor wires these
 
     std::function<void(Part part, bool modifierHeld)> onInstrumentClicked;
     std::function<void()> onAllInstrumentsClicked;
@@ -276,7 +276,7 @@ public:
     bool refreshFromWriteController();
     void refreshSelectionKinds() { writeSubToolbar.refreshSelectionKinds(); }
 
-    // Back-compat alias — equivalent to refreshFromWriteController() but
+    // Back-compat alias, equivalent to refreshFromWriteController() but
     // discards the height-changed return.
     void repaintModePill() { refreshFromWriteController(); }
 
@@ -290,7 +290,7 @@ private:
     int subToolbarLeftInset = 0;
 
     //==============================================================================
-    // Top bar — always visible
+    // Top bar, always visible
 
     ChartchoticLogo logo;
 
@@ -327,7 +327,7 @@ private:
     void partCellClicked(Part part, SkillLevel skill, bool shift);
     ValueStepper noteSpeedStepper{"Speed"};
 
-    // Second toolbar row — only visible while write mode is active.
+    // Second toolbar row, only visible while write mode is active.
     WriteSubToolbar writeSubToolbar { interactionController };
 
     // REAPER's discovered parts and which are on. Outside REAPER the picker offers the manual

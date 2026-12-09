@@ -142,7 +142,7 @@ void HighwayComponent::paint(juce::Graphics& g)
         { PERF_SCOPE("paint/highway/texture");
           trackRenderer.paintTexture(g, frameData.scrollOffset, w, totalH); }
     }
-    // Bemani overlay (lane dividers, strikeline) always draws — independent of highway texture toggle
+    // Bemani overlay (lane dividers, strikeline) always draws, independent of highway texture toggle
     if (showHighway || viewGeometry.bemani)
         trackRenderer.paintBemaniOverlay(g, w, totalH);
 
@@ -522,7 +522,7 @@ void HighwayComponent::paint(juce::Graphics& g)
         }
     }
 
-    // Apply optimistic patches — instant visual feedback before MIDI pipeline catches up.
+    // Apply optimistic patches, instant visual feedback before MIDI pipeline catches up.
     auto trackWindow = frameData.trackWindow;
     if (projectQNToSeconds)
     {
@@ -736,7 +736,7 @@ void HighwayComponent::paint(juce::Graphics& g)
 
     }
 
-    // Bemani sidebar masks — drawn after notes/sustains to clip overflow.
+    // Bemani sidebar masks, drawn after notes/sustains to clip overflow.
     // Must cover the full component height. In Bemani mode overflow=0 so h=totalH.
     if (viewGeometry.bemani)
     {
@@ -948,7 +948,7 @@ void HighwayComponent::resized()
 {
     if (viewGeometry.bemani)
     {
-        // No baked assets in Bemani mode — rebuild immediately, no debounce
+        // No baked assets in Bemani mode, rebuild immediately, no debounce
         rebuildTrack();
     }
     else
@@ -1035,12 +1035,12 @@ void HighwayComponent::rebuildTrack()
     }
     else
     {
-        // No cache (standalone, first frame, or Bemani mode) — full rebuild
+        // No cache (standalone, first frame, or Bemani mode), full rebuild
         trackRenderer.rebuild(w, h, topOverflow,
                               sceneRenderer.farFadeEnd, sceneRenderer.farFadeLen, sceneRenderer.farFadeCurve,
                               sceneRenderer.highwayPosEnd);
 
-        // Always reset overlays — Bemani mode uses programmatic drawing, perspective uses baked images
+        // Always reset overlays, Bemani mode uses programmatic drawing, perspective uses baked images
         sceneRenderer.clearOverlays();
         if (viewGeometry.bemani)
         {
@@ -1065,7 +1065,7 @@ void HighwayComponent::rebuildTrack()
 }
 
 // =============================================================================
-// Mouse dispatch (M1.3) — turns JUCE mouse events into AuthoringPoint/Context
+// Mouse dispatch (M1.3), turns JUCE mouse events into AuthoringPoint/Context
 // payloads and forwards them to write-mode callbacks. Callbacks are no-op stubs
 // in M1; this is purely the wire-up.
 // =============================================================================
@@ -1191,7 +1191,7 @@ void HighwayComponent::buildAuthoringPayload(const juce::MouseEvent& e,
             }
         }
 
-        // Sustain body check (no rendered rect — use time tolerance)
+        // Sustain body check (no rendered rect, use time tolerance)
         if (!outPoint.overExistingNote)
         {
             constexpr float kHeadHitPixels = 32.0f;
@@ -1237,7 +1237,7 @@ void HighwayComponent::mouseExit(const juce::MouseEvent&)
 {
     if (onPointerExit) onPointerExit();
 
-    // Clear the hover ghost when the cursor leaves the highway — only repaint
+    // Clear the hover ghost when the cursor leaves the highway, only repaint
     // if a ghost was actually being drawn.
     if (overlayStateGetter && lastGhost.visible)
     {
@@ -1323,7 +1323,7 @@ void HighwayComponent::onInstrumentChanged()
     }
     else
     {
-        // No cache — full rebuild path
+        // No cache, full rebuild path
         trackRenderer.invalidate();
         rebuildTrack();
         repaint();

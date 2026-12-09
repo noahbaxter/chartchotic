@@ -120,7 +120,7 @@ void SustainRenderer::drawSustain(const TimeBasedSustainEvent& sustain, double w
     {
         if (isLane)
         {
-            // Zero out position-space offsets — pixel padding applied after Y conversion
+            // Zero out position-space offsets, pixel padding applied after Y conversion
             startOffset = 0.0f;
             endOffset = 0.0f;
         }
@@ -583,7 +583,7 @@ void SustainRenderer::drawSustainBody(juce::Graphics& g, uint gemColumn, float s
         topY += zNudge;
         botY += zNudge;
 
-        // Pixel-based lane padding — extends lane past note edges by fixed pixels
+        // Pixel-based lane padding, extends lane past note edges by fixed pixels
         if (isLane)
         {
             float laneEndPxVal = isBar ? config->bemaniBarLaneEndPx() : config->bemaniLaneEndPx();
@@ -626,7 +626,7 @@ void SustainRenderer::drawSustainBody(juce::Graphics& g, uint gemColumn, float s
 
             g.setColour(colour.withAlpha(opacity));
             juce::Path path;
-            // Top (far end) — small back cap
+            // Top (far end), small back cap
             path.startNewSubPath(lx, topY);
             if (backCapH > 0.5f)
                 path.quadraticTo(centerX, topY - backCapH, lx + w, topY);
@@ -634,7 +634,7 @@ void SustainRenderer::drawSustainBody(juce::Graphics& g, uint gemColumn, float s
                 path.lineTo(lx + w, topY);
             // Right side down
             path.lineTo(lx + w, botY);
-            // Bottom (strikeline end) — flat, no cap
+            // Bottom (strikeline end), flat, no cap
             path.lineTo(lx, botY);
             path.closeSubPath();
             g.fillPath(path);
@@ -709,7 +709,7 @@ void SustainRenderer::drawSustainBody(juce::Graphics& g, uint gemColumn, float s
     path.quadraticTo(endMidX, adjEndY + endArcY, endLeftX, adjEndY);
     path.closeSubPath();
 
-    // Fill the path — use gradient if sustain extends into the fade zone
+    // Fill the path, use gradient if sustain extends into the fade zone
     float fadeStart = farFadeEnd - farFadeLen;
     if (endPosition > fadeStart)
     {

@@ -274,7 +274,7 @@ void DebugEditorController::loadDebugChart(int index)
     else
         strictHatPedalState = StrictHatPedalState();
 
-    // Notify editor with full chart data — each slot processes its own track
+    // Notify editor with full chart data, each slot processes its own track
     if (onChartLoaded)
         onChartLoaded(result);
 }

@@ -150,7 +150,7 @@ void ToolbarComponent::initTopBar()
     metronomeButton.setOpensUpward(true);
 
 
-    // Note Speed stepper (no label — tooltip on hover)
+    // Note Speed stepper (no label, tooltip on hover)
     noteSpeedStepper.setDisplayValue(noteSpeedLabel(noteSpeed));
     noteSpeedStepper.setLabelRatio(0.0f);
     noteSpeedStepper.setCaption("NOTE SPEED");
@@ -165,13 +165,13 @@ void ToolbarComponent::initTopBar()
     };
     addAndMakeVisible(noteSpeedStepper);
 
-    // Highway Length stepper (no label — tooltip on hover, % suffix)
+    // Highway Length stepper (no label, tooltip on hover, % suffix)
     highwayLengthStepper.setLabelRatio(0.0f);
     highwayLengthStepper.setCaption("HWY LENGTH");
     highwayLengthStepper.setTooltip("Highway Length");
     addAndMakeVisible(highwayLengthStepper);
 
-    // Sub-toolbar — only shown while write mode is active. PluginEditor's
+    // Sub-toolbar, only shown while write mode is active. PluginEditor's
     // resized() reads getReportedHeight() to give the row its space and
     // reflow the highway accordingly.
     writeSubToolbar.setVisible(interactionController.writeModeActive());
@@ -505,7 +505,7 @@ void ToolbarComponent::initLookAndSettings()
         // Bemani has no stretch, and hides the length stepper in the header
         resized();
         relayoutMenu();
-        // Speed stays the same — internal ratio handles the visual equivalence
+        // Speed stays the same, internal ratio handles the visual equivalence
         if (onNoteSpeedChanged) onNoteSpeedChanged(noteSpeed);
         if (onBemaniModeChanged) onBemaniModeChanged(on);
     };
@@ -933,7 +933,7 @@ void ToolbarComponent::loadState()
 
 void ToolbarComponent::updateVisibility()
 {
-    // No top-bar visibility changes needed anymore — drum type moved to chart panel
+    // No top-bar visibility changes needed anymore, drum type moved to chart panel
 }
 
 void ToolbarComponent::setReaperMode(bool isReaper)
@@ -980,13 +980,13 @@ bool ToolbarComponent::refreshFromWriteController()
     bool nowVisible = interactionController.writeModeActive();
     if (writeSubToolbar.isVisible() != nowVisible)
     {
-        // Visibility flipped — relayout the toolbar internally and signal
+        // Visibility flipped, relayout the toolbar internally and signal
         // the caller so the parent (PluginEditor) reflows the highway.
         resized();
         return true;
     }
 
-    // Visibility didn't change, but content might have — make sure the row
+    // Visibility didn't change, but content might have, make sure the row
     // is laid out and repainted.
     resized();
     return false;
