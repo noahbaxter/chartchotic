@@ -39,13 +39,33 @@ bool ReaperWaveformProvider::ensureAccessor()
         return false;
     }
 
+    // A track with no audio yet may get some, so a failed set is retried, but not every frame.
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    if (openAttempted && now - lastOpenAttemptMs < OPEN_RETRY_MS) return false;
+    openAttempted = true;
+    lastOpenAttemptMs = now;
+
     // All or nothing. A set that opened half its sources would draw a sum that is quietly
     // missing a stem, which looks like a mix rather than like a failure, so a set that cannot
-    // open completely opens not at all and says which track refused.
-    std::vector<void*> opened;
+    // open completely draws nothing and says which track refused. The sources that did open
+    // are held for the retry rather than reopened each time.
+    // Sources are track indices, so a reorder since the last attempt leaves a held accessor on
+    // the wrong track: start the set over.
+    for (size_t i = 0; i < pendingAccessors.size(); ++i)
+        if (resolveTrack(sources[i]) != pendingTracks[i])
+        {
+            if (apis->DestroyAudioAccessor != nullptr)
+                for (void* a : pendingAccessors)
+                    apis->DestroyAudioAccessor(a);
+            pendingAccessors.clear();
+            pendingTracks.clear();
+            break;
+        }
 
-    for (int sourceTrackIndex : sources)
+    const size_t heldFromEarlier = pendingAccessors.size();
+    for (size_t i = heldFromEarlier; i < sources.size(); ++i)
     {
+        const int sourceTrackIndex = sources[i];
         void* track = resolveTrack(sourceTrackIndex);
         if (track == nullptr)
         {
@@ -64,18 +84,20 @@ bool ReaperWaveformProvider::ensureAccessor()
             break;
         }
 
-        opened.push_back(opening);
+        pendingAccessors.push_back(opening);
+        pendingTracks.push_back(track);
     }
 
-    if (opened.size() != sources.size())
-    {
-        if (apis->DestroyAudioAccessor != nullptr)
-            for (void* a : opened)
-                apis->DestroyAudioAccessor(a);
-        return false;
-    }
+    if (pendingAccessors.size() != sources.size()) return false;
 
-    accessors = std::move(opened);
+    // The held ones may have waited through edits, so bring them up to date before the read.
+    if (apis->AudioAccessorValidateState != nullptr)
+        for (size_t i = 0; i < heldFromEarlier; ++i)
+            apis->AudioAccessorValidateState(pendingAccessors[i]);
+
+    accessors = std::move(pendingAccessors);
+    pendingAccessors.clear();
+    pendingTracks.clear();
     loggedFailure = Failure::None;
     ClipReadLog::audio("accessors opened on " + describe(sources));
 
@@ -86,10 +108,17 @@ bool ReaperWaveformProvider::ensureAccessor()
 void ReaperWaveformProvider::releaseAccessor()
 {
     if (apis != nullptr && apis->DestroyAudioAccessor != nullptr)
+    {
         for (void* a : accessors)
             apis->DestroyAudioAccessor(a);
+        for (void* a : pendingAccessors)
+            apis->DestroyAudioAccessor(a);
+    }
 
     accessors.clear();
+    pendingAccessors.clear();
+    pendingTracks.clear();
+    openAttempted = false;
     complete = false;
     startTime  = 0.0;
     endTime    = 0.0;

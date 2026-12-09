@@ -115,6 +115,9 @@ private:
     // an answer that changes when someone edits, not when someone looks.
     static constexpr double CHANGE_POLL_MS = 250.0;
 
+    // How often to retry a set that would not open, on the same reasoning as the change poll.
+    static constexpr double OPEN_RETRY_MS = CHANGE_POLL_MS;
+
 public:
     /*
         The cache holds a window round the playhead, not the whole source, so a session of any
@@ -169,6 +172,12 @@ private:
     // like. Either way there is nothing to open. One accessor per source, in the same order.
     std::vector<int>   sources;
     std::vector<void*> accessors;
+    // The front of a set that has not fully opened yet, kept across retries, with the track each
+    // opened on so a reorder in the meantime is caught.
+    std::vector<void*> pendingAccessors;
+    std::vector<void*> pendingTracks;
+    bool   openAttempted     = false;
+    double lastOpenAttemptMs = 0.0;
 
     /*
         The published cache, and the one being filled when a rebuild is refreshing a cache that
