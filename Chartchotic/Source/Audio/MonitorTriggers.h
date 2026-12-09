@@ -6,6 +6,7 @@
 #include <vector>
 #include "../Midi/Utils/InstrumentMapper.h"
 #include "../Midi/Utils/GridMath.h"
+#include "../Midi/Utils/SpanIndex.h"
 #include "../Visual/Managers/GridlineGenerator.h"
 
 // What the monitor plays and when, worked out off the audio thread from the chart itself. The
@@ -66,15 +67,6 @@ namespace MonitorTriggerBuilder
         return sample;
     }
 
-    // Half-open spans, the way the resolver tests its modifier ranges.
-    struct Span { double start, end; };
-    inline bool covers(const std::vector<Span>& spans, double qn)
-    {
-        for (const auto& s : spans)
-            if (qn >= s.start && qn < s.end) return true;
-        return false;
-    }
-
     // One hit per sample per moment: a flam's two kicks or a chord's frets sound once.
     inline void sortAndDedupe(std::vector<MonitorTrigger>& out)
     {
@@ -109,14 +101,15 @@ namespace MonitorTriggerBuilder
                                       bool dynamics)
     {
         // Tom markers are spans, so a gem is a tom when its color's marker covers it.
-        std::vector<Span> toms[3];
+        SpanIndex toms[3];
         for (const auto& n : notes)
         {
             if (n.muted) continue;
             int color = (int)n.pitch - (int)MidiPitchDefinitions::Drums::TOM_YELLOW;
             if (color >= 0 && color < 3)
-                toms[color].push_back({ n.startPPQ.toDouble(), n.endPPQ.toDouble() });
+                toms[color].add(n.startPPQ.toDouble(), n.endPPQ.toDouble());
         }
+        for (auto& t : toms) t.build();
 
         std::vector<MonitorTrigger> out;
         for (const auto& n : notes)
@@ -142,7 +135,7 @@ namespace MonitorTriggerBuilder
                 static constexpr MonitorSample tom[] = { MonitorSample::Tom1, MonitorSample::Tom2, MonitorSample::Tom3 };
                 static constexpr MonitorSample cym[] = { MonitorSample::HatClosed, MonitorSample::Ride, MonitorSample::Crash };
                 if (color < 0 || color > 2) continue;
-                sample = (!proDrums || covers(toms[color], qn)) ? tom[color] : accented(cym[color], dynamic);
+                sample = (!proDrums || toms[color].covers(qn)) ? tom[color] : accented(cym[color], dynamic);
             }
             out.push_back({ qn, sample, drumGain(dynamic) });
         }
@@ -157,11 +150,12 @@ namespace MonitorTriggerBuilder
     std::vector<MonitorTrigger> eliteDrums(const Notes& notes, SkillLevel skill, bool kick2x, bool dynamics)
     {
         const int skillIndex = (int)skill - 1;
-        std::vector<Span> closedSpans;
+        SpanIndex closedSpans;
         for (const auto& n : notes)
             if (!n.muted && (InstrumentMapper::eliteHiHatPedalSkillIndex(n.pitch) == skillIndex
                           || InstrumentMapper::eliteHiHatIndifferentSkillIndex(n.pitch) == skillIndex))
-                closedSpans.push_back({ n.startPPQ.toDouble(), n.endPPQ.toDouble() });
+                closedSpans.add(n.startPPQ.toDouble(), n.endPPQ.toDouble());
+        closedSpans.build();
 
         const auto pitches = InstrumentMapper::getEliteDrumPitchesForSkill(skill);
         std::vector<MonitorTrigger> out;
@@ -178,7 +172,7 @@ namespace MonitorTriggerBuilder
             switch (col)
             {
                 case 1:  sample = MonitorSample::Snare; break;
-                case 2:  sample = covers(closedSpans, qn) ? MonitorSample::HatClosed : MonitorSample::HatOpen; break;
+                case 2:  sample = closedSpans.covers(qn) ? MonitorSample::HatClosed : MonitorSample::HatOpen; break;
                 case 3:  sample = MonitorSample::Crash; break;
                 case 4:  sample = MonitorSample::Tom1;  break;
                 case 5:  sample = MonitorSample::Tom2;  break;
