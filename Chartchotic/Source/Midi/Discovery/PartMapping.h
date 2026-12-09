@@ -406,7 +406,7 @@ namespace PartMapping
             // A state written before the waveform could read more than one track. Its single
             // track becomes the global set, which is what it always meant.
             if (tree.hasProperty("waveform"))
-                toggleGlobalAudioSource((int)tree.getProperty("waveform"));
+                addIn(globalAudio, (int)tree.getProperty("waveform"));
 
             for (int i = 0; i < tree.getNumChildren(); ++i)
             {
@@ -416,7 +416,7 @@ namespace PartMapping
                 // part a row belongs to.
                 if (row.hasType("audio"))
                 {
-                    toggleGlobalAudioSource((int)row.getProperty("track"));
+                    addIn(globalAudio, (int)row.getProperty("track"));
                     continue;
                 }
 
@@ -425,7 +425,7 @@ namespace PartMapping
                     continue;
 
                 if      (row.hasType("off"))       clearPart(part);
-                else if (row.hasType("partaudio")) toggleAudioSource(part, (int)row.getProperty("track"));
+                else if (row.hasType("partaudio")) addIn(audioPins[part], (int)row.getProperty("track"));
                 else                               pin(part, (int)row.getProperty("track"));
             }
         }
@@ -445,6 +445,13 @@ namespace PartMapping
             if (it != set.end()) { set.erase(it); return; }
 
             set.insert(std::upper_bound(set.begin(), set.end(), value), value);
+        }
+
+        // Loading only ever adds, so a row saved twice cannot toggle its track back off.
+        static void addIn(std::vector<int>& set, int value)
+        {
+            if (!contains(set, value))
+                set.insert(std::upper_bound(set.begin(), set.end(), value), value);
         }
 
         // Drops a deleted track and shifts everything above it down, in place.
