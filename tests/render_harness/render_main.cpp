@@ -852,6 +852,10 @@ int main(int argc, char** argv)
                  Theme::controlSelected },
             { 2, [&](auto& g, auto r) { return !icons.drawImage(g, r, assets.getBarOpenImage()).isEmpty(); } },
             { 2, [&](auto& g, auto r) { return !icons.drawImage(g, r, assets.getBarKickImage()).isEmpty(); } },
+            // The dynamics as the write bar draws them once Cymbal is picked.
+            { 1, [&](auto& g, auto r) { return icons.drawDrumCymbal(g, r, Gem::CYM_GHOST); } },
+            { 1, [&](auto& g, auto r) { return icons.drawDrumCymbal(g, r, Gem::CYM); } },
+            { 1, [&](auto& g, auto r) { return icons.drawDrumCymbal(g, r, Gem::CYM_ACCENT); } },
         };
 
         int total = 0;
