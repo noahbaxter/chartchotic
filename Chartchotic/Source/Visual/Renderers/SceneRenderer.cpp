@@ -227,8 +227,10 @@ void SceneRenderer::populate(int viewportWidth, int viewportHeight, const TimeBa
     if (waveformPeaks != nullptr)
     {
         PERF_SCOPE("paint/highway/scene/waveform");
+        jassert(waveformTuning != nullptr);
         waveformRenderer.activePart = activePart;
-        waveformRenderer.populate(drawCallMap, *waveformPeaks, windowStartTime, windowEndTime,
+        waveformRenderer.populate(drawCallMap, *waveformPeaks, *waveformTuning,
+                                  windowStartTime, windowEndTime,
                                   waveformOriginTime, width, height, highwayPosEnd,
                                   farFadeEnd, farFadeLen, farFadeCurve);
     }

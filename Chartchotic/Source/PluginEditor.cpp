@@ -62,6 +62,7 @@ ChartchoticAudioProcessorEditor::ChartchoticAudioProcessorEditor(ChartchoticAudi
     {
         slots[i].highway = std::make_unique<HighwayComponent>(state, assetManager);
         slots[i].highway->setTrackImageCache(&trackImageCache);
+        slots[i].highway->setWaveformTuning(&waveformTuning);
         slots[i].highway->setVisible(false);
 
         // Wire mouse dispatch into the interaction controller.
@@ -1459,13 +1460,13 @@ void ChartchoticAudioProcessorEditor::initWaveformGain()
     const double savedDb = state.hasProperty("waveformGainDb") ? (double)state["waveformGainDb"]
                                                                : (double)WAVEFORM_GAIN_DEFAULT_DB;
     waveformGain.setValue(savedDb, juce::dontSendNotification);
-    Waveform::tuning().gain = juce::Decibels::decibelsToGain((float)waveformGain.getValue());
+    waveformTuning.gain = juce::Decibels::decibelsToGain((float)waveformGain.getValue());
 
     waveformGain.onValueChange = [this, &waveformGain]()
     {
         const double db = waveformGain.getValue();
         state.setProperty("waveformGainDb", db, nullptr);
-        Waveform::tuning().gain = juce::Decibels::decibelsToGain((float)db);
+        waveformTuning.gain = juce::Decibels::decibelsToGain((float)db);
     };
 
     // Opacity beside it, for when a loud song's waveform sits too bright behind the notes.
@@ -1479,24 +1480,24 @@ void ChartchoticAudioProcessorEditor::initWaveformGain()
     const double savedOpacity = state.hasProperty("waveformOpacity") ? (double)state["waveformOpacity"]
                                                                      : WAVEFORM_OPACITY * 100.0;
     opacity.setValue(savedOpacity, juce::dontSendNotification);
-    Waveform::tuning().opacity = (float)opacity.getValue() / 100.0f;
+    waveformTuning.opacity = (float)opacity.getValue() / 100.0f;
 
     opacity.onValueChange = [this, &opacity]()
     {
         state.setProperty("waveformOpacity", opacity.getValue(), nullptr);
-        Waveform::tuning().opacity = (float)opacity.getValue() / 100.0f;
+        waveformTuning.opacity = (float)opacity.getValue() / 100.0f;
     };
 }
 
 void ChartchoticAudioProcessorEditor::initWaveformFocus()
 {
-    Waveform::tuning().focus = (bool)state.getProperty("waveformFocus", WAVEFORM_FOCUS_DEFAULT);
-    footer.setWaveformFocus(Waveform::tuning().focus);
+    waveformTuning.focus = (bool)state.getProperty("waveformFocus", WAVEFORM_FOCUS_DEFAULT);
+    footer.setWaveformFocus(waveformTuning.focus);
 
     footer.onWaveformFocusChanged = [this](bool on)
     {
         state.setProperty("waveformFocus", on, nullptr);
-        Waveform::tuning().focus = on;
+        waveformTuning.focus = on;
     };
 }
 

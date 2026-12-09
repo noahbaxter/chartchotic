@@ -22,6 +22,7 @@
 #include "Utils/ChartTypes.h"
 #include "Midi/Utils/TimeConverter.h"
 #include "Visual/Utils/LatencySmoother.h"
+#include "Visual/Utils/WaveformTuning.h"
 #include "UI/UpdateChecker.h"
 #include "UI/LookAndFeel/ChartchoticLookAndFeel.h"
 #include "UI/ToolbarComponent.h"
@@ -433,8 +434,9 @@ private:
     // master can still overrun it.
     static constexpr double waveformBuildBudgetMs = 1.5;
 
-    // The waveform's gain, in dB off the footer button's wheel, and its focus view. Both saved
-    // per project.
+    // The waveform's gain, opacity and focus view, live for this instance's highways. Each is
+    // mirrored into state on change and read back from it on open, so it saves with the project.
+    Waveform::Tuning waveformTuning;
     void initWaveformGain();
     void initWaveformFocus();
 

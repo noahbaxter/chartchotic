@@ -18,7 +18,7 @@
 using namespace PositionConstants;
 
 void WaveformRenderer::populate(DrawCallMap& drawCallMap, const Waveform::Peaks& peaks,
-                                double windowStartTime, double windowEndTime,
+                                const Waveform::Tuning& tuning, double windowStartTime, double windowEndTime,
                                 double windowOriginTime,
                                 uint width, uint height, float posEnd,
                                 float farFadeEnd, float farFadeLen, float farFadeCurve)
@@ -36,7 +36,6 @@ void WaveformRenderer::populate(DrawCallMap& drawCallMap, const Waveform::Peaks&
     if (drawEnd <= HIGHWAY_POS_START) return;
 
     const auto renderType = getRenderType(activePart);
-    const auto& tuning = Waveform::tuning();
 
     /*
         Sampled in the audio's own time, then projected onto the board, not the other way

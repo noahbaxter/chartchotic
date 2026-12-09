@@ -150,6 +150,7 @@ public:
     // Null turns the waveform layer off. Passed as a pointer rather than copied: the cache is
     // owned by the provider and keeps filling while the layer draws it.
     void setWaveformPeaks(const Waveform::Peaks* peaks) { sceneRenderer.setWaveformPeaks(peaks); }
+    void setWaveformTuning(const Waveform::Tuning* tuning) { sceneRenderer.setWaveformTuning(tuning); }
     void setWriteMode(bool on)          { writeModeOn = on; sceneRenderer.setWriteMode(on); applyEditorView(); repaint(); }
 
     // The editor view decides which phrase overlays draw. They are a write-mode thing, so

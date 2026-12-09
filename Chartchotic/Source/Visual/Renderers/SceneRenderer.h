@@ -114,6 +114,9 @@ class SceneRenderer
         // just draws further up the board each frame.
         void setWaveformPeaks(const Waveform::Peaks* peaks) { waveformPeaks = peaks; }
 
+        // The owning instance's gain, opacity and focus, read live each frame.
+        void setWaveformTuning(const Waveform::Tuning* tuning) { waveformTuning = tuning; }
+
         // The absolute project second the window starts at. Set beside the peaks rather than
         // threaded through populate, whose signature every caller (harness and bench included)
         // would otherwise have to grow a parameter nothing but the waveform reads.
@@ -228,6 +231,7 @@ class SceneRenderer
         TextEventRenderer textEventRenderer;
         WaveformRenderer waveformRenderer;
         const Waveform::Peaks* waveformPeaks = nullptr;
+        const Waveform::Tuning* waveformTuning = nullptr;
         double waveformOriginTime = 0.0;
 
         uint width = 0, height = 0;
