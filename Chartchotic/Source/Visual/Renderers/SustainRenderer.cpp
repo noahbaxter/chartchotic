@@ -171,7 +171,7 @@ void SustainRenderer::drawSustain(const TimeBasedSustainEvent& sustain, double w
             break;
     }
 
-    (*currentDrawCallMap)[static_cast<int>(sustainDrawOrder)][drawColumn].push_back([=](juce::Graphics& g) {
+    drawCallBucket(*currentDrawCallMap, (int)sustainDrawOrder, (int)drawColumn).push_back([=](juce::Graphics& g) {
         this->drawSustainBody(g, drawColumn, startPosition, endPosition, opacity, sustainWidth, colour, isLane);
     });
 }
@@ -221,7 +221,7 @@ void SustainRenderer::drawPhrase(const TimeBasedSustainEvent& phrase, double win
                                             : std::min(1.0f, base * PHRASE_VIEW_OPACITY_BOOST);
     const float gridZ = phraseGridZ;
 
-    (*currentDrawCallMap)[(int)DrawOrder::LANE][band ? 0 : column].push_back([=](juce::Graphics& g) {
+    drawCallBucket(*currentDrawCallMap, (int)DrawOrder::LANE, band ? 0 : (int)column).push_back([=](juce::Graphics& g) {
         const auto* config = currentConfig;
         const auto& fbCoords = *config->fretboardCoords;
         const RenderType rt = getRenderType(activePart);
@@ -525,11 +525,11 @@ void SustainRenderer::drawHiHatSustain(const TimeBasedSustainEvent& sustain, dou
     const float w = HIHAT_SUSTAIN_LANE_SPAN / PositionConstants::GEM_SIZE;
 
     if (fadePos > startPos)
-        (*currentDrawCallMap)[(int)DrawOrder::LANE][col].push_back([=](juce::Graphics& g) {
+        drawCallBucket(*currentDrawCallMap, (int)DrawOrder::LANE, (int)col).push_back([=](juce::Graphics& g) {
             this->drawSustainBody(g, col, startPos, fadePos, HIHAT_SUSTAIN_OPACITY, w, body, true);
         });
     if (endPos > fadePos)
-        (*currentDrawCallMap)[(int)DrawOrder::LANE][col].push_back([=](juce::Graphics& g) {
+        drawCallBucket(*currentDrawCallMap, (int)DrawOrder::LANE, (int)col).push_back([=](juce::Graphics& g) {
             this->drawSustainBody(g, col, fadePos, endPos, HIHAT_SUSTAIN_FADE_OPACITY, w, body, true);
         });
 }

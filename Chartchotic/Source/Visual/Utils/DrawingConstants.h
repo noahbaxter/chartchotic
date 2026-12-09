@@ -19,6 +19,7 @@
 #include <vector>
 #include <functional>
 #include "../Geometry/BemaniConfig.h"
+#include "../../Utils/LaneCount.h"
 
 // Windows compatibility
 #if defined(_WIN32) || defined(_WIN64) || defined(__WINDOWS__) || defined(_MSC_VER)
@@ -406,7 +407,15 @@ struct TimeBasedEventMarker {
     GateKind kind = GateKind::Section;
 };
 using TimeBasedEventMarkers = std::vector<TimeBasedEventMarker>;
-static constexpr int MAX_DRAW_COLUMNS = 8;
+// One bucket per chart column, virtual ones included (elite's 2x kick and pedal columns).
+static constexpr int MAX_DRAW_COLUMNS = (int)LANE_COUNT;
 using DrawCallBucket = std::vector<std::function<void(juce::Graphics&)>>;
 using DrawCallGrid = std::array<std::array<DrawCallBucket, MAX_DRAW_COLUMNS>, DRAW_ORDER_COUNT>;
 using DrawCallMap = DrawCallGrid;
+
+// Every column-indexed write goes through here, so a column past the grid lands in the last
+// bucket instead of off the end.
+inline DrawCallBucket& drawCallBucket(DrawCallGrid& grid, int order, int column)
+{
+    return grid[(size_t)order][(size_t)juce::jlimit(0, MAX_DRAW_COLUMNS - 1, column)];
+}

@@ -145,6 +145,14 @@ void AnimationRenderer::renderToDrawCallMap(DrawCallMap& drawCallMap, uint width
     const auto& animations = animationManager.getActiveAnimations();
     float resScale = (float)height / PositionConstants::REFERENCE_HEIGHT;
 
+    // animOffsets has one entry per drawn lane. Pedal columns have none; their bars span the
+    // pedal zone centred on the hi-hat, so they take its offset.
+    auto animOffsetFor = [this](uint lane)
+    {
+        const bool pedal = activePart == Part::ELITE_DRUMS && isElitePedalColumn(lane);
+        return currentConfig->animOffsets[pedal ? (uint)ELITE_HIHAT_COLUMN : resolveLaneIndex(lane)];
+    };
+
     for (const auto& anim : animations)
     {
         if (!anim.isActive()) continue;
@@ -156,17 +164,17 @@ void AnimationRenderer::renderToDrawCallMap(DrawCallMap& drawCallMap, uint width
             offset.xOffset *= resScale;
             offset.yOffset *= resScale;
 
-            drawCallMap[static_cast<int>(DrawOrder::BAR_ANIMATION)][column].push_back([this, anim, width, height, offset, posEnd, strikePos](juce::Graphics &g) {
+            drawCallBucket(drawCallMap, (int)DrawOrder::BAR_ANIMATION, (int)column).push_back([this, anim, width, height, offset, posEnd, strikePos](juce::Graphics &g) {
                 this->renderKickAnimation(g, anim, width, height, offset, posEnd, strikePos);
             });
         }
         else
         {
-            CoordinateOffset offset = currentConfig->animOffsets[anim.lane];
+            CoordinateOffset offset = animOffsetFor((uint)anim.lane);
             offset.xOffset *= resScale;
             offset.yOffset *= resScale;
 
-            drawCallMap[static_cast<int>(DrawOrder::NOTE_ANIMATION)][anim.lane].push_back([this, anim, width, height, offset, posEnd, strikePos](juce::Graphics &g) {
+            drawCallBucket(drawCallMap, (int)DrawOrder::NOTE_ANIMATION, anim.lane).push_back([this, anim, width, height, offset, posEnd, strikePos](juce::Graphics &g) {
                 this->renderFretAnimation(g, anim, width, height, offset, posEnd, strikePos);
             });
         }

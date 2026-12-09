@@ -3,16 +3,12 @@
 #include <JuceHeader.h>
 #include "../Midi/Utils/PPQ.h"
 #include "../UI/ControlConstants.h"
+#include "LaneCount.h"
 
 // Windows compatibility - uint is not defined by default on Windows
 #if defined(_WIN32) || defined(_WIN64) || defined(__WINDOWS__) || defined(_MSC_VER)
     typedef unsigned int uint;
 #endif
-
-//==============================================================================
-// CONSTANTS
-
-constexpr uint LANE_COUNT = 12;  // Max playable columns: 4-lane uses 0-6; elite uses kick(0) + 8 hand lanes(1-8) + kick2x(9) + stomp(10) + splash(11)
 
 //==============================================================================
 // State helpers

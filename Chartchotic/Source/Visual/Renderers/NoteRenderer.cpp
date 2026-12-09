@@ -357,7 +357,7 @@ juce::Rectangle<float> NoteRenderer::overviewTickRect(uint column, const GemWrap
 void NoteRenderer::pushOverviewTick(DrawCallMap& map, DrawOrder order, uint column,
                                     juce::Rectangle<float> tick, juce::Colour colour)
 {
-    map[(int)order][juce::jlimit(0, MAX_DRAW_COLUMNS - 1, (int)column)].push_back([tick, colour](juce::Graphics& g)
+    drawCallBucket(map, (int)order, (int)column).push_back([tick, colour](juce::Graphics& g)
     {
         g.setColour(colour);
         g.fillRect(tick);
