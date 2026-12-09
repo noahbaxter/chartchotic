@@ -18,8 +18,11 @@
 //     --flam              the flam tool armed (elite drums)
 //     --reaper-ui         the REAPER-only UI on (Export, waveform layer and footer button)
 //     --waveform          with --reaper-ui, the footer's waveform on (its focus and gain show)
+//     --mapped A,B        with --reaper-ui, only these parts mapped on the Tracks page; the rest
+//                         are offered to add
 //     --view V           notes | phrase | sections | tempo
 //     --strip 0|1         utility strip shown (default 1)
+//     --strip-view S N    the strip's view starting at QN S and spanning N QN, follow off
 //     --set KEY=VALUE     a property on the plugin's state tree before the editor opens (repeatable);
 //                         CHILD/KEY=VALUE sets it on a child tree (view/beatLines.strip=0)
 //     --frames N          frames stepped before the snapshot (default 4)
@@ -124,6 +127,17 @@ public:
 
     static void setStrip(ChartchoticAudioProcessorEditor& ed, bool on) { ed.setUtilityStripVisible(on); }
 
+    // Where the strip's view sits and how much it spans, in QN, as scrolling and zooming it
+    // would leave it. A span of 0 leaves the view as it opens.
+    static void setStripView(ChartchoticAudioProcessorEditor& ed, double startQN, double spanQN)
+    {
+        if (spanQN <= 0.0) return;
+        auto& strip = ed.utilityStrip;
+        strip.followSetting = false;
+        strip.viewSpanQN = spanQN;
+        strip.viewStartQN = startQN;
+    }
+
     // The header's part and difficulty pickers as REAPER mode drives them: what discovery found,
     // what is switched on. Only the pickers change; the highways stay as loaded.
     static void setPickers(ChartchoticAudioProcessorEditor& ed, const juce::StringArray& found,
@@ -185,7 +199,7 @@ public:
 
     // What the editor turns on once it finds REAPER: Export in the menu, the waveform layer and
     // the footer's waveform button. The chart still comes from the file, as in standalone.
-    static void setReaperUi(ChartchoticAudioProcessorEditor& ed, bool on)
+    static void setReaperUi(ChartchoticAudioProcessorEditor& ed, bool on, const juce::StringArray& mapped)
     {
         if (!on) return;
         ed.toolbar.setReaperMode(true);
@@ -212,6 +226,10 @@ public:
             { Part::BASS,        { 4, "PART BASS", true } },
             { Part::EVENTS,      { 6, "EVENTS", true } },
         };
+        if (!mapped.isEmpty())
+            for (auto it = sources.begin(); it != sources.end(); )
+                it = it->first == Part::EVENTS || mapped.contains(getPartDisplayName(it->first), true)
+                   ? std::next(it) : sources.erase(it);
         std::vector<Part> addable;
         for (auto p : PartMapping::columnParts())
             if (!isUtilityPart(p) && sources.count(p) == 0) addable.push_back(p);
@@ -263,13 +281,13 @@ int main(int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI gui;
 
     juce::String outPath, chart, view = "notes";
-    juce::StringArray parts, pickerFound, pickerOn;
+    juce::StringArray parts, pickerFound, pickerOn, mapped;
     juce::String pickerDiffs, openWhich, asPart;
     double speed = 0.0;
     bool keepPitch = true;
     int w = 1200, h = 760, frames = 4;
     float scale = 2.0f;
-    double beat = 0.0;
+    double beat = 0.0, stripStart = 0.0, stripSpan = 0.0;
     bool write = false, edit = false, strip = true, flam = false, reaperUi = false, waveformOn = false;
     std::vector<std::pair<juce::String, juce::String>> sets;
 
@@ -288,6 +306,8 @@ int main(int argc, char** argv)
         else if (a == "--flam")   flam = true;
         else if (a == "--reaper-ui") reaperUi = true;
         else if (a == "--waveform")  waveformOn = true;
+        else if (a == "--mapped")    mapped.addTokens(next(), ",", "");
+        else if (a == "--strip-view") { stripStart = next().getDoubleValue(); stripSpan = next().getDoubleValue(); }
         else if (a == "--view")   view = next();
         else if (a == "--strip")  strip = next().getIntValue() != 0;
         else if (a == "--frames") frames = next().getIntValue();
@@ -331,10 +351,11 @@ int main(int argc, char** argv)
     if (chart.isNotEmpty()) EditorRenderHarness::loadChart(*editor, chart, parts, asPart);
     EditorRenderHarness::setBeat(*editor, beat);
     EditorRenderHarness::setStrip(*editor, strip);
+    EditorRenderHarness::setStripView(*editor, stripStart, stripSpan);
     EditorRenderHarness::setWrite(*editor, write, edit, view);
     EditorRenderHarness::setPickers(*editor, pickerFound, pickerOn, pickerDiffs);
     EditorRenderHarness::setFlam(*editor, flam);
-    EditorRenderHarness::setReaperUi(*editor, reaperUi);
+    EditorRenderHarness::setReaperUi(*editor, reaperUi, mapped);
     EditorRenderHarness::setWaveformOn(*editor, waveformOn);
     EditorRenderHarness::step(*editor, frames);
     EditorRenderHarness::setSpeed(*editor, speed, keepPitch);

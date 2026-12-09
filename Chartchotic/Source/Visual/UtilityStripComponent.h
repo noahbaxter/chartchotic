@@ -281,6 +281,8 @@ public:
     void mouseExit(const juce::MouseEvent&) override;
 
 private:
+    friend class EditorRenderHarness;
+
     void clearHover();
 
     // Pixels of map travel per unit of wheel delta. JUCE's own viewport rate (14px of a
