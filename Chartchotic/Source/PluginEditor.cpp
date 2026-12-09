@@ -1437,12 +1437,11 @@ void ChartchoticAudioProcessorEditor::initToolbarCallbacks()
     };
 
     toolbar.getWriteSubToolbar().setAssetManager(&assetManager);
-    toolbar.getWriteSubToolbar().onHoverHelp = [this](const HelpText& h) {
-        footer.setHelpText(h);
-    };
-    toolbar.getWriteSubToolbar().onHoverHelpClear = [this]() {
-        footer.clearHelpText();
-    };
+    for (auto* sink : { &toolbar.helpSink, &toolbar.getWriteSubToolbar().helpSink })
+    {
+        sink->show = [this](const HelpText& h) { footer.setHelpText(h); };
+        sink->clear = [this]() { footer.clearHelpText(); };
+    }
 }
 
 void ChartchoticAudioProcessorEditor::initWaveformGain()
@@ -1454,7 +1453,6 @@ void ChartchoticAudioProcessorEditor::initWaveformGain()
     waveformGain.setNumDecimalPlacesToDisplay(WAVEFORM_GAIN_DISPLAY_DECIMALS);
     // The value floats beside the thumb while dragging, so the slider stays a sliver.
     waveformGain.setPopupDisplayEnabled(true, true, this);
-    waveformGain.setTooltip(Help::waveformGain);
 
     const double savedDb = state.hasProperty("waveformGainDb") ? (double)state["waveformGainDb"]
                                                                : (double)WAVEFORM_GAIN_DEFAULT_DB;
@@ -1475,7 +1473,6 @@ void ChartchoticAudioProcessorEditor::initWaveformGain()
     opacity.setTextValueSuffix("%");
     opacity.setNumDecimalPlacesToDisplay(0);
     opacity.setPopupDisplayEnabled(true, true, this);
-    opacity.setTooltip(Help::waveformOpacity);
     const double savedOpacity = state.hasProperty("waveformOpacity") ? (double)state["waveformOpacity"]
                                                                      : WAVEFORM_OPACITY * 100.0;
     opacity.setValue(savedOpacity, juce::dontSendNotification);

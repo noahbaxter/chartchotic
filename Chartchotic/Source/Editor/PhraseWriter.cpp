@@ -106,7 +106,7 @@ juce::String PhraseWriter::writeBre(double startQN, double endQN)
 
     if (!wrote)  return Help::breNotWritten;
     if (!codaOk) return Help::breWithoutCoda;
-    return replacing ? "BRE moved; replaced the one already in this song" : juce::String();
+    return replacing ? juce::String(Help::breMoved) : juce::String();
 }
 
 void PhraseWriter::eraseBre(double startQN)

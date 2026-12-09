@@ -1,6 +1,7 @@
 #include "ToolbarComponent.h"
 #include "../DebugTools/Perf.h"
 #include "HelpText.h"
+#include "DbText.h"
 #include "../Audio/MonitorPlayer.h"
 #include "../Editor/InteractionController.h"
 #include "LookAndFeel/ChartchoticLookAndFeel.h"
@@ -48,8 +49,7 @@ void ToolbarComponent::initTopBar()
     addAndMakeVisible(modeSwitch);
 
     // Audio monitor. The editor reads these each frame, so the toolbar only records them.
-    monitorClickToggle.setTooltip(Help::metronome);
-    monitorNotesToggle.setTooltip(Help::noteSounds);
+    addHoverHelp(monitorNotesToggle, Help::noteSounds);
     for (auto* t : { &monitorClickToggle, &monitorNotesToggle, &keepPitchToggle })
         t->setSwitchOnRight(true);
     // A sound switched on here is meant to be heard, so it brings the master back on too.
@@ -76,7 +76,8 @@ void ToolbarComponent::initTopBar()
     for (auto [slider, key, tip] : { std::tuple{ &monitorClickLevel, "monitorClickDb", Help::metronomeLevel },
                                      std::tuple{ &monitorNotesLevel, "monitorNotesDb", Help::noteSoundsLevel } })
     {
-        slider->setTooltip(juce::String(tip) + Help::levelResetSuffix);
+        slider->setTooltip(tip);
+        addHoverHelp(*slider, []() { return Help::resetTo(formatDb(MonitorPlayer::LEVEL_DEFAULT_DB) + " dB"); });
         slider->setRange(MonitorPlayer::LEVEL_MIN_DB, MonitorPlayer::LEVEL_MAX_DB,
                          MonitorPlayer::LEVEL_INTERVAL_DB);
         slider->setDoubleClickReturnValue(true, MonitorPlayer::LEVEL_DEFAULT_DB);
@@ -96,6 +97,7 @@ void ToolbarComponent::initTopBar()
     // Playback speed. Skewed so 1x sits mid-track: the slow half is where detail work happens
     // and would otherwise be squeezed into a quarter of the throw. Double-click returns to 1x.
     speedSlider.setTooltip(Help::playbackSpeed);
+    addHoverHelp(speedSlider, []() { return Help::resetTo("1x"); });
     speedSlider.setRange(PlayRateMath::kMin, PlayRateMath::kMax, PlayRateMath::kStep);
     speedSlider.setSkewFactorFromMidPoint(1.0);
     speedSlider.setDoubleClickReturnValue(true, 1.0);
@@ -109,11 +111,12 @@ void ToolbarComponent::initTopBar()
         refreshAudioReadouts();
         if (onPlaybackSpeedChanged) onPlaybackSpeedChanged(speedSlider.getValue());
     };
-    keepPitchToggle.setTooltip(Help::keepPitch);
+    addHoverHelp(keepPitchToggle, Help::keepPitch);
     // The switch flips itself on click, but what it shows after that is what REAPER reports:
     // setPlaybackSpeed corrects it the next frame, so a toggle that did not take never sticks.
     keepPitchToggle.onClick = [this]() { if (onKeepPitchToggled) onKeepPitchToggled(); };
-    metronomeButton.setTooltip(Help::metronomeButton);
+    metronomeButton.setTooltip(Help::metronome);
+    addHoverHelp(metronomeButton, Help::metronomeButton);
     // Lit means sounding. Off with nothing picked to hear, turning it on picks the metronome,
     // so the click always does something audible.
     metronomeButton.onBarClicked = [this]()
@@ -153,7 +156,6 @@ void ToolbarComponent::initTopBar()
     noteSpeedStepper.setDisplayValue(noteSpeedLabel(noteSpeed));
     noteSpeedStepper.setLabelRatio(0.0f);
     noteSpeedStepper.setCaption("NOTE SPEED");
-    noteSpeedStepper.setTooltip(Help::noteSpeed);
     noteSpeedStepper.onStep = [this](int delta) {
         setNoteSpeed(noteSpeed + delta);
         if (onNoteSpeedChanged) onNoteSpeedChanged(noteSpeed);
@@ -167,7 +169,6 @@ void ToolbarComponent::initTopBar()
     // Highway Length stepper (no label, tooltip on hover, % suffix)
     highwayLengthStepper.setLabelRatio(0.0f);
     highwayLengthStepper.setCaption("HWY LENGTH");
-    highwayLengthStepper.setTooltip(Help::highwayLength);
     addAndMakeVisible(highwayLengthStepper);
 
     // Sub-toolbar, only shown while write mode is active. PluginEditor's
@@ -496,8 +497,7 @@ void ToolbarComponent::initLookAndSettings()
         if (onTrackDiscoveryChanged) onTrackDiscoveryChanged(on);
         relayoutMenu();   // the Tracks page shows its table only while discovery is on
     };
-    trackDiscoveryTooltip.setText(Help::trackDiscovery);
-    trackDiscoveryTooltip.attachTo(trackDiscoveryToggle);
+    addHoverHelp(trackDiscoveryToggle, Help::trackDiscovery);
 
     bemaniModeToggle.setToggleState(false);
     bemaniModeToggle.onClick = [this]() {
@@ -536,11 +536,8 @@ void ToolbarComponent::initLookAndSettings()
         if (onLatencyOffsetChanged) onLatencyOffsetChanged(syncOffsetMs);
     };
 
-    calibrationTooltip.setText(Help::calibration);
-    calibrationTooltip.attachTo(syncOffsetStepper);
-
-    latencyTooltip.setText(Help::latency);
-    latencyTooltip.attachTo(latencyStepper);
+    addHoverHelp(syncOffsetStepper, Help::calibration);
+    addHoverHelp(latencyStepper, Help::latency);
 
 }
 
@@ -1184,7 +1181,6 @@ void ToolbarComponent::initPartPicker()
         partPicker.relayoutPanel();   // the threshold shows only with Auto HOPO on
     };
 
-    hopoThresholdStepper.setTooltip(Help::hopoThresholdName);
     hopoThresholdStepper.setDisplayValue(hopoThresholdLabels[hopoThresholdIndex]);
     hopoThresholdStepper.onStep = [this](int delta) {
         int count = hopoThresholdLabels.size();
@@ -1197,10 +1193,8 @@ void ToolbarComponent::initPartPicker()
     kick2xToggle.onClick = [this]() { if (onKick2xChanged) onKick2xChanged(kick2xToggle.getToggleState()); };
     discoFlipToggle.onClick = [this]() { if (onDiscoFlipChanged) onDiscoFlipChanged(discoFlipToggle.getToggleState()); };
 
-    discoFlipTooltip.setText(Help::discoFlip);
-    discoFlipTooltip.attachTo(discoFlipToggle);
-    hopoThresholdTooltip.setText(Help::hopoThreshold);
-    hopoThresholdTooltip.attachTo(hopoThresholdStepper);
+    addHoverHelp(discoFlipToggle, Help::discoFlip);
+    addHoverHelp(hopoThresholdStepper, Help::hopoThreshold);
 }
 
 std::vector<Part> ToolbarComponent::partRows() const

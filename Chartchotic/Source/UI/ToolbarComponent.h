@@ -4,7 +4,7 @@
 #include <set>
 #include <JuceHeader.h>
 #include "ChartchoticLogo.h"
-#include "Controls/InfoTooltip.h"
+#include "Controls/HoverHelp.h"
 #include "Controls/ValueStepper.h"
 #include "Controls/SegmentedButtons.h"
 #include "Controls/PanelSectionHeader.h"
@@ -216,6 +216,8 @@ public:
     std::function<void(bool)> onShowBackgroundChanged;
     std::function<void(bool)> onTrackDiscoveryChanged;
     std::function<void()> onOpenBackgroundFolder;
+    // Help for the hovered control, shown in the footer.
+    HelpSink helpSink;
     std::function<void()> onOpenTextureFolder;
 
     void setHighwayTextureList(const juce::StringArray& names)
@@ -410,11 +412,6 @@ private:
     juce::Label framerateLabel{ {}, "Framerate" };
     SlideToggle showFpsToggle{"Show FPS"};
     SlideToggle trackDiscoveryToggle{"Track discovery"};
-    InfoTooltip trackDiscoveryTooltip;
-    InfoTooltip calibrationTooltip;
-    InfoTooltip latencyTooltip;
-    InfoTooltip discoFlipTooltip;
-    InfoTooltip hopoThresholdTooltip;
 
     //==============================================================================
     // Value data
@@ -441,6 +438,17 @@ private:
     // Popup buttons
 
     IconMenuButton menuButton{ BinaryData::icon_menu_svg, BinaryData::icon_menu_svgSize };
+
+    // Last, so each lets go of its control before the control goes.
+    std::vector<std::unique_ptr<HoverHelp>> hoverHelp;
+    void addHoverHelp(juce::Component& c, std::function<HelpText()> make)
+    {
+        hoverHelp.push_back(std::make_unique<HoverHelp>(c, helpSink, std::move(make)));
+    }
+    void addHoverHelp(juce::Component& c, const char* text)
+    {
+        addHoverHelp(c, [text]() { return HelpText{ dim(text) }; });
+    }
 
     //==============================================================================
 

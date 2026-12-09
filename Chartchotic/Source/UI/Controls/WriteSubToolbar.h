@@ -4,6 +4,7 @@
 #include "../Theme.h"
 #include "../HelpTypes.h"
 #include "../HelpText.h"
+#include "HoverHelp.h"
 #include "RowKeys.h"
 #include "TintedIcon.h"
 #include "DropdownButton.h"
@@ -49,20 +50,32 @@ public:
         for (auto* c : std::initializer_list<juce::Component*>{ &barToggle, &laneOneToggle, &phraseKindButtons })
             addAndMakeVisible(c);
 
-        addHoverZone(modeButtons,        {"Q"},      Help::drawSelect);
-        addHoverZone(phraseKindButtons,  {"A", "S", "D", "F"}, Help::phraseKinds);
+        using C = WriteCommand;
+        const auto slots = { C::ModifierSlot1, C::ModifierSlot2, C::ModifierSlot3, C::ModifierSlot4 };
+        addHoverZone(modeButtons,        { C::ToggleSubMode }, Help::drawSelect);
+        addHoverZone(phraseKindButtons,  slots,                Help::phraseKinds);
         // Modifier hints run in the same order as the keys they sit under, matching the home-row
         // slots in ModifierSlots.h.
-        barHelpZone = addHoverZone(barToggle, {"B"}, Help::openOnly);
-        addHoverZone(laneOneToggle, {"R", "A"}, Help::roll);
-        addHoverZone(laneTwoToggle, {"S"},      Help::trill);
-        addHoverZone(snapToggle,         {"E"},                    Help::snap);
-        addHoverZone(divisionDropdown,   {"[", "]", "⌥scroll"},    Help::gridDivision);
-        addHoverZone(tupletDropdown,     {"T", "⇧T"},              Help::tuplet);
-        addHoverZone(guitarForceButtons, {"A", "S", "D", "F"},     Help::guitarForce);
-        addHoverZone(drumDynamicButtons, {"A", "S", "D"},          Help::drumDynamics);
-        addHoverZone(tomCymButtons,      {"F"},                    Help::tomCymbal);
-        addHoverZone(flamToggle,         {"F"},                    Help::flam);
+        addHoverZone(laneOneToggle,      { C::ToggleLaneTool, C::ModifierSlot1 }, Help::roll);
+        addHoverZone(laneTwoToggle,      { C::ModifierSlot2 }, Help::trill);
+        addHoverZone(snapToggle,         { C::ToggleSnap },    Help::snap);
+        addHoverZone(tupletDropdown,     { C::ToggleTuplet, C::CycleTuplet }, Help::tuplet);
+        addHoverZone(guitarForceButtons, slots,                Help::guitarForce);
+        addHoverZone(drumDynamicButtons, { C::ModifierSlot1, C::ModifierSlot2, C::ModifierSlot3 }, Help::drumDynamics);
+        addHoverZone(tomCymButtons,      { C::ModifierSlot4 }, Help::tomCymbal);
+        addHoverZone(flamToggle,         { C::ModifierSlot4 }, Help::flam);
+        // Kick or open, depending on the part, so its words are picked on each hover.
+        hoverZones.push_back(std::make_unique<HoverHelp>(barToggle, helpSink, [this]() {
+            return keysThen({ WriteCommand::ToggleBarMode }, barToggleDrums ? Help::kickOnly : Help::openOnly);
+        }));
+        // Alt+scroll is not a shortcut, so it is not in the table to read.
+        hoverZones.push_back(std::make_unique<HoverHelp>(divisionDropdown, helpSink, []() {
+            auto h = keysThen({ WriteCommand::StepDown, WriteCommand::StepUp }, Help::gridDivision);
+            h.insert(h.end() - 1, key(Help::gridScroll));
+            return h;
+        }));
+        modeButtons.setTooltip(Help::drawOrSelect);
+        snapToggle.setTooltip(Help::snapName);
     }
 
     // Note types, open/kick, lanes and flams are drawn with the chart's own gem art, so the key
@@ -158,8 +171,7 @@ public:
     std::function<void(bool)> onCymbalModeChanged;
     std::function<void(bool)> onFlamModeChanged;
 
-    std::function<void(const HelpText&)> onHoverHelp;
-    std::function<void()> onHoverHelpClear;
+    HelpSink helpSink;
 
     void wireCallbacks()
     {
@@ -234,12 +246,6 @@ public:
         flamToggle.onClick = [this]() {
             if (onFlamModeChanged) onFlamModeChanged(flamToggle.getToggleState());
         };
-
-        for (auto& hz : hoverZones)
-        {
-            hz->onHelp = &onHoverHelp;
-            hz->onClear = &onHoverHelpClear;
-        }
     }
 
     // An edit lands back from REAPER as a re-read of the notes, which fires no state change, so
@@ -266,8 +272,7 @@ public:
         const bool noteTypeActive = !markMode() && !laneMode;
 
         barToggle.setLabel(drums ? "Kick only" : "Open only");
-        if (barHelpZone)
-            barHelpZone->setDescription({"B"}, drums ? Help::kickOnly : Help::openOnly);
+        barToggleDrums = drums;
 
         modeButtons.setSelectedIndex(drawMode ? 0 : 1);
 
@@ -536,6 +541,8 @@ public:
     }
 
 private:
+    friend class EditorRenderHarness;
+
     // Mark is the header's flag: phrases and sections. Write is the notes.
     bool markMode() const
     {
@@ -638,58 +645,17 @@ private:
         return "";
     }
 
-    struct HoverHelpZone : public juce::MouseListener
+    void addHoverZone(juce::Component& target, std::initializer_list<WriteCommand> keys, const char* desc)
     {
-        juce::Component& target;
-        HelpText helpText;
-        std::function<void(const HelpText&)>* onHelp = nullptr;
-        std::function<void()>* onClear = nullptr;
-
-        HoverHelpZone(juce::Component& t, std::initializer_list<juce::String> keys, const juce::String& desc)
-            : target(t)
-        {
-            for (const auto& k : keys)
-                helpText.push_back(key(k));
-            helpText.push_back(dim(desc));
-            target.addMouseListener(this, false);
-        }
-
-        ~HoverHelpZone() override { target.removeMouseListener(this); }
-
-        void setDescription(std::initializer_list<juce::String> newKeys, const juce::String& desc)
-        {
-            helpText.clear();
-            for (const auto& k : newKeys)
-                helpText.push_back(key(k));
-            helpText.push_back(dim(desc));
-        }
-
-        void mouseEnter(const juce::MouseEvent&) override
-        {
-            if (onHelp && *onHelp) (*onHelp)(helpText);
-        }
-
-        void mouseExit(const juce::MouseEvent&) override
-        {
-            if (onClear && *onClear) (*onClear)();
-        }
-    };
-
-    HoverHelpZone* addHoverZone(juce::Component& target, std::initializer_list<juce::String> keys, const juce::String& desc)
-    {
-        auto zone = std::make_unique<HoverHelpZone>(target, keys, desc);
-        auto* ptr = zone.get();
-        hoverZones.push_back(std::move(zone));
-
-        // The same words the help strip gets, as a tooltip on the control itself.
-        if (auto* client = dynamic_cast<juce::SettableTooltipClient*>(&target))
-        {
-            juce::StringArray shortcuts;
-            for (const auto& k : keys) shortcuts.add(k);
-            client->setTooltip(shortcuts.isEmpty() ? desc
-                                                   : desc + "  (" + shortcuts.joinIntoString(", ") + ")");
-        }
-        return ptr;
+        std::vector<WriteCommand> commands(keys);
+        hoverZones.push_back(std::make_unique<HoverHelp>(target, helpSink, [commands, desc]() {
+            HelpText h;
+            for (auto c : commands)
+                for (const auto& k : Shortcuts::get().chordsFor(c))
+                    h.push_back(key(k));
+            h.push_back(dim(desc));
+            return h;
+        }));
     }
 
     InteractionController& interactionController;
@@ -749,8 +715,8 @@ private:
     KeyTrack  tomCymButtons;
     KeyToggle flamToggle {"Flam"};
 
-    std::vector<std::unique_ptr<HoverHelpZone>> hoverZones;
-    HoverHelpZone* barHelpZone = nullptr;
+    std::vector<std::unique_ptr<HoverHelp>> hoverZones;
+    bool barToggleDrums = false;
 
     std::vector<int> zoneLines, groupLines;
     float zoneLineInsetPx = 0.0f, groupLineHPx = 0.0f;
