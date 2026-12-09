@@ -130,15 +130,18 @@ std::vector<ReaperMidiProvider::ReaperMidiNote> ReaperNoteFetcher::iterateAndExt
 
     // This runs on every reload, so it reports only when the answer moves. An unchanging line
     // repeated forever is what buries the one read that went wrong.
-    juce::String summary = juce::String(itemCount) + " items in project, "
-                         + juce::String(itemsOnTrack) + " on the track, "
-                         + juce::String(midiItems) + " of those MIDI, "
-                         + juce::String((int)notes.size()) + " notes read";
+    if (ClipReadLog::enabled())
+    {
+        juce::String summary = juce::String(itemCount) + " items in project, "
+                             + juce::String(itemsOnTrack) + " on the track, "
+                             + juce::String(midiItems) + " of those MIDI, "
+                             + juce::String((int)notes.size()) + " notes read";
 
-    if (ClipReadLog::changed(lastNoteReadSummary, summary))
-        ClipReadLog::midi(summary
-                          + (itemsOnTrack == 0 ? "   NO ITEMS ON THIS TRACK"
-                             : midiItems == 0  ? "   ITEMS ARE NOT MIDI" : ""));
+        if (ClipReadLog::changed(lastNoteReadSummary, summary))
+            ClipReadLog::midi(summary
+                              + (itemsOnTrack == 0 ? "   NO ITEMS ON THIS TRACK"
+                                 : midiItems == 0  ? "   ITEMS ARE NOT MIDI" : ""));
+    }
 
     return notes;
 }
@@ -237,14 +240,17 @@ std::vector<ReaperMidiProvider::ReaperItemSpan> ReaperNoteFetcher::fetchItemSpan
 
         // The clips themselves, since where a chart starts and stops is decided by them and a
         // missing one moves a song boundary with no other trace.
-        juce::String summary = ClipReadLog::track(trackIndex) + ": "
-                             + juce::String((int)spans.size()) + " clips";
-        if (!spans.empty())
-            summary += " spanning " + juce::String(spans.front().startQN, 1)
-                     + " .. " + juce::String(spans.back().endQN, 1) + " QN";
+        if (ClipReadLog::enabled())
+        {
+            juce::String summary = ClipReadLog::track(trackIndex) + ": "
+                                 + juce::String((int)spans.size()) + " clips";
+            if (!spans.empty())
+                summary += " spanning " + juce::String(spans.front().startQN, 1)
+                         + " .. " + juce::String(spans.back().endQN, 1) + " QN";
 
-        if (ClipReadLog::changed(lastSpanReadSummary, summary))
-            ClipReadLog::midi(summary);
+            if (ClipReadLog::changed(lastSpanReadSummary, summary))
+                ClipReadLog::midi(summary);
+        }
     }
     catch (...)
     {

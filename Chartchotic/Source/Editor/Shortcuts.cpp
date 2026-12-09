@@ -126,9 +126,19 @@ void Shortcuts::reloadIfChanged()
     if (modTime == loadedModTime) return;
     loadedModTime = modTime;
 
-    juce::StringArray errors;
-    loadFromText(f.loadFileAsString(), &errors);
-    for (const auto& e : errors) DBG("shortcuts.ini: " + e);
+    loadErrors.clear();
+    loadFromText(f.loadFileAsString(), &loadErrors);
+}
+
+juce::String Shortcuts::takeLoadErrors()
+{
+    if (loadErrors.isEmpty()) return {};
+
+    auto summary = "shortcuts.ini " + loadErrors[0];
+    if (loadErrors.size() > 1)
+        summary << " (and " << (loadErrors.size() - 1) << " more)";
+    loadErrors.clear();
+    return summary;
 }
 
 WriteCommand Shortcuts::resolve(bool writeModeActive, const juce::KeyPress& key)
