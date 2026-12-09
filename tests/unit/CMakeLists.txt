@@ -48,6 +48,7 @@ target_sources(unit_tests PRIVATE
     test_selection_math.cpp
     test_waveform_peaks.cpp
     test_span_index.cpp
+    test_chart_export_rules.cpp
     ${SOURCE_ROOT}/Editor/AuthoringConfig.cpp
     ${SOURCE_ROOT}/Editor/Shortcuts.cpp
     ${SOURCE_ROOT}/Midi/Utils/GemCalculator.cpp
