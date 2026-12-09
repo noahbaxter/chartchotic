@@ -36,15 +36,15 @@ constexpr float SUSTAIN_OPACITY = 0.7f;      // Sustain note opacity
 // most likely to carry one. Sustains can afford to be quieter: they sit under a single note.
 constexpr float LANE_OPACITY = 0.6f;         // Lane sustain opacity
 
-// SP view: each star power phrase as one white lane across the highway, faint enough that the
-// gems it covers still read through it.
-// A literal, not juce::Colours::white: that is a static in another translation unit, so a
-// namespace-scope copy of it can initialise first and come out black.
 // What sits beside the board when the highway is letterboxed. Matches the editor's own backdrop,
 // so an opaque highway is indistinguishable from a transparent one wherever no background image
 // is showing through.
 inline const juce::Colour HIGHWAY_LETTERBOX_COLOUR { 0xFF000000 };
 
+// SP view: each star power phrase as one white lane across the highway, faint enough that the
+// gems it covers still read through it.
+// A literal, not juce::Colours::white: that is a static in another translation unit, so a
+// namespace-scope copy of it can initialise first and come out black.
 inline const juce::Colour PHRASE_STAR_POWER_COLOUR { 0xFFFFFFFF };
 constexpr float PHRASE_STAR_POWER_OPACITY = 0.3f;
 // Star power is the one phrase drawn in pure white, so the shared phrase-view boost blows it out
@@ -52,8 +52,7 @@ constexpr float PHRASE_STAR_POWER_OPACITY = 0.3f;
 constexpr float PHRASE_STAR_POWER_VIEW_OPACITY = 0.4f;
 
 // Phrase view: a solo covers the whole board too, in the blue the games light it. Bright enough
-// to survive a dense section: at the old dark 0x1E3F78 over 0.22 the wash all but vanished under
-// a double kick run, where the bars and gems leave little board showing.
+// to survive a double kick run, where the bars and gems leave little board showing.
 inline const juce::Colour PHRASE_SOLO_COLOUR { 0xFF2F6BC8 };
 constexpr float PHRASE_SOLO_OPACITY = 0.34f;
 

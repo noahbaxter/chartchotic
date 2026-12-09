@@ -617,9 +617,7 @@ int WriteController::songIndexAt(double qn) const
     return instrumentSession->getSongs().indexAt(qn);
 }
 
-// Edits start from what the highway draws, not from the writer's own read. The writer's
-// getSections() looks at the first EVENTS item only, while setSections() clears every item, so
-// writing back its list wiped the sections of any other item.
+// Every EVENTS item's sections, as the highway draws them: setSections() clears them all.
 std::vector<MidiWriter::SectionInfo> WriteController::currentSections() const
 {
     std::vector<MidiWriter::SectionInfo> out;
@@ -807,13 +805,11 @@ void WriteController::commitSections(std::vector<MidiWriter::SectionInfo> sectio
 //==============================================================================
 // Lanes (roll / trill markers, the lane tool inside the Notes view)
 //
-// LaneMath.h holds the rules these follow and the spec lines they come from. The short of
-// it: elite carries a lane's column in its pitch, everyone else shares one pair of pitches
-// whose columns the game reads off the notes underneath.
+// Elite carries a lane's column in its pitch; everyone else shares one pair of pitches whose
+// columns the game reads off the notes underneath.
 
-// Bar notes are kicks on a kit and opens on guitar, and only bar mode lets a lane touch them, so
-// a snare roll never catches the kick under it. Of the bar notes only elite's kick has a roll lane
-// pitch of its own; the shared markers land "excluding kicks", so one there would point at nothing.
+// Bar notes (kicks, opens) carry a lane only in bar mode and only on elite: the shared markers
+// land excluding kicks, and outside bar mode a snare roll must not catch the kick under it.
 bool WriteController::laneAcceptsColumn(int column) const
 {
     const Part barPart = isGuitarLike(currentActivePart) ? Part::GUITAR : currentActivePart;
@@ -918,8 +914,7 @@ std::vector<int> WriteController::laneWritePitches(double startQN, double endQN,
     return pitch >= 0 ? std::vector<int>{ pitch } : std::vector<int>{};
 }
 
-// The note nearest a point in time, in either direction. Snapping only forwards had a cursor
-// sitting just past a note jump to the next one along however far away that was.
+// The note nearest a point in time, in either direction.
 std::optional<WriteController::LaneNote> WriteController::nearestLaneNote(double rawQN,
                                                                          LaneSpread spread) const
 {

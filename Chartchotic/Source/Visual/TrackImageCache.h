@@ -61,7 +61,7 @@ public:
 
         Size is part of the key because a bake blitted into a destination it does not match is
         resampled, and a 2x downscale of a full-viewport layer measured 4050us against 133us
-        for the same layer baked 1:1 — 30x, and about 42% of a stress frame across the five
+        for the same layer baked 1:1 (30x), and about 42% of a stress frame across the five
         track composites. */
     BakedTrack* getFor(Part part, int width, int height)
     {

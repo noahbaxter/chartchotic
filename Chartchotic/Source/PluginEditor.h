@@ -327,8 +327,7 @@ private:
 
     // UI Components
     ToolbarComponent toolbar;
-    // Nothing in the app displayed a tooltip before this: the controls stored them and no window
-    // existed to show them. Owned by the editor so every control under it is covered.
+    // The one tooltip window, owned by the editor so every control under it is covered.
     juce::TooltipWindow tooltipWindow { this, TOOLTIP_DELAY_MS };
 
     // Song-scoped time axis beside the highways. Toggleable, so the grid reflows for it
@@ -420,8 +419,6 @@ private:
     // Mirrors the Waveform layer. Off by default: the peak cache costs real time to build, and
     // it builds only while the layer is on.
     bool waveformVisible = false;
-    // Nothing reads the waveform_* properties an old tuning session may have saved: the drawing
-    // comes from the DrawingConstants.h defaults plus the footer's gain.
 
     // No track to read: either the project has no audio yet, or REAPER is not answering.
     static constexpr int WAVEFORM_TRACK_NONE = -1;
@@ -485,8 +482,7 @@ private:
     }
 
     // The two strips of editor chrome that actually change while playing. onFrame repaints
-    // these rather than the whole window, which used to drag the background, toolbar, footer
-    // and strip through the rasteriser on every vblank for nothing.
+    // these rather than the whole window, so the static chrome is not rasterised every vblank.
     juce::Rectangle<int> sectionBannerBounds() const
     {
         return { utilityStripWidth, toolbar.getHeight(),
@@ -719,8 +715,7 @@ private:
     // Cache invalidation throttling (for REAPER MIDI edit detection while paused)
     juce::int64 lastCacheInvalidationTicks = 0;
 
-    // Audio monitor: rebuilt from the focused highway's chart a few times a second, or at once
-    // when what it plays changes.
+    // Audio monitor: rebuilt from the focused highway's chart only when what it plays changes.
     void updateMonitor();
 
     // REAPER's master playrate, driven by the toolbar's speed control.

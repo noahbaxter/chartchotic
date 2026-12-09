@@ -112,9 +112,6 @@ constexpr bool DEFAULT_SHOW_GEMS        = true;
 constexpr bool DEFAULT_SHOW_BARS        = true;
 constexpr bool DEFAULT_SHOW_SUSTAINS    = true;
 constexpr bool DEFAULT_SHOW_LANES       = true;
-// The phrase toggles live in DrawingConstants so the renderers can default their own members
-// from them. They used to be declared here alone, leaving each renderer a hardcoded true that
-// only agreed with this by luck, and disagreed the moment one of these changed.
 constexpr bool DEFAULT_SHOW_GRIDLINES   = true;
 constexpr bool DEFAULT_SHOW_HIT_INDICATORS = true;
 constexpr bool DEFAULT_SHOW_STAR_POWER  = true;
@@ -201,9 +198,7 @@ enum class Part
     EVENTS,             // EVENTS
 };
 
-// The non-instrument tracks. Grouped apart from the parts in the menu, because "which track is
-// my guitar" and "which track is my EVENTS" are different questions. One member today: BEAT
-// restates the tempo map and VENUE is Rock Band staging, so neither earned a column.
+// The non-instrument tracks, grouped apart from the parts in the menu.
 inline bool isUtilityPart(Part p) { return p == Part::EVENTS; }
 
 // How a Part renders on the highway — determines interpreter, lane count, gem style

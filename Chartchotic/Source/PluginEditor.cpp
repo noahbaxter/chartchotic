@@ -1780,7 +1780,7 @@ void ChartchoticAudioProcessorEditor::resized()
         //
         // A 2x2 gives each slot the container's own aspect, while a single row divides the
         // width by the slot count: four across only stops being a set of slivers once the
-        // window is genuinely wide, so the grid holds well past the old 1.5 handover.
+        // window is genuinely wide.
         constexpr float GRID_ROW_ASPECT  = 2.4f;  // above this, 3-4 slots go to one row
         constexpr float GRID_COL_ASPECT  = 0.7f;  // below this, they stack in one column
         constexpr float PAIR_ROW_ASPECT  = 1.0f;  // two slots: side by side above, stacked below
@@ -2011,10 +2011,9 @@ void ChartchoticAudioProcessorEditor::loadState()
 
 std::vector<TrackImageCache::BakeSize> ChartchoticAudioProcessorEditor::collectBakeSizes()
 {
-    // One entry per distinct slot geometry actually on screen. Baking at sceneWidth instead,
-    // which is what this did before, meant every slot in a multi-highway layout blitted a
-    // roughly 2x-oversized source and paid a downscale resample on five full-viewport layers
-    // per frame. Elite is skipped: it renders live, so a bake at its size would go unused.
+    // One entry per distinct slot geometry actually on screen. A single bake at sceneWidth would
+    // have every slot in a multi-highway layout blit a roughly 2x-oversized source and resample
+    // five full-viewport layers per frame. Elite is skipped: it renders live.
     std::vector<TrackImageCache::BakeSize> sizes;
 
     for (int i = 0; i < MAX_HIGHWAY_SLOTS; i++)

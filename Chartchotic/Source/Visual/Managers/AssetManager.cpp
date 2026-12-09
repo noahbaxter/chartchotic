@@ -452,8 +452,8 @@ juce::Image* AssetManager::barGem(BarVariant variant, const LaneColours::Lane& l
     return &bar.scaled;
 }
 
-// Baked on first ask, then kept. `dark` rides along in the key so a palette that only moves
-// a lane's gradient still gets its own bake rather than silently reusing the old one.
+// Baked on first ask, then kept. Keyed by family and bright colour: the bake reads only the
+// bright end, so a lane differing only in `dark` shares it.
 juce::Image* AssetManager::laneGem(GemFamily family, const LaneColours::Lane& lane)
 {
     const auto key = std::make_pair((int)family, lane.bright);

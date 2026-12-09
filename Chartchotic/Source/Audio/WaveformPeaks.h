@@ -18,13 +18,8 @@
 
 namespace Waveform
 {
-    // How many min/max buckets one second of audio reduces to. THIS is the ceiling on detail,
-    // not the row count: drawing more rows than there are buckets in view just draws the same
-    // bucket twice. At 1000 a bucket is 1ms, so a two-second window holds 2000 of them and the
-    // renderer runs out of rows before the cache runs out of answers, which is the right way
-    // round. 400 was tried first and the attacks stayed blunt no matter how high Detail went.
-    //
-    // The cost is BYTES_PER_SECOND, about 39KB per second of audio.
+    // Buckets per second, the ceiling on detail: at 1ms a bucket the renderer runs out of rows
+    // before the cache runs out of answers, and attacks stay sharp. About 39KB per second.
     inline constexpr int PEAKS_PER_SECOND = 1000;
 
     inline constexpr double SECONDS_PER_PEAK = 1.0 / (double)PEAKS_PER_SECOND;
@@ -81,9 +76,8 @@ namespace Waveform
 
         The whole-signal peak is what the white waveform draws, and it has to be the mono sum,
         not the louder of the two channels. On a limited master one channel or the other sits at
-        the ceiling nearly every millisecond, so the louder-channel peak barely moves and the
-        drawn hits flattened into blocks. The two sides do not peak together, so their sum still
-        rises and falls with the hits.
+        the ceiling nearly every millisecond, so the louder-channel peak barely moves. The two
+        sides do not peak together, so their sum still rises and falls with the hits.
     */
     struct Bands
     {
@@ -109,10 +103,9 @@ namespace Waveform
         Time is the project timeline, starting at the accessor's own start time: buckets are a
         fixed grid from there, so a bucket's index is arithmetic rather than a search.
 
-        The span is a window round the playhead, longer than the furthest the board can show
-        (see ReaperWaveformProvider). A ring over just the visible span was tried on 2026-09-22
-        and reverted: moving backwards landed before it every frame and re-read it each time.
-        The window moves only when the view nears its edge, and keeps what it already read.
+        The span is a window round the playhead, longer than the board can show so a step
+        backwards does not re-read it. It moves only when the view nears its edge, keeping what
+        it already read.
     */
     class Peaks
     {

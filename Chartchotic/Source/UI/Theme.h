@@ -56,9 +56,7 @@ public:
     // Edit are told apart by which segment is lit, not by the bar changing hue under you.
     static constexpr juce::uint32 controlSelected  = coral;
 
-    // The parts menu's utility block (EVENTS, BEAT, VENUE). A wash a shade off the panel
-    // ground plus a brighter rule where it starts, so the block reads as a different kind of
-    // thing from the instrument columns without introducing another hue to the chrome.
+    // The write row's ground, a shade off the panel ground, and its brighter zone rule.
     static constexpr juce::uint32 panelGroupBg     = 0xFF1B1B20;
     static constexpr juce::uint32 panelGroupLine   = 0xFF4A4A56;
 
@@ -103,10 +101,7 @@ public:
         return juce::Colour(cols[juce::jlimit(0, (int)std::size(cols) - 1, column)]);
     }
 
-    // The lane band in the LANE pill's art. Deliberately NOT controlSelected: the pill fills
-    // with that colour when it is on, so a band painted the same vanished into it exactly when
-    // the tool was active. Yellow reads against both that fill and the dark ground.
-    // Declared down here because it borrows from the accent palette above.
+    // The write row's key art. Not controlSelected, which a lit key is filled with.
     static constexpr juce::uint32 controlLaneArt = yellow;
 
     // The waveform layer over the highway. Off-white rather than an accent colour: it sits

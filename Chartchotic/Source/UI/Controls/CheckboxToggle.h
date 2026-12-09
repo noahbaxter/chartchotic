@@ -35,13 +35,7 @@ public:
 
     bool isMixed() const { return mixed; }
 
-    /**
-        Draw the label at this height instead of the theme's control font.
-
-        For a checkbox sitting in a line of other things, where the shared
-        control font is bigger than everything beside it and the row reads as
-        though the checkbox were the important part of it.
-    */
+    // Draw the label at this height instead of the theme's control font.
     void setLabelHeight(float height)
     {
         if (labelHeight == height) return;
@@ -51,24 +45,13 @@ public:
 
     std::function<void()> onClick;
 
-    /**
-        The box and its text, and nothing else.
-
-        These are often given a whole row so the label has somewhere to run,
-        and a component that claims every pixel of it swallows clicks meant
-        for whatever sits further along that row.
-    */
+    // The box and its text only, so a checkbox given a whole row leaves the rest of it clickable.
     bool hitTest(int x, int) override
     {
         return (float)x <= contentWidth();
     }
 
-    /**
-        The box and its longest label, so a caller can hand it exactly that.
-
-        Given less, the label is truncated to "5-lane dr...", which is a
-        checkbox that no longer says what it does.
-    */
+    // The box and its longest label, so a caller can size it without truncating the text.
     int preferredWidth() const { return juce::roundToInt(contentWidth() + trailingPad); }
 
     void paint(juce::Graphics& g) override

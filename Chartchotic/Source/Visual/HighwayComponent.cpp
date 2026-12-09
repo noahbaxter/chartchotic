@@ -66,7 +66,7 @@ void HighwayComponent::paint(juce::Graphics& g)
     PERF_SCOPE("paint/highway");
 
     // Device pixels per point, straight from the context the way JUCE's own cached-component
-    // image reads it (juce_StandardCachedComponentImage.h:47). Only knowable while painting,
+    // image reads it (StandardCachedComponentImage::paint). Only knowable while painting,
     // so it is recorded here for the async track bake, which runs nowhere near a Graphics.
     // It starts at 1 and the first paint corrects it, which costs one extra bake on open.
     physicalScale = g.getInternalContext().getPhysicalPixelScaleFactor();
@@ -1310,7 +1310,7 @@ void HighwayComponent::onInstrumentChanged()
 
     if (switchedTo != nullptr)
     {
-        // Cache active and in this part's colours — just swap overlay pointers, no rebuild
+        // Cache active and in this part's colours: just swap overlay pointers, no rebuild
         sceneRenderer.clearOverlays();
         {
             auto& cached = *switchedTo;

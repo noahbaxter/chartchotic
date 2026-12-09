@@ -5,17 +5,7 @@
 #include "../Theme.h"
 #include "Chevron.h"
 
-/**
-    The current value, and a list of the others when you click it.
-
-    For a choice that is made once and then read many times. Laid out as a row
-    of buttons, every option takes permanent room and the row reads as a
-    control worth attending to; as a word with a chevron it takes the space of
-    its answer and says what the answer is.
-
-    Deliberately the same shape as SegmentedButtons, so which one a choice
-    wears is a layout decision rather than a rewrite.
-*/
+// The current value, and a list of the others on click; the same API as SegmentedButtons.
 class ValueMenu : public juce::Component
 {
 public:
@@ -46,13 +36,8 @@ public:
 
     std::function<void(int)> onSelectionChanged;
 
-    /**
-        The longest option plus its chevron, so no choice makes it jump width.
-
-        Measured in the height it will be drawn at rather than in whatever
-        font the theme happens to be holding, which is how "folder" came out
-        as "fol...".
-    */
+    // The longest option plus its chevron, measured at the height it will be drawn at, so no
+    // choice makes it jump width.
     int preferredWidth(int height) const
     {
         const auto font = fontFor(height);
@@ -61,8 +46,7 @@ public:
         for (const auto& item : items)
             widest = juce::jmax(widest, font.getStringWidthFloat(item));
 
-        // With slack: measured to the exact pixel, rounding leaves the text
-        // one short of fitting and it comes out as "fold...".
+        // Slack, or rounding leaves the text one pixel short of fitting.
         return juce::roundToInt(widest) + chevronRoom + padding * 2 + slack;
     }
 

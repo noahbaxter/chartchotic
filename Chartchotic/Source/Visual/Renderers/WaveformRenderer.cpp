@@ -30,7 +30,7 @@ void WaveformRenderer::populate(DrawCallMap& drawCallMap, const Waveform::Peaks&
 
     // How far up the board to draw. NOT posEnd: that is the fixed reference the perspective is
     // built against (HIGHWAY_POS_END), while farFadeEnd is the highway length the user set, so
-    // at 250% the board keeps going long after posEnd. GridlineRenderer.cpp:86 culls against
+    // at 250% the board keeps going long after posEnd. GridlineRenderer::populate culls against
     // farFadeEnd for the same reason.
     const float drawEnd = juce::jmax(posEnd, farFadeEnd);
     if (drawEnd <= HIGHWAY_POS_START) return;

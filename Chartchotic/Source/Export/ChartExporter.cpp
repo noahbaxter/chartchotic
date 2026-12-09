@@ -535,15 +535,8 @@ juce::StringPairArray ChartExporter::songIniValues(const TimeRange& range,
                                       ChartExportRules::isDrumTrackName);
     if (hasDrums)
     {
-        // Both written, always, and pro is the default for anything that is
-        // not 5-lane.
-        //
-        // In .mid a 4-lane note is a cymbal and a tom marker is what turns it
-        // into a tom, so every 4-lane chart authored here is a pro chart by
-        // construction. Leaving the tag off lets the game fall back to
-        // looking for tom markers, and a chart that happens to be all cymbals
-        // has none to find: it loads as plain 4-lane and the cymbals stop
-        // working. That is not hypothetical, it is what happened to Mirrored.
+        // Always pro unless 5-lane: without the tag the game looks for tom markers, and an
+        // all-cymbal chart has none, so it would load as plain 4-lane.
         values.set("pro_drums", options.fiveLaneDrums ? "0" : "1");
         values.set("five_lane_drums", options.fiveLaneDrums ? "1" : "0");
         values.set("diff_drums", juce::String(options.diffDrums));
@@ -894,9 +887,7 @@ juce::File ChartExporter::exportRoot() const
 
 juce::String ChartExporter::projectDirectory() const
 {
-    // Deliberately not GetProjectPathEx: that returns the media folder, which
-    // for this project is .../lockslip/Media. The chart belongs beside the RPP,
-    // so ask EnumProjects for the project file itself and take its parent.
+    // The RPP's own folder, from EnumProjects: GetProjectPathEx can return the media folder.
     if (!getReaperApi) return {};
 
     using EnumProjectsFn = void* (*)(int, char*, int);
@@ -936,7 +927,7 @@ juce::String ChartExporter::describeContext() const
     else if (!sel.plausible())
         out << "[export] time selection only " << juce::String(sel.length(), 3)
             << "s, under the " << juce::String(kMinimumExportSeconds, 1)
-            << "s minimum — treating as leftover, not a deliberate range\n";
+            << "s minimum, treating as leftover, not a deliberate range\n";
     else
         out << "[export] time selection " << juce::String(sel.startSec, 3) << "s to "
             << juce::String(sel.endSec, 3) << "s (" << juce::String(sel.length(), 3) << "s)\n";

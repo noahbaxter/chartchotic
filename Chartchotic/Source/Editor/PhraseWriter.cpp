@@ -51,9 +51,8 @@ std::vector<PhraseWriter::BreTrack> PhraseWriter::breTracks() const
     return out;
 }
 
-// The song's BRE, if it has one: the 120 span that STARTS at the coda. Everything else past the
-// coda is a drum fill that reads as a BRE only because the coda sits in front of it, so treating
-// the whole tail as "the BRE" made writing or deleting one wipe every fill after it.
+// The song's BRE, if it has one: the 120 span that STARTS at the coda. Later spans past the coda
+// are drum fills, and must survive writing or deleting the BRE.
 std::optional<PhraseSpan> PhraseWriter::existingBre(const BreTrack& t, double qn) const
 {
     const auto coda = codaQN(qn);
@@ -183,8 +182,7 @@ juce::String PhraseWriter::assertSpan(Kind kind, double startQN, double endQN,
 
     eraseSpans(track, kind, absorbed);
 
-    // A refused insert used to be indistinguishable from a successful one, which made a write
-    // that never landed look like a rendering bug.
+    // Reported, or a write that never landed looks like a rendering bug.
     bool wrote = true;
     for (int pitch : kindPitches)
         wrote &= writer.batchInsertNote(track, merged.startQN, merged.endQN,

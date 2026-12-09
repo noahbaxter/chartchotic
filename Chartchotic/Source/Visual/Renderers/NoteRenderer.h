@@ -214,14 +214,8 @@ private:
     void applyCurvedImageSwap(Render::Frame& frame, int gemIdx, int ovlIdx,
                               const CurvedSwapArgs& args);
 
-    // Curved note image cache (per (image, column, isDrums))
-    //
-    // Every field is a fraction of the gem's FULL source canvas as drawn, so the draw site
-    // rebuilds the rect without knowing what the bake trimmed or padded. Expressing it against
-    // the canvas rather than against the bake is what makes the numbers scale-invariant: the
-    // old `contentFraction = srcH/destH` was a ratio against a padding of `ceil(maxShift) + 2`
-    // whole pixels, which is 6.25% of a 32px bake and 3.1% of a 64px one, so both the height
-    // and the offset stepped at every bucket boundary and the gem jumped as it travelled.
+    // Curved note image cache. Every field is a fraction of the gem's FULL source canvas as drawn,
+    // not of the bake, so the numbers stay put across size buckets and the gem does not jump.
     struct CurvedImageEntry
     {
         juce::Image image;

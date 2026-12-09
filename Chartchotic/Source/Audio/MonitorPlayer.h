@@ -37,9 +37,8 @@ public:
     void render(juce::AudioBuffer<float>& buffer, double ppqStart, double ppqPerSample, bool playing);
 
 private:
-    // The ride sample's attack sits about 11 dB under the bell, hat and crash and vanished in a
-    // groove. Lifted to just under the bell, so an accent to the bell still reads as one; the
-    // sample peaks at -9.7 dBFS, so this leaves it short of full scale.
+    // The ride sample's attack sits about 11 dB under the bell, hat and crash, so it is lifted to
+    // just under the bell and an accent still reads; it peaks at -9.7 dBFS, short of full scale.
     static constexpr float RIDE_TRIM_DB = 9.0f;
 
     static constexpr size_t VOICE_COUNT = 32;

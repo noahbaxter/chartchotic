@@ -278,9 +278,7 @@ void ExportDialogComponent::MixedTextEditor::paintOverChildren(juce::Graphics& g
 ExportDialogComponent::Field::Field(const juce::String& labelText, bool numeric)
     : label(labelText)
 {
-    // Barely there until it is focused. A tag editor is a list of values you
-    // read down, not a stack of boxes, and an outline on every row is what
-    // made six short values look like a form to fill in.
+    // Barely there until focused, so the tags read as a list of values, not a form.
     editor.setColour(juce::TextEditor::backgroundColourId,
                      juce::Colour(Theme::darkBgLighter).withAlpha(0.5f));
     editor.setColour(juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);

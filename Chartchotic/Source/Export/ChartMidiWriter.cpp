@@ -196,10 +196,8 @@ juce::MidiMessageSequence ChartMidiWriter::partTrack(const TrackSpec& spec,
     std::vector<PendingEvent> pending;
     const ChartExportRules::TickRange range { startQN, endQN };
 
-    // Text events before the range still describe the state the range starts
-    // in, so they are pinned to tick 0 rather than dropped. Without this, an
-    // album track starting at 513s loses the ENABLE_CHART_DYNAMICS sitting at
-    // 0s and the game silently ignores every ghost and accent in the export.
+    // Text events before the range still describe the state it starts in (a
+    // dynamics switch at 0s, say), so they are pinned to tick 0, not dropped.
     bool hasDynamicsSwitch = false;
     std::vector<ChartTextEvent> carried;
     for (const auto& event : provider.getAllTextEventsFromTrack(spec.reaperIndex))
@@ -263,12 +261,8 @@ juce::MidiMessageSequence ChartMidiWriter::partTrack(const TrackSpec& spec,
         ++notesOut;
     }
 
-    // Every drum chart gets this, whether or not it currently has a dynamic
-    // note on it. Without the switch the game ignores ghost and accent
-    // velocities entirely, and gating on "does this export happen to contain
-    // one" means the first ghost added after an export silently does nothing.
-    // Nothing is lost by shipping it on a chart that never uses dynamics.
-    // Written bare, as every chart that carries the event at all writes it.
+    // Every drum chart gets the dynamics switch, used or not: without it the game ignores ghost
+    // and accent velocities, so the first ghost added after an export would do nothing.
     if (!hasDynamicsSwitch && ChartExportRules::isDrumTrackName(spec.name))
         pending.push_back({ 0, orderText,
                             juce::MidiMessage::textMetaEvent(kTextMeta, kDynamicsEvent) });

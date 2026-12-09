@@ -145,11 +145,10 @@ public:
     std::function<void(PhraseMath::Kind)> onPhraseKindChanged;
     std::function<void(SubMode)> onSubModeChanged;
     std::function<void(bool)> onSnapChanged;
-    // The chosen value, not a delta: the dropdown already knows which one was picked, so the
-    // handler no longer has to find the current value in a table before it can move off it.
     std::function<void(bool)> onLaneToolChanged;
     // A lane key was pressed. Which kind it was; what that does is the handler's call.
     std::function<void(PhraseTarget)> onLaneKindClicked;
+    // The chosen value, not a delta.
     std::function<void(int division)> onStepDivisionChanged;
     std::function<void(int tuplet)> onTupletChanged;
     std::function<void(bool)> onBarModeChanged;
@@ -426,7 +425,7 @@ public:
 
     void paint(juce::Graphics& g) override
     {
-        // Neutral like the strip's ground: the lit keys already say what is armed.
+        // A shade off the strip's neutral ground: the lit keys already say what is armed.
         g.setColour(juce::Colour(Theme::panelGroupBg));
         g.fillRect(getLocalBounds());
 

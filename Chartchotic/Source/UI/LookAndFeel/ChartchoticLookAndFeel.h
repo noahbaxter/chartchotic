@@ -53,7 +53,7 @@ public:
 private:
     static constexpr float popupMenuPt = 13.0f;
 
-    // Horizontal slider, as shares of its row with px floors (the old fixed sizes).
+    // Horizontal slider, as shares of its row with px floors.
     static constexpr float sliderTrackShare = 0.2f;
     static constexpr float sliderThumbShare = 0.27f;
     static constexpr float sliderTrackMinH  = 3.0f;

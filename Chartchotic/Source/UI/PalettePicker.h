@@ -80,9 +80,7 @@ public:
     {
         paintPanel(g);
 
-        // A bar to grab. The window has no host chrome of its own, so without one there is
-        // nothing to move it by, and a colour picker you cannot move covers the thing you are
-        // picking colours for.
+        // A bar to grab: the window has no host chrome to move it by.
         const auto bar = titleBarBounds();
         g.setColour(juce::Colour(Theme::darkBgLighter));
         g.fillRect(bar);
@@ -235,7 +233,7 @@ private:
     static constexpr float bodyFontH = 14.0f;
     static constexpr float hexFontH = labelFontH + 1.0f;
     static constexpr int swatchGap = 4;
-    static constexpr int darkStripParts = 4;       // the dark end's strip is this fraction of a swatch
+    static constexpr int darkStripParts = 4;       // the dark end's strip is 1/n of a swatch's height
     static constexpr int darkStripInset = 2;
     static constexpr float titleRuleAlpha = 0.25f;
     static constexpr float swatchEdgeAlpha = 0.3f;
@@ -378,8 +376,7 @@ private:
         box.setLookAndFeel(&lookAndFeel);
         box.setFont(juce::FontOptions().withHeight(hexFontH));
         box.setJustification(juce::Justification::centred);
-        // One click takes the whole value. These boxes exist to be copied out of and pasted
-        // into, and a hex that needs a double click or a drag first is a hex nobody copies.
+        // One click takes the whole value, since these boxes exist to be copied and pasted.
         box.setSelectAllWhenFocused(true);
         box.setColour(juce::TextEditor::backgroundColourId, juce::Colour(Theme::darkBg));
         box.setColour(juce::TextEditor::outlineColourId, juce::Colour(Theme::textDim).withAlpha(hexEdgeAlpha));
@@ -462,9 +459,7 @@ private:
     {
         if (selector == nullptr || selected < 0 || selected >= (int)lanes.size()) return;
 
-        // Setting the selector fires its own change message, which would write straight back
-        // over the palette with what we just handed it. Harmless in value but it would mark a
-        // part customised for merely being looked at.
+        // Guarded, or the selector's change message would mark the part customised for being looked at.
         juce::ScopedValueSetter<bool> guard(loading, true);
         selector->setCurrentColour(LaneColours::bright(PaletteLanes::colourOf(working, lanes[(size_t)selected])),
                                    juce::dontSendNotification);
@@ -480,9 +475,7 @@ private:
         repaint();
     }
 
-    // Live in memory on every change so the board follows the wheel, but a drag fires dozens
-    // of these a second, so the file is written once the changes settle. Closing writes too:
-    // there is no Cancel, and a scheme should not depend on how the window was shut.
+    // Live in memory on every change; written to disk once a drag settles, and on close.
     void commit()
     {
         PartPalettes::global().set(part, working);

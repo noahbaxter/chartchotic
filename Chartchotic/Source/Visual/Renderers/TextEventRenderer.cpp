@@ -44,7 +44,7 @@ void TextEventRenderer::populate(DrawCallMap& drawCallMap,
                 });
         }
 
-        // End marker — no lower bound so it scrolls past the strikeline
+        // End marker: no lower bound so it scrolls past the strikeline
         float endPos = (float)((region.endTime - windowStartTime) / windowTimeSpan);
         if (endPos <= farFadeEnd)
         {

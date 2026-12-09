@@ -14,8 +14,8 @@ public:
     EditorView   view()            const { return currentView; }
     bool         laneTool()        const { return laneToolFlag; }
     PhraseMath::Kind phraseKind()  const { return currentPhraseKind; }
-    // Which of the two shared lane markers a write uses. Picked rather than derived; see
-    // LaneMath.h for why guessing it does not work. Inert on elite, which has no variant.
+    // Which of the two shared lane markers a write uses. Picked, since a chord tremolo spans
+    // columns just like a trill. Inert on elite, which has no variant.
     PhraseTarget laneType()        const { return currentLaneType; }
     void setLaneType(PhraseTarget t);
 

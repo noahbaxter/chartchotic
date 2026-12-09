@@ -18,8 +18,7 @@ namespace PartIcon
     inline juce::Image render(Part part, int sizePx)
     {
         // A part with no art returns nothing rather than a blank square, so a caller can tell
-        // "no icon" from "transparent icon" and draw whatever it wants instead. Returning the
-        // blank made every isValid() check pass and hid the fact that EVENTS had no icon.
+        // "no icon" from "transparent icon" and draw whatever it wants instead.
         const auto icon = getPartIcon(part);
         if (icon.data == nullptr) return {};
 

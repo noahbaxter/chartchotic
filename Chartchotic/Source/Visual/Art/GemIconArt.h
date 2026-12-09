@@ -110,8 +110,8 @@ public:
         return true;
     }
 
-    // A lane: the band, with the run of gems it covers sitting on top of it. Drawn rather than
-    // lettered because a lane has a shape a chart author already reads on the highway.
+    // A lane: its bands alone, no asset involved. Drawn rather than lettered because a lane has
+    // a shape a chart author already reads on the highway.
     // `bands` is how many lanes the marker covers: one for a roll on a single pad, two for
     // alternation between a pair. Drawn as what it is rather than labelled 1 and 2, since the
     // two markers are called different things on different instruments.
@@ -121,15 +121,11 @@ public:
     bool drawLane(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour laneColour,
                   int bands = 1, bool showCount = true) const
     {
-        // Vertical, because that is how a lane runs on the highway. Laid out sideways it read
-        // as a sustain. Just the bands: gems sitting on them were too small to read as gems at
-        // button size, and the coloured run is what the eye picks out on the board anyway. No
-        // asset involved, so there is nothing here that can fail to draw.
+        // Vertical, as a lane runs on the highway; laid out sideways it reads as a sustain.
         bands = juce::jmax(1, bands);
 
-        // The count is spelled out beside the bands as well as drawn, because one thin band and
-        // two thin bands are not far apart at button size. Without it the bands take the whole
-        // icon rather than sitting off-centre in the space the digit used to reserve.
+        // The count is spelled out beside the bands too: one thin band and two are not far apart
+        // at button size. Without it the bands take the whole icon.
         const float digitW   = showCount ? r.getWidth() * LANE_DIGIT_WIDTH : 0.0f;
         const auto  bandArea = r.withWidth(r.getWidth() - digitW);
 

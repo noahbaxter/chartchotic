@@ -4,14 +4,7 @@
 
 #include "../Theme.h"
 
-/**
-    A pencil that appears when you point at the thing it edits.
-
-    For settings that are read far more often than they are changed. A button
-    sitting there saying "Edit" spends a permanent piece of the window
-    advertising something nobody does twice, and reads as a control rather
-    than as the label it is attached to.
-*/
+// A pencil that appears when you point at the thing it edits, for settings read far more than changed.
 class PencilButton : public juce::Button
 {
 public:
@@ -20,14 +13,7 @@ public:
         setMouseCursor(juce::MouseCursor::PointingHandCursor);
     }
 
-    /**
-        Draw a tick instead, and draw it whether or not you are pointing at it.
-
-        The row it edits is open, so the way back out has to be visible
-        without hunting for it, and what that click does now is accept rather
-        than edit. A pencil that closes the thing a pencil opened reads as
-        having done nothing.
-    */
+    // An always-visible tick instead, while the row it edits is open: the click now accepts.
     void setDone(bool isDone)
     {
         if (done == isDone) return;

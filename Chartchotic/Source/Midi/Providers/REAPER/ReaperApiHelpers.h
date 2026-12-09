@@ -22,14 +22,7 @@
  */
 struct ReaperAPIs
 {
-    // Project/timeline functions.
-    //
-    // There is no GetCurrentProject in the REAPER API. A null project means "the current one"
-    // to every call that takes one, which is how the rest of this plugin asks for it, so
-    // nothing here needs to look one up. This used to hold a GetCurrentProject resolved from
-    // EnumProjects and declared as taking no arguments; EnumProjects takes (int, char*, int)
-    // and writes a filename into that char*, so the first code to call it wrote through a
-    // garbage pointer and took REAPER down with it.
+    // No project getter: a null project means the current one to every call that takes one.
 
     // Track/item enumeration functions
     void* (*GetTrack)(void*, int) = nullptr;
@@ -66,9 +59,8 @@ struct ReaperAPIs
 
     // Audio accessors, for reading a track's samples to draw the waveform.
     //
-    // A track accessor reads that track's own media items, NOT the audio routed through it,
-    // so there is deliberately no master accessor here: the master carries the whole mix and
-    // reads as silence, which cost a round of "why is the waveform flat" to find out.
+    // A track accessor reads that track's own media items, not the audio routed through it, so
+    // there is no master accessor: the master would read as silence.
     //
     // Accessors are MAIN THREAD ONLY: create, sample and destroy all have to happen on the
     // message thread, which is why the peak cache is built there and only the finished peaks
