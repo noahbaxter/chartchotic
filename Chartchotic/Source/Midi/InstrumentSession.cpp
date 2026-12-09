@@ -18,7 +18,7 @@ InstrumentSession::InstrumentSession(std::unique_ptr<TrackDiscovery> disc,
 void InstrumentSession::discover()
 {
     tracks = discovery->discoverTracks();
-    trackData.resize(tracks.size());
+    fitTrackData();
 
     for (int i = 0; i < (int)tracks.size(); ++i)
         fetchTrackData(i);
@@ -45,7 +45,7 @@ bool InstrumentSession::pollForChanges()
     if (structureChanged)
     {
         tracks = std::move(freshTracks);
-        trackData.resize(tracks.size());
+        fitTrackData();
         for (int i = 0; i < (int)tracks.size(); ++i)
             fetchTrackData(i);
         return true;
@@ -67,35 +67,35 @@ bool InstrumentSession::pollForChanges()
 
 const std::vector<MidiCache::CachedNote>& InstrumentSession::getNotes(int trackIdx) const
 {
-    if (trackIdx < 0 || trackIdx >= (int)trackData.size())
+    if (!isLive(trackIdx))
         return emptyNotes;
     return trackData[trackIdx].notes;
 }
 
 const TrackTextEvents& InstrumentSession::getTextEvents(int trackIdx) const
 {
-    if (trackIdx < 0 || trackIdx >= (int)trackData.size())
+    if (!isLive(trackIdx))
         return emptyTextEvents;
     return trackData[trackIdx].textEvents;
 }
 
 const DiscoFlipState& InstrumentSession::getDiscoFlipState(int trackIdx) const
 {
-    if (trackIdx < 0 || trackIdx >= (int)trackData.size())
+    if (!isLive(trackIdx))
         return emptyDiscoFlip;
     return trackData[trackIdx].discoFlipState;
 }
 
 const StarPowerState& InstrumentSession::getStarPowerState(int trackIdx) const
 {
-    if (trackIdx < 0 || trackIdx >= (int)trackData.size())
+    if (!isLive(trackIdx))
         return emptyStarPower;
     return trackData[trackIdx].starPowerState;
 }
 
 const StrictHatPedalState& InstrumentSession::getStrictHatPedalState(int trackIdx) const
 {
-    if (trackIdx < 0 || trackIdx >= (int)trackData.size())
+    if (!isLive(trackIdx))
         return emptyStrictHatPedal;
     return trackData[trackIdx].strictHatPedalState;
 }
@@ -110,8 +110,8 @@ void InstrumentSession::setDiscovery(std::unique_ptr<TrackDiscovery> newDiscover
 void InstrumentSession::rebuildClipSpans()
 {
     std::vector<ClipSpan> all;
-    for (const auto& td : trackData)
-        all.insert(all.end(), td.clipSpans.begin(), td.clipSpans.end());
+    for (int i = 0; i < (int)tracks.size(); ++i)
+        all.insert(all.end(), trackData[(size_t)i].clipSpans.begin(), trackData[(size_t)i].clipSpans.end());
 
     std::sort(all.begin(), all.end(),
               [](const ClipSpan& a, const ClipSpan& b) { return a.startQN < b.startQN; });
@@ -124,6 +124,14 @@ void InstrumentSession::rebuildClipSpans()
         else
             clipSpans.push_back(span);
     }
+}
+
+// Room for every live track, growing only at the end. A track gone empties its entry in place,
+// so a pointer still held to it reads no notes rather than freed memory.
+void InstrumentSession::fitTrackData()
+{
+    while (trackData.size() < tracks.size()) trackData.emplace_back();
+    for (size_t i = tracks.size(); i < trackData.size(); ++i) trackData[i] = TrackData{};
 }
 
 void InstrumentSession::fetchTrackData(int idx)
@@ -151,7 +159,7 @@ void InstrumentSession::fetchTrackData(int idx)
 
 void InstrumentSession::invalidateTrack(int trackIdx)
 {
-    if (trackIdx < 0 || trackIdx >= (int)trackData.size())
+    if (!isLive(trackIdx))
         return;
     fetchTrackData(trackIdx);
 }

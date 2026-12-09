@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <deque>
 #include <memory>
 #include <vector>
 #include "Discovery/TrackDiscovery.h"
@@ -64,11 +65,16 @@ private:
 
     void fetchTrackData(int idx);
     void rebuildClipSpans();
+    void fitTrackData();
+    bool isLive(int trackIdx) const { return trackIdx >= 0 && trackIdx < (int)tracks.size(); }
 
     std::unique_ptr<TrackDiscovery> discovery;
     std::unique_ptr<TrackNoteProvider> provider;
     std::vector<InstrumentTrackInfo> tracks;
-    std::vector<TrackData> trackData;
+    // A deque that only grows, so nothing here ever moves: the strip keeps pointers to these
+    // notes between frames, and a track added in REAPER used to reallocate them under it and
+    // crash the next paint. Entries past the live tracks are emptied, never freed.
+    std::deque<TrackData> trackData;
     SongSections songSections;
     SongList songs;
     std::vector<ClipSpan> clipSpans;
