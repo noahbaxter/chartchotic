@@ -87,6 +87,9 @@ public:
                 return true;
             case WriteCommand::ToggleMonitorClick: toggleStateFlag("monitorClick"); return true;
             case WriteCommand::ToggleMonitorNotes: toggleStateFlag("monitorNotes"); return true;
+            case WriteCommand::ModeRead:  toolbar.chooseMode(ModeSwitch::Mode::Read);  return true;
+            case WriteCommand::ModeWrite: toolbar.chooseMode(ModeSwitch::Mode::Write); return true;
+            case WriteCommand::ModeMark:  toolbar.chooseMode(ModeSwitch::Mode::Mark);  return true;
             default: break;
         }
 

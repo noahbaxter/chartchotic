@@ -59,7 +59,7 @@ public:
         addHoverZone(laneOneToggle,      { C::ToggleLaneTool, C::ModifierSlot1 }, Help::roll);
         addHoverZone(laneTwoToggle,      { C::ModifierSlot2 }, Help::trill);
         addHoverZone(snapToggle,         { C::ToggleSnap },    Help::snap);
-        addHoverZone(tupletDropdown,     { C::ToggleTuplet, C::CycleTuplet }, Help::tuplet);
+        addHoverZone(tupletDropdown,     { C::ToggleTuplet, C::CycleTuplet, C::PreviousTuplet }, Help::tuplet);
         addHoverZone(guitarForceButtons, slots,                Help::guitarForce);
         addHoverZone(drumDynamicButtons, { C::ModifierSlot1, C::ModifierSlot2, C::ModifierSlot3 }, Help::drumDynamics);
         addHoverZone(tomCymButtons,      { C::ModifierSlot4 }, Help::tomCymbal);

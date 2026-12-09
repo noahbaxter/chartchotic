@@ -390,6 +390,12 @@ void WriteController::cycleTuplet()
     setTuplet(lastTuplet);
 }
 
+void WriteController::cycleTupletBack()
+{
+    lastTuplet = previousTuplet(currentTuplet);
+    setTuplet(lastTuplet);
+}
+
 void WriteController::setSnapEnabled(bool enabled)
 {
     if (snapEnabledFlag == enabled) return;
@@ -1959,6 +1965,7 @@ bool WriteController::onKeyPress(const juce::KeyPress& key)
         case WriteCommand::StepUp:          setStepDivision(stepDivision() * 2);              return true;
         case WriteCommand::ToggleTuplet:    toggleTuplet();                                   return true;
         case WriteCommand::CycleTuplet:     cycleTuplet();                                    return true;
+        case WriteCommand::PreviousTuplet:  cycleTupletBack();                                return true;
         default: return false;
     }
 }

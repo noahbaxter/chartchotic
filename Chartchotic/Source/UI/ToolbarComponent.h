@@ -271,6 +271,9 @@ public:
     MenuGroup& getMenuGroup() { return squareMenuGroup; }
     WriteSubToolbar& getWriteSubToolbar() { return writeSubToolbar; }
 
+    // Read, Write or Mark, as clicking it in the header does. Mark returns to its last view.
+    void chooseMode(ModeSwitch::Mode m);
+
     // Re-read write-mode state from WriteController and refresh the
     // sub-toolbar. Wired to WriteController::onStateChanged in PluginEditor.
     // Returns true if the toolbar's reported height changed (i.e. write-mode

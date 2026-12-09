@@ -258,4 +258,10 @@ TEST_CASE("Tuplets - odd values 3 to 19, cycled in order and wrapping", "[author
     REQUIRE(nextTuplet(17) == 19);
     REQUIRE(nextTuplet(19) == 3);
     REQUIRE(nextTuplet(4)  == 3);    // not a tuplet, so start over
+
+    REQUIRE(previousTuplet(0)  == 19);   // off turns on, from the top
+    REQUIRE(previousTuplet(5)  == 3);
+    REQUIRE(previousTuplet(3)  == 19);
+    for (int t : kTuplets)
+        REQUIRE(previousTuplet(nextTuplet(t)) == t);
 }

@@ -69,11 +69,15 @@ const std::vector<Shortcuts::Command>& Shortcuts::commands()
     // whole time you are charting.
     static const std::vector<Command> table = {
         { "toggle-write-mode",    WriteCommand::ToggleWriteMode,    "W",                 false, Help::cmdToggleWriteMode },
+        { "read-mode",            WriteCommand::ModeRead,           "1",                 false, Help::cmdModeRead },
+        { "write-mode",           WriteCommand::ModeWrite,          "2",                 false, Help::cmdModeWrite },
+        { "mark-mode",            WriteCommand::ModeMark,           "3",                 false, Help::cmdModeMark },
         { "toggle-edit-mode",     WriteCommand::ToggleSubMode,      "Q",                 true,  Help::cmdToggleEditMode },
         { "toggle-lane-tool",     WriteCommand::ToggleLaneTool,     "R",                 true,  Help::cmdToggleLaneTool },
         { "toggle-snap",          WriteCommand::ToggleSnap,         "E",                 true,  Help::cmdToggleSnap },
         { "toggle-tuplet",        WriteCommand::ToggleTuplet,       "T",                 true,  Help::cmdToggleTuplet },
         { "cycle-tuplet",         WriteCommand::CycleTuplet,        "Shift+T",           true,  Help::cmdCycleTuplet },
+        { "previous-tuplet",      WriteCommand::PreviousTuplet,     "Ctrl+Shift+T",      true,  Help::cmdPreviousTuplet },
         { "note-type-1",          WriteCommand::ModifierSlot1,      "A",                 true,  Help::cmdNoteType1 },
         { "note-type-2",          WriteCommand::ModifierSlot2,      "S",                 true,  Help::cmdNoteType2 },
         { "note-type-3",          WriteCommand::ModifierSlot3,      "D",                 true,  Help::cmdNoteType3 },

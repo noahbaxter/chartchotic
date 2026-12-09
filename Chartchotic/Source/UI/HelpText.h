@@ -61,7 +61,7 @@ inline constexpr const char* trill = "Drag writes a trill across two lanes";
 inline constexpr const char* snap = "Snap to grid";
 inline constexpr const char* gridDivision = "Grid size";
 inline constexpr const char* gridScroll = "Alt+Scroll";
-inline constexpr const char* tuplet = "Tuplet on/off, then step through 3 to 19";
+inline constexpr const char* tuplet = "Tuplet on/off, then step through 3 to 19 and back";
 inline constexpr const char* guitarForce = "Force HOPO, strum or tap";
 inline constexpr const char* drumDynamics = "Ghost or accent hit";
 inline constexpr const char* tomCymbal = "Tom or cymbal (PRO drums)";
@@ -97,12 +97,16 @@ inline juce::String shortcutsUnknownCommand(const juce::String& id) { return "un
 inline juce::String shortcutsUnknownKey(const juce::String& key) { return "unknown key '" + key + "'"; }
 
 // --- Shortcuts, on the Keys page and in shortcuts.ini ---
-inline constexpr const char* cmdToggleWriteMode = "Write mode";
+inline constexpr const char* cmdToggleWriteMode = "Write mode on/off";
 inline constexpr const char* cmdToggleEditMode = "Draw or select";
 inline constexpr const char* cmdToggleLaneTool = "Lane tool";
 inline constexpr const char* cmdToggleSnap = "Snap";
 inline constexpr const char* cmdToggleTuplet = "Tuplet";
 inline constexpr const char* cmdCycleTuplet = "Next tuplet";
+inline constexpr const char* cmdPreviousTuplet = "Previous tuplet";
+inline constexpr const char* cmdModeRead = "Read mode";
+inline constexpr const char* cmdModeWrite = "Write notes";
+inline constexpr const char* cmdModeMark = "Mark phrases and sections";
 inline constexpr const char* cmdNoteType1 = "Note type 1";
 inline constexpr const char* cmdNoteType2 = "Note type 2";
 inline constexpr const char* cmdNoteType3 = "Note type 3";

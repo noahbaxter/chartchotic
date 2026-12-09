@@ -37,15 +37,7 @@ void ToolbarComponent::initTopBar()
     addAndMakeVisible(logo);
 
     modeSwitch.setMode(modeFromController());
-    modeSwitch.onModeChosen = [this](ModeSwitch::Mode m) {
-        if (m == ModeSwitch::Mode::Read)
-        {
-            interactionController.setWriteModeActive(false);
-            return;
-        }
-        interactionController.setView(m == ModeSwitch::Mode::Write ? EditorView::Notes : lastMarkView);
-        interactionController.setWriteModeActive(true);
-    };
+    modeSwitch.onModeChosen = [this](ModeSwitch::Mode m) { chooseMode(m); };
     addAndMakeVisible(modeSwitch);
 
     // Audio monitor. The editor reads these each frame, so the toolbar only records them.
@@ -958,6 +950,17 @@ int ToolbarComponent::getReportedHeight(int baseStripHeight) const
 
     int subH = juce::roundToInt((float)baseStripHeight * subToolbarHeightRatio);
     return baseStripHeight + subH;
+}
+
+void ToolbarComponent::chooseMode(ModeSwitch::Mode m)
+{
+    if (m == ModeSwitch::Mode::Read)
+    {
+        interactionController.setWriteModeActive(false);
+        return;
+    }
+    interactionController.setView(m == ModeSwitch::Mode::Write ? EditorView::Notes : lastMarkView);
+    interactionController.setWriteModeActive(true);
 }
 
 ModeSwitch::Mode ToolbarComponent::modeFromController() const
