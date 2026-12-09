@@ -10,6 +10,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <atomic>
 #include <memory>
 #include <vector>
 #include "MidiTrack.h"
@@ -21,6 +22,8 @@ public:
     // Project-wide tempo and time signature data
     TempoTimeSignatureMap tempoTimeSignatures;
     juce::CriticalSection tempoLock;
+    // Bumped on every refetch, so anything built off the map knows to rebuild.
+    std::atomic<int> tempoRevision { 0 };
 
     // Per-instrument tracks
     std::vector<std::unique_ptr<MidiTrack>> tracks;

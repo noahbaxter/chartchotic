@@ -1,4 +1,5 @@
 #include "ChartMidiWriter.h"
+#include "ChartExportRules.h"
 
 #include "../Host/ReaperTrackDetector.h"
 #include "../Midi/Discovery/TrackDiscovery.h"
@@ -11,7 +12,6 @@ namespace
 {
     constexpr int kTextMeta = 1;
     constexpr int kTrackNameMeta = 3;
-    constexpr double kMicrosecondsPerMinute = 60000000.0;
 
     const juce::String kDynamicsEvent{ "ENABLE_CHART_DYNAMICS" };
 
@@ -36,28 +36,7 @@ namespace
         juce::MidiMessage message;
     };
 
-    /**
-        The spelling the chart format expects, or empty when the track is not
-        an instrument part.
-
-        A REAPER track called "PART ELITE DRUMS" has to be written as
-        "PART ELITE_DRUMS" or nothing will load it. Parts we do not implement
-        keep their REAPER name instead: several of them share one Part
-        (REAL_GUITAR and REAL_GUITAR_22 are different tracks), so there is no
-        single canonical spelling to map back to.
-    */
-    juce::String chartTrackName(const std::string& reaperName)
-    {
-        Part part;
-        if (!matchTrackNameToPart(reaperName, part))
-            return {};
-
-        for (const auto& entry : getImplementedTrackNames())
-            if (entry.part == part)
-                return juce::String(entry.name);
-
-        return juce::String(reaperName);
-    }
+    using ChartExportRules::chartTrackName;
 }
 
 ChartMidiWriter::ChartMidiWriter(ReaperMidiProvider& p)
@@ -134,8 +113,9 @@ juce::StringArray ChartMidiWriter::populatedTrackNames(double startSec, double e
     // what someone intends to chart rather than what the project holds. What
     // makes an instrument possible is notes, so that is what is asked.
     const bool bounded = endSec > startSec;
-    const double startQN = bounded ? provider.timeToPpq(startSec) : 0.0;
-    const double endQN = bounded ? provider.timeToPpq(endSec) : 0.0;
+    const ChartExportRules::TickRange range { bounded ? provider.timeToPpq(startSec) : 0.0,
+                                          bounded ? provider.timeToPpq(endSec) : 0.0,
+                                          kTicksPerQuarter };
 
     for (const auto& spec : chartTracks())
     {
@@ -146,7 +126,7 @@ juce::StringArray ChartMidiWriter::populatedTrackNames(double startSec, double e
             // Notes somewhere else in the project say nothing about this
             // song: an album project holds every instrument on one track and
             // only some songs use each of them.
-            if (bounded && (note.startPPQ < startQN || note.startPPQ >= endQN)) continue;
+            if (bounded && !range.contains(note.startPPQ)) continue;
 
             names.add(spec.name);
             break;
@@ -166,8 +146,8 @@ ChartMidiWriter::DrumProfile ChartMidiWriter::analyseDrums(double startSec, doub
 
     DrumProfile profile;
 
-    const double startQN = provider.timeToPpq(startSec);
-    const double endQN = provider.timeToPpq(endSec);
+    const ChartExportRules::TickRange range { provider.timeToPpq(startSec), provider.timeToPpq(endSec),
+                                          kTicksPerQuarter };
 
     for (const auto& spec : chartTracks())
     {
@@ -177,7 +157,7 @@ ChartMidiWriter::DrumProfile ChartMidiWriter::analyseDrums(double startSec, doub
         for (const auto& note : provider.getAllNotesFromTrack(spec.reaperIndex))
         {
             if (note.muted) continue;
-            if (note.startPPQ < startQN || note.startPPQ >= endQN) continue;
+            if (!range.contains(note.startPPQ)) continue;
 
             for (int pitch : kTomMarkers)
                 if (note.pitch == pitch) ++profile.tomMarkers;
@@ -200,53 +180,10 @@ juce::MidiMessageSequence ChartMidiWriter::tempoTrack(double startQN, double end
     sequence.addEvent(juce::MidiMessage::textMetaEvent(
                           kTrackNameMeta, songName.isNotEmpty() ? songName : juce::String("notes")));
 
-    auto tempoMessage = [](double beatsPerMinute)
-    {
-        return juce::MidiMessage::tempoMetaEvent(
-            juce::roundToInt(kMicrosecondsPerMinute / juce::jmax(1.0, beatsPerMinute)));
-    };
-
-    auto events = provider.getAllTempoTimeSignatureEvents();
-
-    // Whatever is in effect where the range starts has to be restated at tick
-    // 0. The marker that set it usually sits far behind the range, and a chart
-    // whose tempo only arrives at the first marker inside the range plays
-    // everything before that marker at the wrong speed.
-    double bpm = 120.0;
-    int numerator = 4, denominator = 4;
-    for (const auto& event : events)
-    {
-        if ((double)event.ppqPosition > startQN) break;
-        bpm = event.bpm;
-        numerator = event.timeSigNumerator;
-        denominator = event.timeSigDenominator;
-    }
-
-    sequence.addEvent(juce::MidiMessage::timeSignatureMetaEvent(numerator, denominator));
-    sequence.addEvent(tempoMessage(bpm));
-
-    for (const auto& event : events)
-    {
-        const double qn = (double)event.ppqPosition;
-        if (qn <= startQN || qn >= endQN) continue;
-
-        const double tick = (double)juce::roundToInt((qn - startQN) * kTicksPerQuarter);
-
-        // REAPER reports a time signature on tempo-only markers too, so
-        // emitting on the flag alone restates 4/4 partway through a bar. A
-        // parser that counts measures from signature events would start a new
-        // bar there, which is how you get a chart whose bar lines drift off
-        // the notes. Only an actual change is worth writing.
-        if (event.timeSigNumerator != numerator || event.timeSigDenominator != denominator)
-        {
-            numerator = event.timeSigNumerator;
-            denominator = event.timeSigDenominator;
-            sequence.addEvent(juce::MidiMessage::timeSignatureMetaEvent(numerator, denominator), tick);
-        }
-
-        sequence.addEvent(tempoMessage(event.bpm), tick);
-    }
-
+    sequence.addSequence(ChartExportRules::tempoMap(provider.getAllTempoTimeSignatureEvents(),
+                                                    { startQN, endQN, kTicksPerQuarter },
+                                                    [this](double qn) { return provider.ppqToTime(qn); }),
+                         0.0);
     return sequence;
 }
 
@@ -255,6 +192,7 @@ juce::MidiMessageSequence ChartMidiWriter::partTrack(const TrackSpec& spec,
                                                      int& notesOut, int& skippedOut)
 {
     std::vector<PendingEvent> pending;
+    const ChartExportRules::TickRange range { startQN, endQN, kTicksPerQuarter };
 
     auto tickFor = [startQN](double qn)
     {
@@ -270,10 +208,10 @@ juce::MidiMessageSequence ChartMidiWriter::partTrack(const TrackSpec& spec,
     for (const auto& event : provider.getAllTextEventsFromTrack(spec.reaperIndex))
     {
         const double qn = (double)event.position;
-        if (qn >= endQN) continue;
+        if (range.atOrAfterEnd(qn)) continue;
         if (event.text.containsIgnoreCase(kDynamicsEvent)) hasDynamicsSwitch = true;
 
-        if (qn >= startQN)
+        if (!range.before(qn))
         {
             pending.push_back({ tickFor(qn), orderText,
                                 juce::MidiMessage::textMetaEvent(kTextMeta, event.text) });
@@ -309,7 +247,7 @@ juce::MidiMessageSequence ChartMidiWriter::partTrack(const TrackSpec& spec,
 
         // A note that starts before the range belongs to whatever came before
         // it, so only the start position decides membership.
-        if (note.startPPQ < startQN || note.startPPQ >= endQN) continue;
+        if (!range.contains(note.startPPQ)) continue;
 
         const int startTick = tickFor(note.startPPQ);
         // Rounding can collapse a short note onto its own start, and a

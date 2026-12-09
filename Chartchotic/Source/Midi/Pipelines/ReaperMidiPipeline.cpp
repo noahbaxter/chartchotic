@@ -117,6 +117,7 @@ void ReaperMidiPipeline::fetchAllTempoTimeSignatureEvents()
     {
         midiProject.tempoTimeSignatures[event.ppqPosition] = event;
     }
+    ++midiProject.tempoRevision;
 }
 
 void ReaperMidiPipeline::fetchAllTextEvents()
