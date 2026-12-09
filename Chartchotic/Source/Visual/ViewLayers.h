@@ -63,7 +63,7 @@ namespace ViewLayers
         { Layer::Activation,     Group::Markings, "Activation",         "activation",     true,  false, DEFAULT_SHOW_ACTIVATION, "showActivation" },
         { Layer::Bre,            Group::Markings, "BRE",                "bre",            true,  true,  DEFAULT_SHOW_BRE, "showBre" },
         { Layer::BeatLines,      Group::Timing,   "Beat lines",         "beatLines",      true,  true,  true,  "showGridlines" },
-        { Layer::MeasureNumbers, Group::Timing,   "Measure numbers",    "measureNumbers", true,  true,  true,  "" },
+        { Layer::MeasureNumbers, Group::Timing,   "Measure numbers",    "measureNumbers", true,  true,  false, "" },
         { Layer::SectionGates,   Group::Gates,    "Section",            "sectionGates",   true,  false, false, "" },
         { Layer::TimeSigGates,   Group::Gates,    "Time signature",     "timeSigGates",   true,  false, false, "" },
         { Layer::TempoGates,     Group::Gates,    "Tempo",              "tempoGates",     true,  false, false, "" },
@@ -139,9 +139,6 @@ public:
             v.set(row.id, Surface::Strip, row.defaultOn);
         }
         v.set(Layer::Fills, Surface::Strip, DEFAULT_SHOW_FILLS_STRIP);
-        // Watching keeps the board as the game draws it.
-        v.set(Layer::MeasureNumbers, Surface::Highway, false);
-        v.set(Layer::MeasureNumbers, Surface::Strip, false);
         v.groups.set();
         return v;
     }

@@ -1787,11 +1787,8 @@ void ChartchoticAudioProcessorEditor::resized()
         float aspect = (float)contentW / (float)std::max(1, contentH);
         int cols = 1, rows = 1;
 
-        if (numSlots == 1)
-        {
-            // One highway, one column.
-        }
-        else if (bemaniView())
+        // A single highway lands on 1x1 down every branch.
+        if (bemaniView())
         {
             cols = numSlots;
             rows = 1;

@@ -154,7 +154,7 @@ public:
                                      .withHeight(r.getHeight() * LANE_DIGIT_HEIGHT)
                                      .withStyle("Bold")));
             g.drawText(juce::String(bands),
-                       r.withWidth(r.getWidth()).withTrimmedLeft(r.getWidth() - digitW),
+                       r.withTrimmedLeft(r.getWidth() - digitW),
                        juce::Justification::centred, false);
         }
         return true;
