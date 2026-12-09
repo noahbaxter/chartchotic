@@ -1467,6 +1467,25 @@ void ChartchoticAudioProcessorEditor::initWaveformGain()
         state.setProperty("waveformGainDb", db, nullptr);
         Waveform::tuning().gain = juce::Decibels::decibelsToGain((float)db);
     };
+
+    // Opacity beside it, for when a loud song's waveform sits too bright behind the notes.
+    auto& opacity = footer.getWaveformOpacity();
+    opacity.setRange(WAVEFORM_OPACITY_MIN_PCT, 100.0, WAVEFORM_OPACITY_STEP_PCT);
+    opacity.setDoubleClickReturnValue(true, WAVEFORM_OPACITY * 100.0);
+    opacity.setTextValueSuffix("%");
+    opacity.setNumDecimalPlacesToDisplay(0);
+    opacity.setPopupDisplayEnabled(true, true, this);
+    opacity.setTooltip("Waveform opacity (double-click for the default)");
+    const double savedOpacity = state.hasProperty("waveformOpacity") ? (double)state["waveformOpacity"]
+                                                                     : WAVEFORM_OPACITY * 100.0;
+    opacity.setValue(savedOpacity, juce::dontSendNotification);
+    Waveform::tuning().opacity = (float)opacity.getValue() / 100.0f;
+
+    opacity.onValueChange = [this, &opacity]()
+    {
+        state.setProperty("waveformOpacity", opacity.getValue(), nullptr);
+        Waveform::tuning().opacity = (float)opacity.getValue() / 100.0f;
+    };
 }
 
 void ChartchoticAudioProcessorEditor::initWaveformFocus()

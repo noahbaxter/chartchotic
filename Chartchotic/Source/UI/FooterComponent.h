@@ -39,7 +39,9 @@ public:
         waveformButton.setPanelSize((int)waveformPanelWPx, 200);
         waveformButton.onLayoutPanel = [this](juce::Component* panel) { layoutWaveformPanel(panel); };
         waveformButton.onPanelShown = [this](bool) { updateVersionVisibility(); };
-        for (auto* c : std::initializer_list<juce::Component*>{ &gainLabel, &waveformGain, &gainReadout, &focusToggle })
+        for (auto* c : std::initializer_list<juce::Component*>{ &gainLabel, &waveformGain, &gainReadout,
+                                                                &opacityLabel, &waveformOpacity, &opacityReadout,
+                                                                &focusToggle })
             waveformButton.addPanelChild(c);
 
         focusToggle.setSwitchOnRight(true);
@@ -50,14 +52,20 @@ public:
         };
         waveformGain.setWheelStep(WAVEFORM_GAIN_DB_PER_NOTCH);
         waveformGain.addListener(this);
-        for (auto* l : { &gainLabel, &gainReadout })
+        waveformOpacity.setWheelStep(WAVEFORM_OPACITY_STEP_PCT);
+        waveformOpacity.addListener(this);
+        for (auto* l : { &gainLabel, &gainReadout, &opacityLabel, &opacityReadout })
         {
             l->setBorderSize({});
             l->setInterceptsMouseClicks(false, false);
         }
-        gainLabel.setColour(juce::Label::textColourId, juce::Colour(Theme::menuText));
-        gainReadout.setColour(juce::Label::textColourId, juce::Colour(Theme::menuValue));
-        gainReadout.setJustificationType(juce::Justification::centredRight);
+        for (auto* l : { &gainLabel, &opacityLabel })
+            l->setColour(juce::Label::textColourId, juce::Colour(Theme::menuText));
+        for (auto* l : { &gainReadout, &opacityReadout })
+        {
+            l->setColour(juce::Label::textColourId, juce::Colour(Theme::menuValue));
+            l->setJustificationType(juce::Justification::centredRight);
+        }
         addChildComponent(waveformButton);
     }
 
@@ -66,6 +74,7 @@ public:
     ~FooterComponent() override
     {
         waveformGain.removeListener(this);
+        waveformOpacity.removeListener(this);
         if (metronome != nullptr) metronome->onPanelShown = nullptr;
     }
 
@@ -82,6 +91,8 @@ public:
 
     // The editor sets its range and state and reacts to it. In dB.
     juce::Slider& getWaveformGain() { return waveformGain; }
+    // In percent.
+    juce::Slider& getWaveformOpacity() { return waveformOpacity; }
 
     void setWaveformFocus(bool on) { focusToggle.setToggleState(on, juce::dontSendNotification); }
     std::function<void(bool on)> onWaveformFocusChanged;
@@ -211,7 +222,7 @@ public:
 private:
     friend class EditorRenderHarness;
 
-    void sliderValueChanged(juce::Slider*) override { updateGainReadout(); }
+    void sliderValueChanged(juce::Slider*) override { updateReadouts(); }
 
     // The version sits where the audio panels' corners land, so it steps aside while one is open.
     void updateVersionVisibility()
@@ -221,14 +232,16 @@ private:
         versionLabel.setVisible(!panelOpen);
     }
 
-    void updateGainReadout()
+    void updateReadouts()
     {
         const double db = waveformGain.getValue();
         gainReadout.setText((db > 0.0 ? "+" : "") + juce::String(db, 0) + " dB", juce::dontSendNotification);
+        opacityReadout.setText(juce::String(juce::roundToInt(waveformOpacity.getValue())) + "%",
+                               juce::dontSendNotification);
     }
 
-    // Gain in the Monitor rows' layout, then the drum focus switch. Which tracks it reads is
-    // the menu's Tracks page, beside each part's MIDI.
+    // Gain and opacity in the Monitor rows' layout, then the drum focus switch. Which tracks it
+    // reads is the menu's Tracks page, beside each part's MIDI.
     void layoutWaveformPanel(juce::Component* panel)
     {
         const float s = waveformButton.getScale();
@@ -238,16 +251,21 @@ private:
         const int rowH = px(panelRowPx);
         int y = margin;
 
-        gainLabel.setFont(Theme::menuFont(panelFontPx, s));
-        gainReadout.setFont(Theme::menuFont(panelReadoutFontPx, s));
-        waveformGain.getProperties().set(ChartchoticLookAndFeel::sliderTrackPxProperty, sliderTrackPx * s);
-        waveformGain.getProperties().set(ChartchoticLookAndFeel::sliderThumbPxProperty, sliderThumbPx * s);
-        updateGainReadout();
+        updateReadouts();
         const int nameW = px(panelNameWPx), readoutW = px(panelReadoutWPx), gap = px(panelGapPx);
-        gainLabel.setBounds(margin, y, nameW, rowH);
-        gainReadout.setBounds(margin + w - readoutW, y, readoutW, rowH);
-        waveformGain.setBounds(margin + nameW + gap, y, w - nameW - readoutW - gap * 2, rowH);
-        y += rowH;
+        auto sliderRow = [&](juce::Label& name, juce::Slider& slider, juce::Label& readout)
+        {
+            name.setFont(Theme::menuFont(panelFontPx, s));
+            readout.setFont(Theme::menuFont(panelReadoutFontPx, s));
+            slider.getProperties().set(ChartchoticLookAndFeel::sliderTrackPxProperty, sliderTrackPx * s);
+            slider.getProperties().set(ChartchoticLookAndFeel::sliderThumbPxProperty, sliderThumbPx * s);
+            name.setBounds(margin, y, nameW, rowH);
+            readout.setBounds(margin + w - readoutW, y, readoutW, rowH);
+            slider.setBounds(margin + nameW + gap, y, w - nameW - readoutW - gap * 2, rowH);
+            y += rowH;
+        };
+        sliderRow(gainLabel, waveformGain, gainReadout);
+        sliderRow(opacityLabel, waveformOpacity, opacityReadout);
 
         focusToggle.setScale(s);
         focusToggle.setBounds(margin, y, w, rowH);
@@ -330,6 +348,9 @@ private:
     juce::Label gainLabel { {}, "Gain" };
     NotchSlider waveformGain { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
     juce::Label gainReadout;
+    juce::Label opacityLabel { {}, "Opacity" };
+    NotchSlider waveformOpacity { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
+    juce::Label opacityReadout;
     SlideToggle focusToggle { "Drum focus" };
     // The waveform panel, in the header menus' px.
     static constexpr float waveformPanelWPx = 300.0f;

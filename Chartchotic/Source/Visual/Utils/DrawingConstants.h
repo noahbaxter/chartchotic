@@ -78,6 +78,9 @@ constexpr float BAR_MODE_DIM = 0.3f;
 // Near solid, the way an editor draws a clip, so the spikes read against the board's texture.
 // The gems draw on top, so they stay readable.
 constexpr float WAVEFORM_OPACITY = 0.85f;
+// The footer's opacity slider, in percent: never down to nothing, since the layer switch is that.
+constexpr double WAVEFORM_OPACITY_MIN_PCT = 10.0;
+constexpr double WAVEFORM_OPACITY_STEP_PCT = 5.0;
 
 // Hit shaping (WaveformRenderer.cpp explains it). Release: how slowly a hit's decay falls, so
 // it tapers rather than flickers. Bed: how far back the sustained level is looked for; longer
