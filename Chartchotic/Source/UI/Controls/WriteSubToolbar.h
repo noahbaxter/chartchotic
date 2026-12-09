@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 #include "../Theme.h"
 #include "../HelpTypes.h"
+#include "../HelpText.h"
 #include "RowKeys.h"
 #include "TintedIcon.h"
 #include "DropdownButton.h"
@@ -48,20 +49,20 @@ public:
         for (auto* c : std::initializer_list<juce::Component*>{ &barToggle, &laneOneToggle, &phraseKindButtons })
             addAndMakeVisible(c);
 
-        addHoverZone(modeButtons,        {"Q"},      "draw places notes, select picks & modifies");
-        addHoverZone(phraseKindButtons,  {"A", "S", "D", "F"}, "which phrase a drag writes, section: click to add, rename or right click to delete a section");
+        addHoverZone(modeButtons,        {"Q"},      Help::drawSelect);
+        addHoverZone(phraseKindButtons,  {"A", "S", "D", "F"}, Help::phraseKinds);
         // Modifier hints run in the same order as the keys they sit under, matching the home-row
         // slots in ModifierSlots.h.
-        barHelpZone = addHoverZone(barToggle, {"B"}, "only interact with open notes");
-        addHoverZone(laneOneToggle, {"R", "A"}, "drag writes a roll on one lane");
-        addHoverZone(laneTwoToggle, {"S"},      "drag writes a roll alternating between two lanes");
-        addHoverZone(snapToggle,         {"E"},                    "lock note placement to grid");
-        addHoverZone(divisionDropdown,   {"[", "]", "⌥scroll"},    "grid spacing (1/4, 1/8, 1/16...)");
-        addHoverZone(tupletDropdown,     {"T", "⇧T"},              "tuplet on/off, shift steps through 3 to 19");
-        addHoverZone(guitarForceButtons, {"A", "S", "D", "F"},     "force HOPO, strum, or tap (overrides auto)");
-        addHoverZone(drumDynamicButtons, {"A", "S", "D"},          "ghost (soft) or accent (loud) hit");
-        addHoverZone(tomCymButtons,      {"F"},                    "tom or cymbal (PRO drums)");
-        addHoverZone(flamToggle,         {"F"},                    "flam: grace note before the hit, kicks place 1x + 2x");
+        barHelpZone = addHoverZone(barToggle, {"B"}, Help::openOnly);
+        addHoverZone(laneOneToggle, {"R", "A"}, Help::roll);
+        addHoverZone(laneTwoToggle, {"S"},      Help::trill);
+        addHoverZone(snapToggle,         {"E"},                    Help::snap);
+        addHoverZone(divisionDropdown,   {"[", "]", "⌥scroll"},    Help::gridDivision);
+        addHoverZone(tupletDropdown,     {"T", "⇧T"},              Help::tuplet);
+        addHoverZone(guitarForceButtons, {"A", "S", "D", "F"},     Help::guitarForce);
+        addHoverZone(drumDynamicButtons, {"A", "S", "D"},          Help::drumDynamics);
+        addHoverZone(tomCymButtons,      {"F"},                    Help::tomCymbal);
+        addHoverZone(flamToggle,         {"F"},                    Help::flam);
     }
 
     // Note types, open/kick, lanes and flams are drawn with the chart's own gem art, so the key
@@ -266,8 +267,7 @@ public:
 
         barToggle.setLabel(drums ? "Kick only" : "Open only");
         if (barHelpZone)
-            barHelpZone->setDescription({"B"}, drums ? "only interact with kick notes"
-                                                     : "only interact with open notes");
+            barHelpZone->setDescription({"B"}, drums ? Help::kickOnly : Help::openOnly);
 
         modeButtons.setSelectedIndex(drawMode ? 0 : 1);
 

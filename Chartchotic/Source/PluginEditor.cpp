@@ -1454,7 +1454,7 @@ void ChartchoticAudioProcessorEditor::initWaveformGain()
     waveformGain.setNumDecimalPlacesToDisplay(WAVEFORM_GAIN_DISPLAY_DECIMALS);
     // The value floats beside the thumb while dragging, so the slider stays a sliver.
     waveformGain.setPopupDisplayEnabled(true, true, this);
-    waveformGain.setTooltip("Waveform gain (double-click for 0 dB, or scroll over the waveform button)");
+    waveformGain.setTooltip(Help::waveformGain);
 
     const double savedDb = state.hasProperty("waveformGainDb") ? (double)state["waveformGainDb"]
                                                                : (double)WAVEFORM_GAIN_DEFAULT_DB;
@@ -1475,7 +1475,7 @@ void ChartchoticAudioProcessorEditor::initWaveformGain()
     opacity.setTextValueSuffix("%");
     opacity.setNumDecimalPlacesToDisplay(0);
     opacity.setPopupDisplayEnabled(true, true, this);
-    opacity.setTooltip("Waveform opacity (double-click for the default)");
+    opacity.setTooltip(Help::waveformOpacity);
     const double savedOpacity = state.hasProperty("waveformOpacity") ? (double)state["waveformOpacity"]
                                                                      : WAVEFORM_OPACITY * 100.0;
     opacity.setValue(savedOpacity, juce::dontSendNotification);

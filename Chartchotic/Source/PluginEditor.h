@@ -608,8 +608,8 @@ private:
         if (!interactionController.writeModeActive())
         {
             footer.setDefaultHelpText(makeHelp({
-                key("Scroll"), dim("navigate"),
-                key("Cmd+Scroll"), dim("adjust speed")
+                key("Scroll"), dim(Help::readNavigate),
+                key("Cmd+Scroll"), dim(Help::readAdjustSpeed)
             }));
             return;
         }
@@ -624,32 +624,32 @@ private:
         {
             if (stamp)
                 h = makeHelp({
-                    key("Click"), dim("place stamp"),
-                    key("Shift+drag"), dim("paint"),
-                    key("Left/Right"), dim("shift lanes"),
-                    key("Esc"), dim("clear stamp")
+                    key("Click"), dim(Help::drawPlaceStamp),
+                    key("Shift+drag"), dim(Help::drawPaint),
+                    key("Left/Right"), dim(Help::drawShiftLanes),
+                    key("Esc"), dim(Help::drawClearStamp)
                 });
             else
                 h = makeHelp({
-                    key("Click"), dim("place note"),
-                    key("Shift+drag"), dim("paint"),
-                    key("Right-click"), dim("erase")
+                    key("Click"), dim(Help::drawPlaceNote),
+                    key("Shift+drag"), dim(Help::drawPaint),
+                    key("Right-click"), dim(Help::drawErase)
                 });
         }
         else
         {
             h = makeHelp({
-                key("Click"), dim("select"),
-                key("Drag"), dim("marquee"),
-                key("Double-click"), dim("create/delete"),
-                key("Arrows"), dim("move")
+                key("Click"), dim(Help::selectSelect),
+                key("Drag"), dim(Help::selectMarquee),
+                key("Double-click"), dim(Help::selectCreateDelete),
+                key("Arrows"), dim(Help::selectMove)
             });
         }
 
         if (bar)
         {
             h.push_back(key("B"));
-            h.push_back(dim("exit bar mode"));
+            h.push_back(dim(Help::exitBarMode));
         }
 
         footer.setDefaultHelpText(h);

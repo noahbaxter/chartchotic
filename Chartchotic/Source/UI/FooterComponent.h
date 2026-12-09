@@ -5,6 +5,7 @@
 #include "Theme.h"
 #include "ControlConstants.h"
 #include "HelpTypes.h"
+#include "HelpText.h"
 #include "DbText.h"
 #include "UpdateBannerComponent.h"
 #include "Controls/WaveformButton.h"
@@ -29,8 +30,7 @@ public:
         versionLabel.setBorderSize({});
         versionLabel.setInterceptsMouseClicks(false, false);
 
-        waveformButton.setTooltip("Waveform: the bar turns it on or off (Shift+V), the rest opens its "
-                                  "settings. Scroll to change its gain.");
+        waveformButton.setTooltip(Help::waveformButton);
         waveformButton.onBarClicked = [this]() { if (onWaveformClicked) onWaveformClicked(); };
         waveformButton.onGainWheel = [this](int steps)
         {
@@ -46,7 +46,7 @@ public:
             waveformButton.addPanelChild(c);
 
         focusToggle.setSwitchOnRight(true);
-        focusToggle.setTooltip("Colours the waveform by drum: kick red, snare orange, cymbals yellow");
+        focusToggle.setTooltip(Help::waveformFocus);
         focusToggle.onClick = [this]()
         {
             if (onWaveformFocusChanged) onWaveformFocusChanged(focusToggle.getToggleState());

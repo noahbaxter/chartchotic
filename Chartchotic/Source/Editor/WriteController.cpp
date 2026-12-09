@@ -3,6 +3,7 @@
 #include "SectionRenumber.h"
 #include "../Midi/ChartCoda.h"
 #include "../Midi/Utils/MidiConstants.h"
+#include "../UI/HelpText.h"
 #include "../Midi/Utils/GridMath.h"
 #include <algorithm>
 #include <limits>
@@ -759,7 +760,7 @@ void WriteController::handleSectionUp()
         if (GridMath::same(s.qn, from)) continue;
         if (std::abs(s.qn - to) < SongSections::MIN_SECTION_SPACING_QN)
         {
-            if (onFooterMessage) onFooterMessage("There is already a section there");
+            if (onFooterMessage) onFooterMessage(Help::sectionAlreadyThere);
             return;
         }
     }
@@ -797,7 +798,7 @@ void WriteController::commitSections(std::vector<MidiWriter::SectionInfo> sectio
     // Sections come off the EVENTS track's own parse, which the session only re-reads when told.
     instrumentSession->invalidatePart(Part::EVENTS);
 
-    if (!wrote && onFooterMessage) onFooterMessage("Could not write the sections to the EVENTS track");
+    if (!wrote && onFooterMessage) onFooterMessage(Help::sectionsNotWritten);
     if (onStateChanged) onStateChanged();
     if (onChartWritten) onChartWritten();
 }
@@ -1203,7 +1204,7 @@ WriteController::beginSelectionLane(const std::vector<SelectedNote>& notes)
     const auto sel = laneSelectionRange(notes);
     if (!sel.has_value())
     {
-        if (onFooterMessage) onFooterMessage("Those notes cannot carry a lane");
+        if (onFooterMessage) onFooterMessage(Help::notesCannotCarryLane);
         return std::nullopt;
     }
 
@@ -1284,9 +1285,9 @@ void WriteController::commitLane(int trackIdx, std::optional<PhraseMath::PhraseS
         // a lane at all, so say that rather than let it read as a tool that simply stopped.
         const bool barOnly = barModeFlag && cfg != nullptr && !cfg->lanesPerColumn;
         if (onFooterMessage)
-            onFooterMessage(barOnly ? (isDrums() ? "Kicks cannot carry a lane on this kit"
-                                                 : "Open notes cannot carry a lane")
-                                    : "A lane needs notes to sit on");
+            onFooterMessage(barOnly ? (isDrums() ? Help::kicksCannotCarryLane
+                                                 : Help::opensCannotCarryLane)
+                                    : Help::laneNeedsNotes);
         return;
     }
 

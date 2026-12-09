@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 
 #include "../Theme.h"
+#include "../HelpText.h"
 
 /**
     A tick offering to put one value on everything else selected.
@@ -19,7 +20,7 @@ public:
     ApplyToAllButton() : juce::Button("apply to all")
     {
         setMouseCursor(juce::MouseCursor::PointingHandCursor);
-        setTooltip("Give this to every selected song");
+        setTooltip(Help::applyToAll);
     }
 
     void paintButton(juce::Graphics& g, bool hovered, bool held) override
