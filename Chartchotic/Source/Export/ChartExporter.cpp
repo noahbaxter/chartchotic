@@ -482,14 +482,24 @@ ChartExporter::RenderResult ChartExporter::renderSongAudio(const TimeRange& rang
 
     result.output = juce::File(targets.upToFirstOccurrenceOf(";", false, false).trim());
 
+    // Folder mode writes into the destination without clearing it, so a format change would
+    // leave both files behind. Cleared here rather than while staging, so a song whose render
+    // never runs keeps its old audio, and a file missing afterwards can only mean this render
+    // was cancelled or failed.
+    for (int i = 0; kAudioFileNames[i] != nullptr; ++i)
+    {
+        auto stale = folder.getChildFile(kAudioFileNames[i]);
+        if (stale.existsAsFile() && stale.deleteFile())
+            log("[export] removed previous " + stale.getFileName());
+    }
+
     // --- fire ---------------------------------------------------------------
     apis.Main_OnCommand(kRenderActionId, 0);
     restore();
 
     if (!result.output.existsAsFile())
     {
-        result.message = "render produced nothing at " + result.output.getFullPathName()
-                       + " (action " + juce::String(kRenderActionId) + " may be wrong)";
+        result.message = "render cancelled or produced nothing at " + result.output.getFullPathName();
         return result;
     }
 
@@ -684,19 +694,6 @@ ChartExporter::StagedChart ChartExporter::stageChart(const SongExport& song)
     staged.staging.createDirectory();
     log("=== export: " + options.folderName + (options.packAsSng ? " (.sng)" : " (folder)") + " ===");
 
-    // Folder mode writes into the destination without clearing it, so a
-    // format change would leave both files behind. Guarded on renderAudio:
-    // staging is the destination here, and the reuse path needs that file.
-    if (!options.packAsSng && options.renderAudio)
-    {
-        for (int i = 0; kAudioFileNames[i] != nullptr; ++i)
-        {
-            auto stale = staged.staging.getChildFile(kAudioFileNames[i]);
-            if (stale.existsAsFile() && stale.deleteFile())
-                log("[export] removed previous " + stale.getFileName());
-        }
-    }
-
     auto midi = writeNotesMidi(song.range, staged.staging, options.title);
     log(juce::String("[export] ") + (midi.ok ? "OK " : "FAILED ") + midi.message);
     if (midi.detail.isNotEmpty()) log(midi.detail.trimEnd());
@@ -795,18 +792,33 @@ ChartExporter::BatchOutcome ChartExporter::runBatch(const std::vector<SongExport
 
     // Phase two: the audio, which is the half that blocks REAPER. Songs whose
     // audio is already on disk never get here.
+    // Each render is its own REAPER dialog, so cancelling one would otherwise just open the
+    // next. The first render that comes back empty, cancelled or failed, stops the rest: the
+    // usual cause (levels, a muted track, the wrong format) would spoil every one after it.
     int rendered = 0;
+    bool stopped = false;
+    int skipped = 0;
     for (auto& chart : staged)
     {
         if (!chart.ok() || !chart.needsAudio) continue;
 
+        // A chart without its audio is still worth keeping, so these are
+        // reported rather than treated as a failed export.
+        if (stopped) { ++skipped; continue; }
+
         auto result = renderSongAudio(chart.range, chart.staging, chart.options->audioFormatCode);
         log(juce::String("[export] ") + (result.ok ? "OK " : "FAILED ") + result.message);
         if (result.ok) ++rendered;
-        // A chart without its audio is still worth keeping, so this is
-        // reported rather than treated as a failed export.
-        else outcome.failures.add(chart.name + ": audio failed, " + result.message);
+        else
+        {
+            outcome.failures.add(chart.name + ": audio failed, " + result.message);
+            stopped = true;
+            log("[export] stopping renders, the rest keep their charts without new audio");
+        }
     }
+    if (skipped > 0)
+        outcome.failures.add(juce::String(skipped) + (skipped == 1 ? " song" : " songs")
+                             + " not rendered after that, charts written without new audio");
 
     // A song exported from a bare time selection becomes a region, so the
     // next export is a tickbox rather than setting the selection up again.
