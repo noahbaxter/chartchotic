@@ -284,9 +284,10 @@ ExportDialogComponent::Field::Field(const juce::String& labelText, bool numeric)
     editor.setColour(juce::TextEditor::backgroundColourId,
                      juce::Colour(Theme::darkBgLighter).withAlpha(0.5f));
     editor.setColour(juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
-    editor.setColour(juce::TextEditor::focusedOutlineColourId, juce::Colour(Theme::coral));
+    editor.setColour(juce::TextEditor::focusedOutlineColourId, juce::Colour(Theme::controlSelected));
     editor.setColour(juce::TextEditor::textColourId, juce::Colour(Theme::textWhite));
-    editor.setColour(juce::TextEditor::highlightColourId, juce::Colour(Theme::coral).withAlpha(0.3f));
+    editor.setColour(juce::TextEditor::highlightColourId,
+                     juce::Colour(Theme::controlSelected).withAlpha(0.3f));
     if (numeric)
         editor.setInputRestrictions(4, "0123456789");
 
@@ -432,7 +433,7 @@ void ExportDialogComponent::TimelineStrip::paint(juce::Graphics& g)
     // and read as though those regions were half selected.
     if (selection.exists())
     {
-        g.setColour(juce::Colour(Theme::coral));
+        g.setColour(juce::Colour(Theme::controlSelected));
         g.fillRect(juce::Rectangle<float>(
             xFor(selection.startSec), (float)ruler.getY(),
             juce::jmax(minBlockWidth, xFor(selection.endSec) - xFor(selection.startSec)),
