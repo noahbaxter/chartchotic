@@ -61,6 +61,10 @@ public:
 
         working = PartPalettes::global().forPart(part);
         selected = 0;
+        // Its own window, so it borrows the opening editor's sizes rather than inheriting them.
+        if (owner != nullptr) lookAndFeel.setThemeMetrics(Theme::metrics(*owner));
+        // The sliders built their readouts before the sizes arrived; rebuild them at these.
+        selector->sendLookAndFeelChange();
 
         showCentredOver(owner);
         grabKeyboardFocus();

@@ -169,12 +169,13 @@ private:
             g.fillAll(juce::Colours::black.withAlpha(Theme::overlayDimAlpha));
 
             auto card = getCardBounds();
+            const float cardRadius = Theme::metrics(*this).cardRadius;
 
             g.setColour(juce::Colour(Theme::darkBg));
-            g.fillRoundedRectangle(card, Theme::cardRadius);
+            g.fillRoundedRectangle(card, cardRadius);
 
             g.setColour(Theme::border());
-            g.drawRoundedRectangle(card, Theme::cardRadius, 1.0f);
+            g.drawRoundedRectangle(card, cardRadius, 1.0f);
 
             auto inner = card;
             float pad = 28.0f * s;

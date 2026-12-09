@@ -42,7 +42,7 @@ protected:
     void paintGround(juce::Graphics& g, bool hovered, bool held)
     {
         if (isPanelVisible())
-            paintOpenTab(g, getLocalBounds().toFloat(), Theme::cornerRadius, getOpensUpward());
+            paintOpenTab(g, getLocalBounds().toFloat(), Theme::metrics(*this).cornerRadius, getOpensUpward());
         else
             getLookAndFeel().drawButtonBackground(g, *this, juce::Colour(Theme::darkBg),
                                                   hovered && !barHot, held && !pressInBar);

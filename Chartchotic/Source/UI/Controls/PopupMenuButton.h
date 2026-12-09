@@ -120,7 +120,7 @@ private:
     // Clockwise from the join's right end round to its left end, left open across the join.
     juce::Path outline(juce::Rectangle<float> b) const
     {
-        const float r = juce::jmin(Theme::panelRadius, b.getWidth() * 0.5f, b.getHeight() * 0.5f);
+        const float r = juce::jmin(Theme::metrics(*this).panelRadius, b.getWidth() * 0.5f, b.getHeight() * 0.5f);
         juce::Path p;
         if (!hasJoin())
         {
@@ -408,7 +408,7 @@ private:
                                   topLevel->getLocalPoint(this, juce::Point<int>()).x);
         // A panel edge within a corner of the button's runs flush with it instead, one straight side.
         const auto button = topLevel->getLocalArea(this, getLocalBounds());
-        const int snap = juce::roundToInt(Theme::panelRadius * 2.0f);
+        const int snap = juce::roundToInt(Theme::metrics(*this).panelRadius * 2.0f);
         if (std::abs(panelX - button.getX()) < snap)
             panelX = button.getX();
         else if (std::abs(panelX + panel->getWidth() - button.getRight()) < snap)
@@ -433,7 +433,7 @@ private:
             return;
         }
         // A flare only where the tab meets the panel's edge away from its corner.
-        const float r = Theme::panelRadius;
+        const float r = Theme::metrics(*this).panelRadius;
         const float flareL = x0 > body.getX() ? juce::jmin(r, (float)(x0 - body.getX()) - r) : 0.0f;
         const float flareR = x1 < body.getRight() ? juce::jmin(r, (float)(body.getRight() - x1) - r) : 0.0f;
         const int pad = juce::roundToInt(r);

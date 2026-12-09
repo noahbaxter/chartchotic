@@ -149,7 +149,7 @@ public:
 private:
     juce::Font labelFont() const
     {
-        return labelHeight > 0.0f ? Theme::getUIFont(labelHeight) : Theme::controlFont;
+        return labelHeight > 0.0f ? Theme::getUIFont(labelHeight) : Theme::metrics(*this).controlFont;
     }
 
     static constexpr float boxShare = 0.7f;        // of the height

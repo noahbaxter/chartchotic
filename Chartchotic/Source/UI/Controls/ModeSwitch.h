@@ -24,7 +24,7 @@ public:
     {
         const auto bounds = getLocalBounds().toFloat();
         const float h = bounds.getHeight();
-        const float corner = Theme::cornerRadius;
+        const float corner = Theme::metrics(*this).cornerRadius;
 
         juce::Path track;
         track.addRoundedRectangle(bounds, corner);

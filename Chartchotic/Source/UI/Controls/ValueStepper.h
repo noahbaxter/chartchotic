@@ -46,10 +46,11 @@ public:
         int nameW = (int)(bounds.getWidth() * labelRatio);
 
         bool hovering = isMouseOver() && !folderHoverZone;
+        const auto metrics = Theme::metrics(*this);
 
         // Label
         g.setColour(juce::Colour(Theme::textDim));
-        g.setFont(Theme::controlFont);
+        g.setFont(metrics.controlFont);
         if (labelOnRight)
             g.drawText(name, bounds.getWidth() - nameW, 0, nameW, getHeight(), juce::Justification::centredRight);
         else
@@ -82,7 +83,7 @@ public:
         auto valueRect = (labelOnRight ? bounds.withRight(bounds.getWidth() - nameW)
                                        : bounds.withLeft(nameW)).toFloat().reduced(1.0f);
 
-        float cr = (cornerRadius >= 0.0f) ? cornerRadius : Theme::pillCorner;
+        float cr = (cornerRadius >= 0.0f) ? cornerRadius : metrics.pillCorner;
 
         g.setColour(juce::Colour(Theme::darkBg));
         g.fillRoundedRectangle(valueRect, cr);
@@ -121,7 +122,7 @@ public:
 
         g.setColour(valueClickOpensFolder ? accent.withAlpha(0.7f)
                                           : juce::Colour(Theme::textWhite));
-        g.setFont(Theme::controlFont);
+        g.setFont(metrics.controlFont);
         g.drawText(displayValue, textRect, juce::Justification::centred);
     }
 
@@ -290,7 +291,7 @@ public:
     // Arrow hit zones default to the theme's size. A stepper sized off its own row can set
     // them itself, or they eat the value between them when that row is small.
     void setArrowZone(float px) { arrowZoneOverride = px; repaint(); }
-    float arrowZoneWidth() const { return arrowZoneOverride > 0.0f ? arrowZoneOverride : Theme::arrowZone; }
+    float arrowZoneWidth() const { return arrowZoneOverride > 0.0f ? arrowZoneOverride : Theme::metrics(*this).arrowZone; }
 
     void setLabelRatio(float ratio) { labelRatio = ratio; }
     void setLabelOnRight(bool right) { labelOnRight = right; }
@@ -365,7 +366,7 @@ private:
         if (inlineScale > 0.0f)
             valueRect = inlineDown.getUnion(inlineUp).getSmallestIntegerContainer();
         editor->setBounds(valueRect);
-        editor->setFont(inlineScale > 0.0f ? Theme::menuFont(inlineFontRef, inlineScale) : Theme::controlFont);
+        editor->setFont(inlineScale > 0.0f ? Theme::menuFont(inlineFontRef, inlineScale) : Theme::metrics(*this).controlFont);
         editor->setJustification(juce::Justification::centred);
         editor->setColour(juce::TextEditor::backgroundColourId, juce::Colour(Theme::darkBg));
         editor->setColour(juce::TextEditor::textColourId, juce::Colour(Theme::textWhite));

@@ -553,6 +553,16 @@ void ToolbarComponent::paint(juce::Graphics& g)
     g.fillRect(getLocalBounds());
 }
 
+// The first resize can land before the toolbar sits under the editor's look and feel, so the
+// metrics are handed over again once it does.
+void ToolbarComponent::parentHierarchyChanged() { applyThemeMetrics(); }
+void ToolbarComponent::lookAndFeelChanged()     { applyThemeMetrics(); }
+
+void ToolbarComponent::applyThemeMetrics()
+{
+    if (controlHeight > 0.0f) Theme::setControlHeight(*this, controlHeight);
+}
+
 void ToolbarComponent::resized()
 {
     if (getHeight() == 0) return;
@@ -576,7 +586,8 @@ void ToolbarComponent::resized()
     }
 
     int h = juce::roundToInt((float)stripH * HEADER_BUTTON_RATIO);
-    Theme::setControlHeight((float)h);
+    controlHeight = (float)h;
+    applyThemeMetrics();
     int gap = juce::roundToInt(6.0f * scale);
     int y = (stripH - h) / 2;
 

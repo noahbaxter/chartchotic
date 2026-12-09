@@ -74,15 +74,16 @@ private:
         {
             auto r = getLocalBounds().toFloat();
             bool selected = index == owner.selectedIndex;
+            const auto metrics = Theme::metrics(*this);
 
             if (selected || isMouseOver())
             {
                 g.setColour(juce::Colour(selected ? Theme::coral : Theme::darkBgHover));
-                g.fillRoundedRectangle(r, Theme::pillCorner);
+                g.fillRoundedRectangle(r, metrics.pillCorner);
             }
 
             g.setColour(juce::Colour(selected || isMouseOver() ? Theme::textWhite : Theme::textDim));
-            g.setFont(Theme::controlFont);
+            g.setFont(metrics.controlFont);
             g.drawText(owner.items[index], r.toNearestInt(), juce::Justification::centred);
         }
 
@@ -118,8 +119,9 @@ private:
         const int rowH = getHeight();
         const int pad = juce::roundToInt(rowH * PANEL_PAD_RATIO);
         int textW = 0;
+        const auto font = Theme::metrics(*this).controlFont;
         for (const auto& item : items)
-            textW = juce::jmax(textW, juce::roundToInt(Theme::controlFont.getStringWidthFloat(item)));
+            textW = juce::jmax(textW, juce::roundToInt(font.getStringWidthFloat(item)));
 
         const int w = juce::jmax(getWidth(), textW + rowH + pad * 2);
         panel->setSize(w, items.size() * rowH + pad * 2);

@@ -118,6 +118,8 @@ public:
 
     void paint(juce::Graphics& g) override;
     void resized() override;
+    void parentHierarchyChanged() override;
+    void lookAndFeelChanged() override;
 
     void loadState();
     // The monitor pills follow their state flags, wherever those were flipped from.
@@ -454,6 +456,10 @@ private:
     void menuHeader(PanelSectionHeader& h, int x, int& y, int w, float s);
     void menuRow(juce::Component& c, int x, int& y, int w, float rowPx, float s);
     std::vector<juce::Component*> pageChildren(MenuRail::Page page);
+
+    // This editor's ThemeMetrics are scaled off the header buttons' height.
+    float controlHeight = 0.0f;
+    void applyThemeMetrics();
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ToolbarComponent)
 };

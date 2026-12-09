@@ -3,7 +3,8 @@
 #include <JuceHeader.h>
 #include "../Theme.h"
 
-class ChartchoticLookAndFeel : public juce::LookAndFeel_V4
+class ChartchoticLookAndFeel : public juce::LookAndFeel_V4,
+                               public ThemeMetricsHolder
 {
 public:
     ChartchoticLookAndFeel();
