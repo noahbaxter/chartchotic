@@ -511,7 +511,9 @@ void ChartchoticAudioProcessorEditor::createTrackForPart(Part part)
     const int index = ReaperTrackDetector::createTrackNamed(getFunc, name.toStdString());
     if (index < 0) return;
 
-    audioProcessor.getPartMap().pin(part, index);
+    auto& map = audioProcessor.getPartMap();
+    map.releaseTrack(index);
+    map.pin(part, index);
     commitPartPins();
 }
 
