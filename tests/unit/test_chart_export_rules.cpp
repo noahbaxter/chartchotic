@@ -44,3 +44,27 @@ TEST_CASE("Export rules - membership follows the written tick", "[export]")
     CHECK_FALSE(r.before(100.0 - 1e-6));            // rounds onto tick 0
     CHECK(r.endTick() == 3840);
 }
+
+// The writer decides membership with contains() and writes tickFor(), so the region decides
+// both: a note on the start edge is tick 0, the last tick in is kept, the end is not.
+TEST_CASE("Export rules - written ticks match membership at the region edges", "[export]")
+{
+    const double tick = 1.0 / ChartExportRules::kTicksPerQuarter;
+    const TickRange r { 100.0, 104.0 };
+
+    CHECK(r.ticksPerQuarter == ChartExportRules::kTicksPerQuarter);
+
+    for (double jitter : { -1e-7, 0.0, 1e-7 })
+    {
+        INFO("jitter " << jitter);
+        CHECK(r.contains(100.0 + jitter));
+        CHECK(r.tickFor(100.0 + jitter) == 0);
+        CHECK_FALSE(r.contains(104.0 + jitter));
+    }
+
+    CHECK(r.contains(104.0 - tick));
+    CHECK(r.tickFor(104.0 - tick) == r.endTick() - 1);
+
+    // Clamped: a note end or carried event before the range never writes a negative tick.
+    CHECK(r.tickFor(100.0 - tick) == 0);
+}

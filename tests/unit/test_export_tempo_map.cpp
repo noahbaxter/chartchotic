@@ -14,7 +14,7 @@
 
 namespace
 {
-    constexpr int kTicksPerQuarter = 960;
+    constexpr int kTicksPerQuarter = ChartExportRules::kTicksPerQuarter;
 
     // Under a tenth of a frame at 60 fps, and tighter than anyone hears. What it allows for is
     // tick rounding: a marker is written on the nearest of 960 ticks a beat.

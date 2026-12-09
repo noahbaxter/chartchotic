@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <string>
@@ -39,18 +40,29 @@ namespace ChartExportRules
     }
 
     /**
+        What REAPER's own MIDI export writes, and what the charts we ship are
+        already at. 480 also works and is what click-midi normalises to, but
+        measured against a shipped chart it cost a tick: one tempo marker
+        landed a tick early and the shortest notes came out a tick long.
+    */
+    inline constexpr int kTicksPerQuarter = 960;
+
+    /**
         A song's span in the file's own ticks. Membership is decided on the
         rounded tick, not on raw QN: REAPER hands back region edges and the bar
         lines sitting on them a hair either side of each other, and a downbeat
         on a region edge has to land in exactly one export, as its first tick.
+        Whatever is written goes through tickFor, so the tick that decided
+        membership is the tick in the file.
     */
     struct TickRange
     {
         double startQN = 0.0;
         double endQN = 0.0;
-        int ticksPerQuarter = 960;
+        int ticksPerQuarter = kTicksPerQuarter;
 
         long long tickOf(double qn) const { return std::llround((qn - startQN) * ticksPerQuarter); }
+        long long tickFor(double qn) const { return std::max(0LL, tickOf(qn)); }
         long long endTick() const { return tickOf(endQN); }
 
         bool before(double qn) const { return tickOf(qn) < 0; }

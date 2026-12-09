@@ -31,7 +31,7 @@ namespace
 
     struct PendingEvent
     {
-        int tick = 0;
+        long long tick = 0;
         int order = orderText;
         juce::MidiMessage message;
     };
@@ -114,8 +114,7 @@ juce::StringArray ChartMidiWriter::populatedTrackNames(double startSec, double e
     // makes an instrument possible is notes, so that is what is asked.
     const bool bounded = endSec > startSec;
     const ChartExportRules::TickRange range { bounded ? provider.timeToPpq(startSec) : 0.0,
-                                          bounded ? provider.timeToPpq(endSec) : 0.0,
-                                          kTicksPerQuarter };
+                                          bounded ? provider.timeToPpq(endSec) : 0.0 };
 
     for (const auto& spec : chartTracks())
     {
@@ -146,8 +145,7 @@ ChartMidiWriter::DrumProfile ChartMidiWriter::analyseDrums(double startSec, doub
 
     DrumProfile profile;
 
-    const ChartExportRules::TickRange range { provider.timeToPpq(startSec), provider.timeToPpq(endSec),
-                                          kTicksPerQuarter };
+    const ChartExportRules::TickRange range { provider.timeToPpq(startSec), provider.timeToPpq(endSec) };
 
     for (const auto& spec : chartTracks())
     {
@@ -181,7 +179,7 @@ juce::MidiMessageSequence ChartMidiWriter::tempoTrack(double startQN, double end
                           kTrackNameMeta, songName.isNotEmpty() ? songName : juce::String("notes")));
 
     sequence.addSequence(ChartExportRules::tempoMap(provider.getAllTempoTimeSignatureEvents(),
-                                                    { startQN, endQN, kTicksPerQuarter },
+                                                    { startQN, endQN },
                                                     [this](double qn) { return provider.ppqToTime(qn); }),
                          0.0);
     return sequence;
@@ -192,12 +190,7 @@ juce::MidiMessageSequence ChartMidiWriter::partTrack(const TrackSpec& spec,
                                                      int& notesOut, int& skippedOut)
 {
     std::vector<PendingEvent> pending;
-    const ChartExportRules::TickRange range { startQN, endQN, kTicksPerQuarter };
-
-    auto tickFor = [startQN](double qn)
-    {
-        return juce::jmax(0, juce::roundToInt((qn - startQN) * kTicksPerQuarter));
-    };
+    const ChartExportRules::TickRange range { startQN, endQN };
 
     // Text events before the range still describe the state the range starts
     // in, so they are pinned to tick 0 rather than dropped. Without this, an
@@ -213,7 +206,7 @@ juce::MidiMessageSequence ChartMidiWriter::partTrack(const TrackSpec& spec,
 
         if (!range.before(qn))
         {
-            pending.push_back({ tickFor(qn), orderText,
+            pending.push_back({ range.tickFor(qn), orderText,
                                 juce::MidiMessage::textMetaEvent(kTextMeta, event.text) });
             continue;
         }
@@ -249,10 +242,10 @@ juce::MidiMessageSequence ChartMidiWriter::partTrack(const TrackSpec& spec,
         // it, so only the start position decides membership.
         if (!range.contains(note.startPPQ)) continue;
 
-        const int startTick = tickFor(note.startPPQ);
+        const long long startTick = range.tickFor(note.startPPQ);
         // Rounding can collapse a short note onto its own start, and a
         // zero-length note is unhittable, so every note keeps at least a tick.
-        const int endTick = juce::jmax(startTick + 1, tickFor(juce::jmin(note.endPPQ, endQN)));
+        const long long endTick = std::max(startTick + 1, range.tickFor(juce::jmin(note.endPPQ, endQN)));
 
         const int channel = juce::jlimit(1, 16, note.channel + 1);
         // Velocity carries drum dynamics, but a zero would be written as a
@@ -313,7 +306,7 @@ ChartMidiWriter::Result ChartMidiWriter::write(double startSec, double endSec,
     }
 
     juce::MidiFile file;
-    file.setTicksPerQuarterNote(kTicksPerQuarter);
+    file.setTicksPerQuarterNote(ChartExportRules::kTicksPerQuarter);
     file.addTrack(tempoTrack(startQN, endQN, songName));
 
     juce::String detail;
