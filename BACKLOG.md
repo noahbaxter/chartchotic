@@ -6,6 +6,14 @@ Work from the top.
 
 ## Up Next
 
+- **Header redesign polish (1.4 follow-ups).** Small things found testing `feature/header-redesign` in REAPER.
+  - Footer metronome and waveform buttons: when on, the icon takes the highlight colour too, not only the bar under it.
+  - Settings > Framerate: the picked value fills coral like every other pick-one.
+  - Part menu: a hovered difficulty cell or tab draws behind the drum rules' top border. Raise it, or stop the hover running into the rules.
+  - Menu Tracks and Settings pages: too much empty panel below short content. Let the panel end with its content, and keep the right side to the icon rail alone.
+  - Menu text runs small. Consider a text size setting, or one global UI scale step.
+  - Bar numbering restarts at 1 after a time signature change that lands mid-beat (akroasis, QN 180.5: labels go 11.4 then 1.1). Seen in standalone; check `pPqToMeasureNumber` against REAPER.
+
 - **Export dialog gaps**, carried over from the export branch when it was ported onto the baseline.
   - **Per-song data lives in the plugin, not the project**: it is the plugin's ValueTree keyed by region GUID, so removing and re-adding the plugin loses every title, rating and artwork path. `SetProjExtState` / `GetProjExtState` store key/value data in the .RPP under our own extname, keyed by the same GUID, and would survive that.
   - **A song can still exist without being a region**: the time selection gets a provisional row so metadata can be typed before committing, kept alive across selection changes by matching ranges. Every data-loss bug in the dialog so far has come from that one exception. Making a song always a region would delete the sentinel GUID, the range matching and the adopt path with it.
@@ -18,7 +26,7 @@ Work from the top.
   The 2026-09-22 windowed ring failed for two reasons the current window avoids: it was sized to the visible span, so moving backwards always fell outside it and it was re-read every frame, and a seek allowance let those refills overrun the frame budget. The current window holds minutes either side and only moves when the view leaves it.
   If memory becomes a problem, do **adaptive bucket rate**. `PEAKS_PER_SECOND` is a compile-time 1000, so every cache holds 1ms detail while the renderer groups whole buckets anyway. Dropping to 250/sec is a 4x saving that costs nothing visible. Needs the rate to move from a constant into `Peaks` and be read back by the renderer and provider, roughly 15 call sites.
 
-- **Waveform user settings, if anyone asks.** The developer tuning panel was deleted on 2026-10-03; its values are the defaults in `DrawingConstants.h` and `Waveform::tuning()` is still the single struct the renderer reads. If the waveform gets user controls, the candidates are colour, fill opacity and gain, in the gear menu beside the texture settings. Resolution, floor, curve, transients and smoothing stay internal. Old projects may still carry dead `waveform_*` properties that nothing reads.
+- **Waveform user settings beyond the footer panel, if anyone asks.** Gain, opacity and drum focus are in the footer's waveform panel; `Waveform::tuning()` is still the single struct the renderer reads. Colour is the one candidate left. Resolution, floor, curve, transients and smoothing stay internal. Old projects may still carry dead `waveform_*` properties that nothing reads.
 
 - **Waveform view: the data layer works, the LOOK is unsettled.** Off by default, toggled with Shift+V or the view menu. Source picking, the peak cache (`Audio/WaveformPeaks.h`, min/max + RMS per 1ms bucket), the REAPER accessor provider, the `ClipReadLog` diagnostics and the Shift+V toggle are all working and verified in a live session. What is not settled is how the waveform should be DRAWN, and seven visual rewrites in one session did not settle it: each one traded one complaint for another. Do not restart by picking another rendering trick; settle what "readable" means against a reference image first, then implement once.
   What is known to be wrong with the current state: the body is drawn from RMS and the outline from peak, so the outline traces a different signal than the shape it outlines and visibly does not match it at fine resolutions. An outline has to be the edge of its own shape.
@@ -379,6 +387,7 @@ Unordered. Pull into Up Next when the time comes.
 - INI generation/export
 - **Composer layout**: alternative to the side-by-side multi-highway grid: every part lined up as one continuous highway grid, outer highways slanted so edges meet like the Rock Band band view. A layout choice, independent of editor views (overlays draw on every highway in any arrangement). Real geometry work in `PositionMath`.
 - **Copy/paste between highways**: explicit replacement for the killed Linked mode. Across instruments it needs the same guitar/drums lane-mapping rules and refusals (2x kick Expert only, no open+fret chords, tom/cymbal collapse).
+- **Part menu as a chart overview, with part copy.** The grid could show which difficulties have notes and which are empty (and maybe drop the row and column header tabs if they stop earning their place). Right-click a part to copy it onto any other: drums to elite drums, guitar to bass, drums to guitar. Same mapping rules as copy/paste between highways above. Most useful once downcharting exists, so an empty difficulty can be filled from the one above it, and with the auto difficulty rating from drumchotic shown per cell.
 - 2D pitch-based karaoke display, lyrics with rhythm timing
 
 **DAW Integration:**
