@@ -184,6 +184,24 @@ Work from the top.
 
 Do between features or when touching related code.
 
+### Architecture pass (audit 2026-12-09)
+Low risk, mostly moving code, do first after 1.5:
+- Header-only classes to .cpp: `WriteSubToolbar`, `PalettePicker`, `AuthoringControllerBase`, and the inline bodies in `PluginEditor.h`. Every edit to them recompiles the editor.
+- REAPER command IDs (40044, 40029...) out of `PluginEditor.h` into `Host/ReaperCommands.h`.
+- `TrackSourceController` out of `PluginEditor.cpp` 358-520: track/audio source resolving, polling, creating tracks.
+- `onFrame` (~370 lines) into named phases; one helper for the "setProperty, propagate, forEachHighway" toolbar callbacks.
+- `EditController`: one `forEachSelected` helper for the four copied apply-to-selection loops (612-742).
+- Layering: `PhraseMath.h` to `Midi/`, `getRenderType` out of `Visual/Geometry`, REAPER files into one folder, one rule for `Utils/` vs `Visual/Utils/`.
+
+Bigger, each its own branch:
+- `HighwayOverlayComposer` out of `HighwayComponent::paint` (156-656); the auto-HOPO rule at 224-267 belongs in GemCalculator.
+- `WriteController` into Lane, Section and Phrase tools.
+- `ExportSongList` out of `ExportDialogComponent`, with tests for reconcile and save; un-nest its five widgets.
+- `ToolbarComponent` into MainMenu, PartMenu, MetronomeMenu.
+- `GridlineRenderer::populate` into phases; curved gem bake to `Visual/Art/CurvedGemArt`; lane colours out of `AssetManager`.
+
+Leave alone: TrackResolver, BarGemArt, PluginProcessor, SustainRenderer, TrackRenderer, and the `noteStateMapLock` block in `rebuildSlots`.
+
 - **Verify `[coda]` actually lands on EVENTS**: `ReaperMidiWriter::setCoda` reports success without confirming the event survived. `takeCovering` falls back to `takes.front()` when no EVENTS item spans the position (`ReaperMidiWriter.cpp:458`), and REAPER discards text events written past an item's end, so a coda at the end of a song can vanish silently. `extendEventsItemTo` was added to stretch the item first, but was never confirmed working against a real project. A BRE without a coda exports as a drum fill.
 - **Three frame-build paths diverge**: `FrameDataBuilder` has `buildReaper`, `buildReaperBatched` and `buildStandard`. Only the first two go through `MidiInterpreter::resolveAllDifficulties`; `buildReaperBatched` calls `TrackResolver::extract`/`resolve` directly, so anything added to the interpreter silently does nothing on the multi-highway path. This has now caused two separate bugs (elite pitches, per the comment at `FrameDataBuilder.cpp:230`, and the phrase override). Collapse them or add a shared seam.
 - **A new `SustainType` silently does nothing in the sites that list types by hand.** Adding one means finding every `if (t == A || t == B || ...)` that has to learn about it, and missing one is invisible: no compiler error, no failing test, the event just takes a wrong branch. `SustainType::ACTIVATION` was added to the enum, to `TrackResolver` and to `HighwayComponent::shownHere`, but missed the phrase dispatch at `SustainRenderer.cpp:53`, so it silently rendered as an ordinary sustain and three rounds of edits to `drawPhrase` were dead code. The same shape caused the `modifiers.bre` bug in `buildReaperBatched`. Fix: give `SustainType` one predicate (`isPhraseType(t)`) that every site calls, or a `switch` with no `default:` so a new value fails the build. Known hand-written lists: `SustainRenderer::drawSustain` dispatch, `HighwayComponent::shownHere`, `HighwayComponent::typeForKind`, `UtilityStripComponent::phraseColour`.
