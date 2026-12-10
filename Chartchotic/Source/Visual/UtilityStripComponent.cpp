@@ -383,7 +383,7 @@ void UtilityStripComponent::drawMeasureNumber(juce::Graphics& g, float y, double
 
 int UtilityStripComponent::measureAtQN(double qn) const
 {
-    return tempoMap ? TempoTimeSignatureEventHelper::pPqToMeasureNumber(PPQ(qn), *tempoMap)
+    return tempoMap ? TempoTimeSignatureEventHelper::pPqToMeasureNumber(PPQ(qn), *tempoMap) + 1
                     : (int)(qn / 4.0) + 1;
 }
 
