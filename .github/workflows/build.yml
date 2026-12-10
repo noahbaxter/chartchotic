@@ -142,11 +142,20 @@ jobs:
         echo "$APPLE_CERTIFICATE_APPLICATION" | base64 --decode > $RUNNER_TEMP/app_cert.p12
         echo "$APPLE_CERTIFICATE_INSTALLER" | base64 --decode > $RUNNER_TEMP/installer_cert.p12
 
-        security import $RUNNER_TEMP/app_cert.p12 -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
-        security import $RUNNER_TEMP/installer_cert.p12 -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+        # Both .p12s carry the same Developer ID intermediate, and the macos-15 image's security
+        # fails a duplicate import outright. A duplicate is fine; any other failure is not.
+        keychain_import() {
+          local out
+          out=$(security import "$@" 2>&1) && { echo "$out"; return 0; }
+          echo "$out"
+          grep -q "already exists" <<< "$out"
+        }
+
+        keychain_import $RUNNER_TEMP/app_cert.p12 -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+        keychain_import $RUNNER_TEMP/installer_cert.p12 -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
 
         curl -sO https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
-        security import DeveloperIDG2CA.cer -k "$KEYCHAIN_PATH"
+        keychain_import DeveloperIDG2CA.cer -k "$KEYCHAIN_PATH"
 
         security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
         security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
