@@ -278,6 +278,7 @@ void ToolbarComponent::initMenu()
     layersPanel.onLayoutChanged = [this]() { relayoutMenu(); };
 
     menuRail.onPageChosen = [this](MenuRail::Page p) { showMenuPage(p); };
+    keysPanel.help = &helpSink;
     menuRail.onExport = [this]() {
         // The menu would otherwise sit over the dialog it just opened.
         menuButton.dismissPanel();

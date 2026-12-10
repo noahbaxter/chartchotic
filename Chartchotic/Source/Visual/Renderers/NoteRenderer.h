@@ -47,8 +47,8 @@ public:
     float phraseDim = 1.0f;
     float noteCurvatureGuitar = PositionConstants::NOTE_CURVATURE;
     float noteCurvatureDrums = PositionConstants::NOTE_CURVATURE;
-    PositionConstants::ElementScale gemScale = PositionConstants::GEM_SCALE;
-    PositionConstants::ElementScale barScale = PositionConstants::BAR_SCALE;
+    PositionConstants::ElementScale gemScale = PositionConstants::GUITAR_GEM_SCALE;
+    PositionConstants::ElementScale barScale = PositionConstants::GUITAR_BAR_SCALE;
     PositionConstants::GemTypeScales gemTypeScales;
     // Scene-side arrays referenced via const-pointer, no per-frame copy.
     // Initialized to compile-time defaults; SceneRenderer::paint repoints

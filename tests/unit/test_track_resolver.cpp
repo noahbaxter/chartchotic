@@ -1,5 +1,6 @@
 #include "test_helpers.h"
 #include "Midi/Processing/TrackResolver.h"
+#include "Midi/Processing/ResolverConfig.h"
 
 using EliteDrums = MidiPitchDefinitions::EliteDrums;
 
@@ -993,4 +994,27 @@ TEST_CASE("TrackResolver - a kick-only roll lane lands nowhere", "[track_resolve
     auto pw = TrackResolver::resolve(shared, drumsConfig());
 
     REQUIRE(laneColumns(pw).empty());
+}
+
+TEST_CASE("ResolverConfig - reads the state the menus write", "[track_resolver]")
+{
+    juce::ValueTree state("state");
+    state.setProperty("autoHopo", true, nullptr);
+    state.setProperty("hopoThresh", 2, nullptr);
+    state.setProperty("drumType", (int)DrumType::PRO, nullptr);
+    state.setProperty("kick2x", true, nullptr);
+
+    const auto cfg = resolverConfigFrom(state, Part::DRUMS, nullptr, nullptr);
+    REQUIRE(cfg.part == Part::DRUMS);
+    REQUIRE(cfg.proDrums);
+    REQUIRE(cfg.kick2x);
+    REQUIRE_FALSE(cfg.dynamics);
+    REQUIRE(cfg.hopoThreshold == MIDI_HOPO_EIGHTH + MIDI_HOPO_THRESHOLD_BUFFER);
+
+    state.setProperty("autoHopo", false, nullptr);
+    REQUIRE(resolverConfigFrom(state, Part::GUITAR, nullptr, nullptr).hopoThreshold == PPQ(0.0));
+
+    REQUIRE(hopoThresholdFor(0) == MIDI_HOPO_SIXTEENTH + MIDI_HOPO_THRESHOLD_BUFFER);
+    REQUIRE(hopoThresholdFor(1) == MIDI_HOPO_CLASSIC_170 + MIDI_HOPO_THRESHOLD_BUFFER);
+    REQUIRE(hopoThresholdFor(7) == MIDI_HOPO_CLASSIC_170 + MIDI_HOPO_THRESHOLD_BUFFER);
 }

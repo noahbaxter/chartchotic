@@ -612,7 +612,7 @@ private:
         {
             footer.setDefaultHelpText(makeHelp({
                 key("Scroll"), dim(Help::readNavigate),
-                key("Cmd+Scroll"), dim(Help::readAdjustSpeed)
+                key(Help::speedScrollKey), dim(Help::readAdjustSpeed)
             }));
             return;
         }

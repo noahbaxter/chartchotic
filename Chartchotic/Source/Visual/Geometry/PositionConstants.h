@@ -150,8 +150,8 @@ namespace PositionConstants
     constexpr float BAR_FRETBOARD_FIT = 1.0f;            // Bar note base scale to fill fretboard polygon
     constexpr float SUSTAIN_WIDTH = 0.15f;              // Sustain width multiplier
     constexpr float SUSTAIN_OPEN_WIDTH = 0.7f;          // Open sustain width multiplier (narrower)
-    inline float LANE_WIDTH = 1.0f;                       // Lane width multiplier (mutable for debug tuning)
-    inline float LANE_OPEN_WIDTH = 0.9f;                // Open lane width multiplier (mutable for debug tuning)
+    constexpr float LANE_WIDTH = 1.0f;                  // Lane width multiplier
+    constexpr float LANE_OPEN_WIDTH = 0.9f;             // Open lane width multiplier
 
     //==============================================================================
     // Sustain Geometry Constants
@@ -508,9 +508,6 @@ namespace PositionConstants
     constexpr ElementScale GUITAR_BAR_SCALE = {1.06f, 1.10f};   // width trimmed so the open bar clears the side rails
     constexpr ElementScale DRUM_GEM_SCALE   = {0.9f, 1.035f};   // matches guitar
     constexpr ElementScale DRUM_BAR_SCALE   = {1.05f, 1.05f};
-    // Legacy single-value aliases (still referenced by NoteRenderer)
-    constexpr ElementScale GEM_SCALE = GUITAR_GEM_SCALE;
-    constexpr ElementScale BAR_SCALE = GUITAR_BAR_SCALE;
 
     //==============================================================================
     // Hit animation scales (HitScale: uniform scale, width, height)
@@ -549,18 +546,6 @@ namespace PositionConstants
             16.0f,    // barNoteHeightRatio
             2.0f      // regularNoteHeightRatio
         };
-    }
-
-    // Convenience: select by instrument
-    constexpr inline PerspectiveParams getPerspectiveParams(bool isDrums)
-    {
-        return isDrums ? getDrumPerspectiveParams() : getGuitarPerspectiveParams();
-    }
-
-    // Legacy: returns guitar params (used by code that doesn't have isDrums context)
-    constexpr inline PerspectiveParams getPerspectiveParams()
-    {
-        return getGuitarPerspectiveParams();
     }
 
 }

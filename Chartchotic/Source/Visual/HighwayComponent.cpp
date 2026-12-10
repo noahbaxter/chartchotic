@@ -12,6 +12,7 @@
 #include "../UI/ControlConstants.h"
 #include "../UI/Theme.h"
 #include "../Midi/Utils/MidiConstants.h"
+#include "../Midi/Processing/ResolverConfig.h"
 #include "../Midi/Utils/InstrumentMapper.h"
 #include "../DebugTools/Perf.h"
 #include "../Midi/Utils/GridMath.h"
@@ -223,18 +224,9 @@ void HighwayComponent::paint(juce::Graphics& g)
             {
                 bool autoHopo = !isDrumLike(activePart)
                     && state.hasProperty("autoHopo") && (bool)state["autoHopo"];
-                PPQ hopoThreshold = PPQ(0.0);
-                if (autoHopo)
-                {
-                    int ti = (int)state.getProperty("hopoThresh", HOPO_THRESHOLD_DEFAULT);
-                    switch (ti)
-                    {
-                        case 0:  hopoThreshold = MIDI_HOPO_SIXTEENTH;  break;
-                        case 2:  hopoThreshold = MIDI_HOPO_EIGHTH;     break;
-                        default: hopoThreshold = MIDI_HOPO_CLASSIC_170; break;
-                    }
-                    hopoThreshold += MIDI_HOPO_THRESHOLD_BUFFER;
-                }
+                const PPQ hopoThreshold = autoHopo
+                    ? hopoThresholdFor((int)state.getProperty("hopoThresh", HOPO_THRESHOLD_DEFAULT))
+                    : PPQ(0.0);
 
                 for (const auto& pn : ov.movePreviewNotes)
                 {

@@ -2,6 +2,7 @@
 #include "../PluginProcessor.h"
 #include "../Midi/Pipelines/ReaperMidiPipeline.h"
 #include "../Midi/Utils/MidiConstants.h"
+#include "../Midi/Processing/ResolverConfig.h"
 #include "../UI/ControlConstants.h"
 #include "../Midi/Utils/TempoTimeSignatureEventHelper.h"
 #include "../Visual/Geometry/PositionMath.h"
@@ -222,30 +223,8 @@ void FrameDataBuilder::buildReaperBatched([[maybe_unused]] HighwayFrameData& pri
     {
         auto& firstInterp = *ctx.slots[slotIndices[0]].interpreter;
 
-        TrackResolver::Config cfg;
-        cfg.part = firstInterp.instrumentPart;
-        cfg.autoHopo = (bool)firstInterp.getState().getProperty("autoHopo", false);
-        cfg.dynamics = (bool)firstInterp.getState().getProperty("dynamics");
-        cfg.proDrums = (DrumType)((int)firstInterp.getState().getProperty("drumType")) == DrumType::PRO;
-        cfg.kick2x = (bool)firstInterp.getState().getProperty("kick2x");
-        cfg.discoFlip = (bool)firstInterp.getState().getProperty("discoFlip");
-        cfg.starPower = (bool)firstInterp.getState().getProperty("starPower");
-        cfg.bemaniMode = (bool)firstInterp.getState().getProperty("bemaniMode", false);
-        cfg.discoFlipState = firstInterp.getDiscoFlipState();
-        cfg.strictHatPedalState = firstInterp.getStrictHatPedalState();
-
-        int thresholdIndex = (int)firstInterp.getState().getProperty("hopoThresh", HOPO_THRESHOLD_DEFAULT);
-        if (cfg.autoHopo)
-        {
-            switch (thresholdIndex)
-            {
-                case 0: cfg.hopoThreshold = MIDI_HOPO_SIXTEENTH;   break;
-                case 1: cfg.hopoThreshold = MIDI_HOPO_CLASSIC_170;  break;
-                case 2: cfg.hopoThreshold = MIDI_HOPO_EIGHTH;       break;
-                default: cfg.hopoThreshold = MIDI_HOPO_CLASSIC_170; break;
-            }
-            cfg.hopoThreshold += MIDI_HOPO_THRESHOLD_BUFFER;
-        }
+        const auto cfg = resolverConfigFrom(firstInterp.getState(), firstInterp.instrumentPart,
+                                            firstInterp.getDiscoFlipState(), firstInterp.getStrictHatPedalState());
 
         SharedWindow shared;
         {

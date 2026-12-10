@@ -356,22 +356,22 @@ inline bool isTuplet(int t)
     return false;
 }
 
-// The tuplet after `t`, wrapping, and the first one when `t` is off or unknown.
+// The tuplet after `t`, stopping at the last, and the first one when `t` is off or unknown.
 inline int nextTuplet(int t)
 {
     constexpr int count = (int)(sizeof(kTuplets) / sizeof(kTuplets[0]));
     for (int i = 0; i < count; ++i)
-        if (kTuplets[i] == t) return kTuplets[(i + 1) % count];
+        if (kTuplets[i] == t) return kTuplets[std::min(i + 1, count - 1)];
     return kTuplets[0];
 }
 
-// The tuplet before `t`, wrapping, and the last one when `t` is off or unknown.
+// The tuplet before `t`, stopping at the first, and the first one when `t` is off or unknown.
 inline int previousTuplet(int t)
 {
     constexpr int count = (int)(sizeof(kTuplets) / sizeof(kTuplets[0]));
     for (int i = 0; i < count; ++i)
-        if (kTuplets[i] == t) return kTuplets[(i + count - 1) % count];
-    return kTuplets[count - 1];
+        if (kTuplets[i] == t) return kTuplets[std::max(i - 1, 0)];
+    return kTuplets[0];
 }
 
 inline double stepSpacingQN(int stepDivision, int tuplet)
