@@ -16,9 +16,9 @@ Keys page lists them too, and its Edit shortcuts button opens the file.
 | Key | Action | shortcuts.ini |
 |-----|--------|---------------|
 | `W` | Write mode on/off | `toggle-write-mode` |
-| none | Read mode | `mode-read` |
-| none | Write notes | `mode-write` |
-| none | Mark phrases and sections | `mode-mark` |
+| none | Go to Read | `mode-read` |
+| none | Go to Write | `mode-write` |
+| none | Go to Mark | `mode-mark` |
 | `U` | Utility strip | `toggle-utility-strip` |
 | `Shift`+`V` | Waveform | `toggle-waveform` |
 | `M` | Zoom strip | `toggle-strip-zoom` |
