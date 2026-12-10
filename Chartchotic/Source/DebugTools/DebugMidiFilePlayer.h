@@ -7,6 +7,8 @@
 #include "../Midi/ChartTextEvent.h"
 #include "../Utils/ChartTypes.h"
 #include "../Midi/Utils/TimeConverter.h"
+#include "../Midi/Utils/TempoTimeSignatureEventHelper.h"
+#include <set>
 
 namespace DebugMidiFilePlayer
 {
@@ -58,6 +60,7 @@ inline LoadedChart loadMidiFile(const char* data, int dataSize)
 
     // --- Extract tempo/timesig from track 0 ---
     const auto* tempoTrack = midiFile.getTrack(0);
+    std::set<double> sigChanges;
     if (tempoTrack)
     {
         for (int i = 0; i < tempoTrack->getNumEvents(); ++i)
@@ -87,6 +90,7 @@ inline LoadedChart loadMidiFile(const char* data, int dataSize)
             {
                 int num, denom;
                 msg.getTimeSignatureInfo(num, denom);
+                sigChanges.insert(beatPos);
 
                 auto it = result.tempoMap.find(PPQ(beatPos));
                 if (it != result.tempoMap.end())
@@ -109,6 +113,34 @@ inline LoadedChart loadMidiFile(const char* data, int dataSize)
     // Ensure at least one tempo entry
     if (result.tempoMap.empty())
         result.tempoMap[PPQ(0.0)] = TempoTimeSignatureEvent(PPQ(0.0), 120.0, 4, 4);
+
+    // REAPER hands over each event's bar and beat; a file does not, so count them here, carrying
+    // the time signature through tempo-only events. A signature change always starts a bar.
+    {
+        int num = 4, denom = 4, measure = 0;
+        double barStart = 0.0;
+        for (auto& [ppq, ev] : result.tempoMap)
+        {
+            const double at = ppq.toDouble();
+            const double barLen = num * 4.0 / denom;
+            const int wholeBars = (int)std::floor((at - barStart) / barLen + TempoTimeSignatureEventHelper::beatTick);
+            measure += wholeBars;
+            barStart += wholeBars * barLen;
+            if (sigChanges.count(at) > 0)
+            {
+                if (at - barStart > TempoTimeSignatureEventHelper::beatTick) { ++measure; barStart = at; }
+                num = ev.timeSigNumerator;
+                denom = ev.timeSigDenominator;
+            }
+            else
+            {
+                ev.timeSigNumerator = num;
+                ev.timeSigDenominator = denom;
+            }
+            ev.measurePos = measure;
+            ev.beatPos = (at - barStart) / (4.0 / denom);
+        }
+    }
 
     // --- Detect which instrument parts exist ---
     // Detect instrument parts, order matches Part enum / display priority

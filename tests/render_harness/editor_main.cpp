@@ -27,9 +27,13 @@
 //     --view V           notes | phrase | sections | tempo
 //     --strip 0|1         utility strip shown (default 1)
 //     --strip-view S N    the strip's view starting at QN S and spanning N QN, follow off
+//     --strip-follow      with --strip-view, follow stays on
+//     --song NAME         one song over the whole chart, named as a REAPER EVENTS item would be
 //     --set KEY=VALUE     a property on the plugin's state tree before the editor opens (repeatable);
 //                         CHILD/KEY=VALUE sets it on a child tree (view/beatLines.strip=0)
 //     --frames N          frames stepped before the snapshot (default 4)
+//     --play QN           play from QN before --beat up to it and snapshot mid-playback, so hit
+//                         animations are live
 //     --picker-parts A,B  the header's part picker in multi-select, as REAPER discovery fills it
 //     --picker-on A,B     which of those are switched on (default: all)
 //     --picker-diffs XH   the difficulty picker in multi-select, these difficulties on
@@ -51,6 +55,24 @@
 class EditorRenderHarness
 {
 public:
+    static inline double loadedLengthQN = 0.0;
+    static inline SongList song;
+    static inline bool haveSong = false;
+
+    // One song over the whole chart, as a REAPER EVENTS item names it. Standalone hands the strip
+    // no songs each frame, so this is handed again after every frame.
+    static void setSong(const juce::String& name)
+    {
+        if (name.isEmpty()) return;
+        song.buildFromSpans({ { 0.0, loadedLengthQN, name } });
+        haveSong = true;
+    }
+
+    static void applySong(ChartchoticAudioProcessorEditor& ed)
+    {
+        if (haveSong) ed.utilityStrip.setSongs(&song);
+    }
+
     // Loads as the standalone chart picker does, then keeps only the named parts' highways, in
     // the order given. An empty list keeps every part the file has. Hands back the chart's tempo
     // map, which standalone itself ignores, for laying audio out under the notes.
@@ -79,6 +101,7 @@ public:
             file.loadFileAsData(data);
             auto chart = DebugMidiFilePlayer::loadMidiFile((const char*)data.getData(), (int)data.getSize());
             tempoOut = chart.tempoMap;
+            loadedLengthQN = chart.lengthInBeats;
 
             juce::StringArray found;
             for (auto p : chart.foundParts) found.add(getPartDisplayName(p));
@@ -140,11 +163,11 @@ public:
 
     // Where the strip's view sits and how much it spans, in QN, as scrolling and zooming it
     // would leave it. A span of 0 leaves the view as it opens.
-    static void setStripView(ChartchoticAudioProcessorEditor& ed, double startQN, double spanQN)
+    static void setStripView(ChartchoticAudioProcessorEditor& ed, double startQN, double spanQN, bool follow)
     {
         if (spanQN <= 0.0) return;
         auto& strip = ed.utilityStrip;
-        strip.followSetting = false;
+        strip.followSetting = follow;
         strip.viewSpanQN = spanQN;
         strip.viewStartQN = startQN;
     }
@@ -394,7 +417,27 @@ public:
         for (int i = 0; i < frames; ++i)
         {
             ed.onFrame();
+            applySong(ed);
             juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
+        }
+    }
+
+    // Real-time playback, so notes cross the strikeline and fire their hit animations.
+    // Peaks are re-handed after every frame, since the editor repoints them at REAPER's empty pool.
+    static void playUpTo(ChartchoticAudioProcessorEditor& ed, double qn, double leadQN,
+                         const Waveform::Peaks* peaks)
+    {
+        if (leadQN <= 0.0) return;
+        auto& pc = ed.debug.playbackController;
+        setBeat(ed, qn - leadQN);
+        pc.setPlaying(true);
+        ed.audioProcessor.isPlaying = true;
+        while (pc.getCurrentPPQ().toDouble() < qn)
+        {
+            ed.onFrame();
+            applySong(ed);
+            if (peaks != nullptr) setWaveformPeaks(ed, *peaks);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(10);
         }
     }
 };
@@ -419,8 +462,9 @@ int main(int argc, char** argv)
     bool keepPitch = true;
     int w = 1200, h = 760, frames = 4;
     float scale = 2.0f;
-    double beat = 0.0, stripStart = 0.0, stripSpan = 0.0;
-    bool write = false, edit = false, strip = true, flam = false, reaperUi = false;
+    double beat = 0.0, stripStart = 0.0, stripSpan = 0.0, playLead = 0.0;
+    bool write = false, edit = false, strip = true, flam = false, reaperUi = false, stripFollow = false;
+    juce::String songName;
     juce::String audioPath;
     std::vector<std::pair<juce::String, juce::String>> sets;
 
@@ -444,6 +488,9 @@ int main(int argc, char** argv)
         else if (a == "--view")   view = next();
         else if (a == "--strip")  strip = next().getIntValue() != 0;
         else if (a == "--frames") frames = next().getIntValue();
+        else if (a == "--play")   playLead = next().getDoubleValue();
+        else if (a == "--strip-follow") stripFollow = true;
+        else if (a == "--song")   songName = next();
         else if (a == "--picker-parts") pickerFound.addTokens(next(), ",", "");
         else if (a == "--picker-on")    pickerOn.addTokens(next(), ",", "");
         else if (a == "--picker-diffs") pickerDiffs = next();
@@ -486,7 +533,8 @@ int main(int argc, char** argv)
     if (chart.isNotEmpty()) EditorRenderHarness::loadChart(*editor, chart, parts, asPart, tempo);
     EditorRenderHarness::setBeat(*editor, beat);
     EditorRenderHarness::setStrip(*editor, strip);
-    EditorRenderHarness::setStripView(*editor, stripStart, stripSpan);
+    EditorRenderHarness::setSong(songName);
+    EditorRenderHarness::setStripView(*editor, stripStart, stripSpan, stripFollow);
     EditorRenderHarness::setWrite(*editor, write, edit, view);
     EditorRenderHarness::setPickers(*editor, pickerFound, pickerOn, pickerDiffs);
     EditorRenderHarness::setFlam(*editor, flam);
@@ -501,6 +549,7 @@ int main(int argc, char** argv)
     }
     EditorRenderHarness::step(*editor, frames);
     if (audioPath.isNotEmpty()) EditorRenderHarness::setWaveformPeaks(*editor, peaks);
+    EditorRenderHarness::playUpTo(*editor, beat, playLead, audioPath.isNotEmpty() ? &peaks : nullptr);
     EditorRenderHarness::setSpeed(*editor, speed, keepPitch);
     EditorRenderHarness::openMenu(*editor, openWhich);
     EditorRenderHarness::hover(*editor, hoverWhich);
