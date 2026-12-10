@@ -5,15 +5,16 @@
 #include "Theme.h"
 #include "HelpText.h"
 #include "ControlConstants.h"
-#include "Controls/TintedIcon.h"
+#include "Controls/HoverHelp.h"
 #include "../Editor/Shortcuts.h"
 
 // The menu's Keys page: every shortcut and what it is bound to, read only. The keys are changed
-// in shortcuts.ini, which the row on top reveals.
-class KeysPanel : public juce::Component, public juce::SettableTooltipClient
+// in shortcuts.ini, which the button on top opens; hovering a command shows its line there.
+class KeysPanel : public juce::Component
 {
 public:
-    KeysPanel() { setTooltip(Help::openShortcutsFolder); }
+    // Where a hovered command's shortcuts.ini line goes: the footer.
+    HelpSink* help = nullptr;
 
     // Re-read each time the page shows, so an edit to the file is on it straight away.
     void refresh()
@@ -26,7 +27,7 @@ public:
             Group group { writeMode ? "Write mode" : "Anywhere", {} };
             for (const auto& c : Shortcuts::commands())
                 if (c.requiresWriteMode == writeMode)
-                    group.rows.push_back({ c.description, shortcuts.chordsFor(c.command) });
+                    group.rows.push_back({ c.id, c.description, shortcuts.chordsFor(c.command) });
             groups.push_back(std::move(group));
         }
         repaint();
@@ -35,73 +36,82 @@ public:
     void setScale(float s) { if (s != scale) { scale = s; repaint(); } }
 
     // The groups sit side by side, so the page is as tall as the longest.
-    int preferredHeight() const
-    {
-        size_t rows = 0;
-        for (const auto& group : groups) rows = std::max(rows, group.rows.size());
-        return juce::roundToInt(px(folderRowRef + groupTopRef + headRef) + px(rowRef) * (float)rows);
-    }
+    int preferredHeight() const { return juce::roundToInt(listBottom()); }
 
     void paint(juce::Graphics& g) override
     {
-        const int columns = juce::jmax(1, (int)groups.size());
-        const float w = ((float)getWidth() - px(columnGapRef) * (float)(columns - 1)) / (float)columns;
-        const auto folderRow = folderArea();
-        const auto ink = juce::Colour(folderHot ? Theme::textWhite : Theme::menuText);
-        const float icon = px(folderIconRef);
-        folderIcon.draw(g, juce::Rectangle<float>(icon, icon).withCentre({ icon * 0.5f, folderRow.getCentreY() }), ink);
-        g.setColour(ink);
+        const auto button = editButtonArea();
+        g.setColour(juce::Colour(editHot ? Theme::menuTabHot : Theme::menuTab));
+        g.fillRoundedRectangle(button, px(keyCornerRef));
+        g.setColour(juce::Colour(editHot ? Theme::textWhite : Theme::menuText));
         g.setFont(Theme::menuFont(rowFontRef, scale));
-        g.drawText(Shortcuts::file().getFileName(), folderRow.withTrimmedLeft(icon + px(folderGapRef)),
-                   juce::Justification::centredLeft, false);
+        g.drawText(editLabel, button, juce::Justification::centred, false);
 
         for (size_t col = 0; col < groups.size(); ++col)
         {
             const auto& group = groups[col];
-            const float x = (float)col * (w + px(columnGapRef));
-            float y = folderRow.getBottom() + px(groupTopRef);
-            g.setFont(Theme::menuFont(captionFontRef, scale).withExtraKerningFactor(captionKerning));
-            g.setColour(juce::Colour(Theme::menuCaption));
-            g.drawText(juce::String(group.title).toUpperCase(), juce::Rectangle<float>(x, y, w, px(headRef)),
-                       juce::Justification::centredLeft, false);
-            y += px(headRef);
+            paintCaption(g, group.title, columnX((int)col), listTop(), columnW());
 
-            for (const auto& row : group.rows)
+            for (size_t i = 0; i < group.rows.size(); ++i)
             {
-                const juce::Rectangle<float> area(x, y, w, px(rowRef));
+                const auto& row = group.rows[i];
+                const auto area = rowArea((int)col, (int)i);
+                if (hovered == RowRef { (int)col, (int)i })
+                {
+                    g.setColour(juce::Colour(Theme::menuPicked));
+                    g.fillRoundedRectangle(area.expanded(px(rowHighlightPadRef), 0.0f), px(keyCornerRef));
+                }
                 const float keysLeft = paintKeys(g, area, row.keys);
                 g.setFont(Theme::menuFont(rowFontRef, scale));
                 g.setColour(juce::Colour(Theme::menuText));
                 g.drawText(row.description, area.withRight(keysLeft - px(keyGapRef)),
                            juce::Justification::centredLeft, true);
-                y += px(rowRef);
             }
         }
     }
 
-    void mouseMove(const juce::MouseEvent& e) override { setFolderHot(folderArea().contains(e.position)); }
-    void mouseExit(const juce::MouseEvent&) override  { setFolderHot(false); }
-
-    void mouseUp(const juce::MouseEvent& e) override
+    void mouseMove(const juce::MouseEvent& e) override
     {
-        if (folderArea().contains(e.position))
-            Shortcuts::file().revealToUser();
+        setEditHot(editButtonArea().contains(e.position));
+        setHovered(rowAt(e.position));
     }
 
-    juce::String getTooltip() override { return folderHot ? SettableTooltipClient::getTooltip() : juce::String(); }
+    void mouseExit(const juce::MouseEvent&) override
+    {
+        setEditHot(false);
+        setHovered({});
+    }
+
+    // Opens the file in the system's editor for it, or shows it in its folder when nothing is set
+    // to open .ini files.
+    void mouseUp(const juce::MouseEvent& e) override
+    {
+        if (!editButtonArea().contains(e.position)) return;
+        Shortcuts::get().reloadIfChanged();   // writes the file out if it is missing
+        const auto f = Shortcuts::file();
+        if (!f.startAsProcess()) f.revealToUser();
+    }
 
 private:
-    struct Row { juce::String description; juce::StringArray keys; };
-    struct Group { const char* title; std::vector<Row> rows; };
+    friend class EditorRenderHarness;
 
-    static constexpr float folderRowRef = 26.0f;
-    static constexpr float folderIconRef = 16.0f;
-    static constexpr float folderGapRef = 8.0f;
+    struct Row { juce::String id; juce::String description; juce::StringArray keys; };
+    struct Group { const char* title; std::vector<Row> rows; };
+    struct RowRef
+    {
+        int column = -1, index = -1;
+        bool operator==(const RowRef& o) const { return column == o.column && index == o.index; }
+        bool operator!=(const RowRef& o) const { return !(*this == o); }
+    };
+
+    static constexpr float editRowRef = 26.0f;
+    static constexpr float editPadXRef = 10.0f;
     static constexpr float groupTopRef = 10.0f;
     static constexpr float columnGapRef = 24.0f;
     static constexpr float headRef = 18.0f;
     static constexpr float rowRef = 20.0f;
     static constexpr float rowFontRef = 12.0f;
+    static constexpr float rowHighlightPadRef = 4.0f;
     static constexpr float keyFontRef = 11.0f;
     static constexpr float keyPadXRef = 5.0f;
     static constexpr float keyPadYRef = 2.0f;
@@ -110,21 +120,71 @@ private:
     static constexpr float captionFontRef = 10.0f;
     static constexpr float captionKerning = 0.15f;
 
+    static constexpr const char* editLabel = "Edit shortcuts";
+
     float scale = 1.0f;
-    bool folderHot = false;
+    bool editHot = false;
+    RowRef hovered;
     std::vector<Group> groups;
-    TintedIcon folderIcon { BinaryData::icon_folder_svg, BinaryData::icon_folder_svgSize };
 
     float px(float ref) const { return ref * scale; }
 
-    juce::Rectangle<float> folderArea() const
+    int columns() const { return juce::jmax(1, (int)groups.size()); }
+    float columnW() const { return ((float)getWidth() - px(columnGapRef) * (float)(columns() - 1)) / (float)columns(); }
+    float columnX(int col) const { return (float)col * (columnW() + px(columnGapRef)); }
+    float listTop() const { return px(editRowRef + groupTopRef); }
+    float rowsTop() const { return listTop() + px(headRef); }
+
+    juce::Rectangle<float> rowArea(int col, int i) const
     {
-        const auto font = Theme::menuFont(rowFontRef, scale);
-        const float textW = font.getStringWidthFloat(Shortcuts::file().getFileName());
-        return { 0.0f, 0.0f, px(folderIconRef + folderGapRef) + textW, px(folderRowRef) };
+        return { columnX(col), rowsTop() + px(rowRef) * (float)i, columnW(), px(rowRef) };
     }
 
-    void setFolderHot(bool h) { if (h != folderHot) { folderHot = h; repaint(); } }
+    float listBottom() const
+    {
+        size_t rows = 0;
+        for (const auto& group : groups) rows = std::max(rows, group.rows.size());
+        return rowsTop() + px(rowRef) * (float)rows;
+    }
+
+    RowRef rowAt(juce::Point<float> p) const
+    {
+        for (int col = 0; col < (int)groups.size(); ++col)
+            for (int i = 0; i < (int)groups[(size_t)col].rows.size(); ++i)
+                if (rowArea(col, i).contains(p)) return { col, i };
+        return {};
+    }
+
+    void setHovered(RowRef r)
+    {
+        if (r == hovered) return;
+        hovered = r;
+        repaint();
+        if (help == nullptr) return;
+        if (r.column < 0)
+        {
+            if (help->clear) help->clear();
+            return;
+        }
+        const auto& row = groups[(size_t)r.column].rows[(size_t)r.index];
+        if (help->show) help->show(Help::keysRow(row.id, row.keys.joinIntoString(", ")));
+    }
+
+    void paintCaption(juce::Graphics& g, const juce::String& text, float x, float y, float w)
+    {
+        g.setFont(Theme::menuFont(captionFontRef, scale).withExtraKerningFactor(captionKerning));
+        g.setColour(juce::Colour(Theme::menuCaption));
+        g.drawText(text.toUpperCase(), juce::Rectangle<float>(x, y, w, px(headRef)),
+                   juce::Justification::centredLeft, false);
+    }
+
+    juce::Rectangle<float> editButtonArea() const
+    {
+        const float textW = Theme::menuFont(rowFontRef, scale).getStringWidthFloat(editLabel);
+        return { 0.0f, 0.0f, textW + px(editPadXRef) * 2.0f, px(editRowRef) };
+    }
+
+    void setEditHot(bool h) { if (h != editHot) { editHot = h; repaint(); } }
 
     // Right to left from the row's end, each key in its own badge as the footer draws them.
     // Answers where the leftmost badge starts.

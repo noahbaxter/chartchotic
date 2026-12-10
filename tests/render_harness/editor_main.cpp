@@ -39,7 +39,8 @@
 //                         and the waveform panel show a sample project's tracks
 //     --hover NAME        a control's footer help, as hovering it shows: metronome, speed,
 //                         calibration, discovery, hopo, waveform, focus, gain, mode, bar,
-//                         division, tuplet, flam
+//                         division, tuplet, flam, or keys:COLUMN:ROW for a command on the Keys
+//                         page (with --open keys)
 //     --speed RATE       REAPER's playrate as the header shows it (REAPER-only, so faked here)
 //     --no-keep-pitch     with --speed, keep pitch off
 
@@ -207,6 +208,13 @@ public:
         if (which.isEmpty()) return;
         auto& tb = ed.toolbar;
         auto& ws = tb.getWriteSubToolbar();
+        // keys:COLUMN:ROW, a command on the open Keys page.
+        if (which.startsWith("keys:"))
+        {
+            auto parts = juce::StringArray::fromTokens(which, ":", {});
+            tb.keysPanel.setHovered({ parts[1].getIntValue(), parts[2].getIntValue() });
+            return;
+        }
         const std::map<juce::String, juce::Component*> targets {
             { "metronome", &tb.metronomeButton }, { "speed", &tb.speedSlider },
             { "calibration", &tb.syncOffsetStepper }, { "discovery", &tb.trackDiscoveryToggle },

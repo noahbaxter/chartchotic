@@ -69,14 +69,15 @@ const std::vector<Shortcuts::Command>& Shortcuts::commands()
     // whole time you are charting.
     static const std::vector<Command> table = {
         { "toggle-write-mode",    WriteCommand::ToggleWriteMode,    "W",                 false, Help::cmdToggleWriteMode },
-        { "read-mode",            WriteCommand::ModeRead,           "1",                 false, Help::cmdModeRead },
-        { "write-mode",           WriteCommand::ModeWrite,          "2",                 false, Help::cmdModeWrite },
-        { "mark-mode",            WriteCommand::ModeMark,           "3",                 false, Help::cmdModeMark },
+        // Unbound: the obvious keys clash with REAPER's own. Bind them in the file if wanted.
+        { "mode-read",            WriteCommand::ModeRead,           "",                  false, Help::cmdModeRead },
+        { "mode-write",           WriteCommand::ModeWrite,          "",                  false, Help::cmdModeWrite },
+        { "mode-mark",            WriteCommand::ModeMark,           "",                  false, Help::cmdModeMark },
         { "toggle-edit-mode",     WriteCommand::ToggleSubMode,      "Q",                 true,  Help::cmdToggleEditMode },
         { "toggle-lane-tool",     WriteCommand::ToggleLaneTool,     "R",                 true,  Help::cmdToggleLaneTool },
         { "toggle-snap",          WriteCommand::ToggleSnap,         "E",                 true,  Help::cmdToggleSnap },
         { "toggle-tuplet",        WriteCommand::ToggleTuplet,       "T",                 true,  Help::cmdToggleTuplet },
-        { "cycle-tuplet",         WriteCommand::CycleTuplet,        "Shift+T",           true,  Help::cmdCycleTuplet },
+        { "cycle-tuplet",         WriteCommand::CycleTuplet,        "Ctrl+T",            true,  Help::cmdCycleTuplet },
         { "previous-tuplet",      WriteCommand::PreviousTuplet,     "Ctrl+Shift+T",      true,  Help::cmdPreviousTuplet },
         { "note-type-1",          WriteCommand::ModifierSlot1,      "A",                 true,  Help::cmdNoteType1 },
         { "note-type-2",          WriteCommand::ModifierSlot2,      "S",                 true,  Help::cmdNoteType2 },
@@ -214,19 +215,9 @@ void Shortcuts::loadFromText(const juce::String& text, juce::StringArray* errors
 juce::String Shortcuts::defaultFileText()
 {
     juce::String out;
-    out << "; Chartchotic keyboard shortcuts\n"
-        << ";\n"
-        << "; command = key, another key\n"
-        << ";\n"
-        << "; Modifiers are Shift, Ctrl, Alt and Cmd, joined with +, as in Shift+T. Named keys are\n"
-        << "; Space, Delete, Backspace, Escape, Return, Tab, Left, Right, Up, Down, Home, End,\n"
-        << "; PageUp, PageDown and F1 to F12. Anything else is the character itself.\n"
-        << "; Leave the right side empty to unbind a command. A command missing from this file\n"
-        << "; keeps its default. Changes apply the next time you press a key.\n";
-
+    out << "; command = key. Modifiers: Ctrl, Alt, Shift, Cmd, as in Ctrl+Shift+T.\n\n";
     for (const auto& c : commands())
-        out << "\n; " << c.description << (c.requiresWriteMode ? Help::writeModeSuffix : "") << "\n"
-            << c.id << " = " << c.defaultKeys << "\n";
+        out << c.id << " = " << c.defaultKeys << "\n";
     return out;
 }
 
@@ -283,10 +274,11 @@ std::optional<Shortcuts::Chord> Shortcuts::parseChord(const juce::String& text)
 
 juce::String Shortcuts::chordText(const Chord& chord)
 {
+    // The order both platforms print them in: Ctrl+Alt+Shift, then Cmd last as the Mac does.
     juce::String out;
-    if (chord.modifiers & ModifierFlags::Shift) out << "Shift+";
     if (chord.modifiers & ModifierFlags::Ctrl)  out << "Ctrl+";
     if (chord.modifiers & ModifierFlags::Alt)   out << "Alt+";
+    if (chord.modifiers & ModifierFlags::Shift) out << "Shift+";
     if (chord.modifiers & ModifierFlags::Cmd)   out << "Cmd+";
 
     for (const auto& n : kNamedKeys)

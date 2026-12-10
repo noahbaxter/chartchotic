@@ -248,7 +248,7 @@ TEST_CASE("LaneMath - only the shared markers have a kind to pick", "[authoring_
     REQUIRE(modifierSlotsFor(RenderType::FIVE_FRET, false).size() == 4);
 }
 
-TEST_CASE("Tuplets - odd values 3 to 19, cycled in order and wrapping", "[authoring_config]")
+TEST_CASE("Tuplets - odd values 3 to 19, stepped in order and stopping at the ends", "[authoring_config]")
 {
     for (int t = 0; t <= 20; ++t)
         REQUIRE(isTuplet(t) == (t >= 3 && t % 2 == 1 && t <= 19));
@@ -256,12 +256,11 @@ TEST_CASE("Tuplets - odd values 3 to 19, cycled in order and wrapping", "[author
     REQUIRE(nextTuplet(0)  == 3);    // off turns on
     REQUIRE(nextTuplet(3)  == 5);
     REQUIRE(nextTuplet(17) == 19);
-    REQUIRE(nextTuplet(19) == 3);
+    REQUIRE(nextTuplet(19) == 19);   // stops at the top
     REQUIRE(nextTuplet(4)  == 3);    // not a tuplet, so start over
 
-    REQUIRE(previousTuplet(0)  == 19);   // off turns on, from the top
+    REQUIRE(previousTuplet(0)  == 3);    // off turns on
     REQUIRE(previousTuplet(5)  == 3);
-    REQUIRE(previousTuplet(3)  == 19);
-    for (int t : kTuplets)
-        REQUIRE(previousTuplet(nextTuplet(t)) == t);
+    REQUIRE(previousTuplet(19) == 17);
+    REQUIRE(previousTuplet(3)  == 3);    // stops at the bottom
 }

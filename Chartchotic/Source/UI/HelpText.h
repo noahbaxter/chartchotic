@@ -16,7 +16,6 @@ inline constexpr const char* playbackSpeed = "Playback speed";
 inline constexpr const char* metronomeLevel = "Metronome level";
 inline constexpr const char* noteSoundsLevel = "Note sounds level";
 inline constexpr const char* showBackground = "Show background";
-inline constexpr const char* openShortcutsFolder = "Open shortcuts folder";
 inline constexpr const char* waveform = "Waveform";
 inline constexpr const char* drawOrSelect = "Draw or select";
 inline constexpr const char* snapName = "Snap";
@@ -38,6 +37,12 @@ inline constexpr const char* waveformFocus = "Splits lows, mids and highs so kic
 
 // --- Footer, mode help ---
 inline constexpr const char* readNavigate = "scroll";
+// JUCE reads Ctrl as Command off the Mac, so the same gesture is named for each.
+#if JUCE_MAC
+inline constexpr const char* speedScrollKey = "Cmd+Scroll";
+#else
+inline constexpr const char* speedScrollKey = "Ctrl+Scroll";
+#endif
 inline constexpr const char* readAdjustSpeed = "note speed";
 inline constexpr const char* drawPlaceStamp = "stamp";
 inline constexpr const char* drawPaint = "paint";
@@ -61,7 +66,7 @@ inline constexpr const char* trill = "Drag writes a trill across two lanes";
 inline constexpr const char* snap = "Snap to grid";
 inline constexpr const char* gridDivision = "Grid size";
 inline constexpr const char* gridScroll = "Alt+Scroll";
-inline constexpr const char* tuplet = "Tuplet on/off, then step through 3 to 19 and back";
+inline constexpr const char* tuplet = "Tuplet on/off, then step up or down through 3 to 19";
 inline constexpr const char* guitarForce = "Force HOPO, strum or tap";
 inline constexpr const char* drumDynamics = "Ghost or accent hit";
 inline constexpr const char* tomCymbal = "Tom or cymbal (PRO drums)";
@@ -96,6 +101,12 @@ inline constexpr const char* shortcutsExpectedEquals = "expected command = key";
 inline juce::String shortcutsUnknownCommand(const juce::String& id) { return "unknown command '" + id + "'"; }
 inline juce::String shortcutsUnknownKey(const juce::String& key) { return "unknown key '" + key + "'"; }
 
+// --- Keys page ---
+inline HelpText keysRow(const juce::String& id, const juce::String& keys)
+{
+    return { dim("In shortcuts.ini"), key(id + " = " + keys) };
+}
+
 // --- Shortcuts, on the Keys page and in shortcuts.ini ---
 inline constexpr const char* cmdToggleWriteMode = "Write mode on/off";
 inline constexpr const char* cmdToggleEditMode = "Draw or select";
@@ -126,7 +137,6 @@ inline constexpr const char* cmdPreviousChart = "Previous song";
 inline constexpr const char* cmdNextChart = "Next song";
 inline constexpr const char* cmdToggleMetronome = "Metronome";
 inline constexpr const char* cmdToggleNoteSounds = "Note sounds";
-inline constexpr const char* writeModeSuffix = " (write mode)";
 
 // --- Export window, popups ---
 inline constexpr const char* exportProDrums = "Forces pro drums, even with no tom markers";
