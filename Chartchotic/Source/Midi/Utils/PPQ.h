@@ -27,10 +27,12 @@ public:
     // Arithmetic operations
     PPQ operator+(const PPQ &other) const { return PPQ(scaledValue + other.scaledValue); }
     PPQ operator-(const PPQ &other) const { return PPQ(scaledValue - other.scaledValue); }
-    PPQ operator+(double ppq) const { return PPQ(scaledValue + std::llround(ppq * PPQ_RESOLUTION)); }
-    PPQ operator-(double ppq) const { return PPQ(scaledValue - std::llround(ppq * PPQ_RESOLUTION)); }
-    PPQ operator*(double ppq) const { return PPQ(std::llround(scaledValue * ppq)); }
-    PPQ operator/(double ppq) const { return PPQ(std::llround(scaledValue / ppq)); }
+    // llround gives long long, which is not int64_t on Linux (long), so it matches no
+    // constructor exactly there; the cast keeps every platform on the int64_t one.
+    PPQ operator+(double ppq) const { return PPQ(static_cast<int64_t>(scaledValue + std::llround(ppq * PPQ_RESOLUTION))); }
+    PPQ operator-(double ppq) const { return PPQ(static_cast<int64_t>(scaledValue - std::llround(ppq * PPQ_RESOLUTION))); }
+    PPQ operator*(double ppq) const { return PPQ(static_cast<int64_t>(std::llround(scaledValue * ppq))); }
+    PPQ operator/(double ppq) const { return PPQ(static_cast<int64_t>(std::llround(scaledValue / ppq))); }
 
     // Comparison operators
     bool operator<(const PPQ &other) const { return scaledValue < other.scaledValue; }
