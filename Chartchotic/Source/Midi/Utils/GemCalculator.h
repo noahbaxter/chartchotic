@@ -5,7 +5,7 @@
     Created: 18 Oct 2024
     Author:  Noah Baxter
 
-    Pure gem type resolvers — no locks, no noteStateMapArray access.
+    Pure gem type resolvers, no locks, no noteStateMapArray access.
     Used by TrackResolver with pre-extracted modifier state.
 
   ==============================================================================

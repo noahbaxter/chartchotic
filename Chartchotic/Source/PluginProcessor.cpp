@@ -18,6 +18,15 @@
 #include "Midi/Discovery/ReaperGlobalDiscovery.h"
 #include "Midi/Discovery/ManualDiscovery.h"
 #include "Midi/Providers/ReaperTrackNoteProvider.h"
+#include "Host/PlayRateMath.h"
+
+namespace
+{
+    constexpr double MONITOR_FALLBACK_BPM = 120.0;
+    // A measured rate this far outside the speed control's range is a seek or a loop, not playback.
+    constexpr double MONITOR_RATE_FLOOR   = PlayRateMath::kMin * 0.8;
+    constexpr double MONITOR_RATE_CEILING = PlayRateMath::kMax + 0.5;
+}
 
 //==============================================================================
 ChartchoticAudioProcessor::ChartchoticAudioProcessor()
@@ -74,6 +83,9 @@ void ChartchoticAudioProcessor::initializeDefaultState()
     state.setProperty("showBars", DEFAULT_SHOW_BARS, nullptr);
     state.setProperty("showSustains", DEFAULT_SHOW_SUSTAINS, nullptr);
     state.setProperty("showLanes", DEFAULT_SHOW_LANES, nullptr);
+    state.setProperty("showFills", DEFAULT_SHOW_FILLS, nullptr);
+    state.setProperty("showBre", DEFAULT_SHOW_BRE, nullptr);
+    state.setProperty("showActivation", DEFAULT_SHOW_ACTIVATION, nullptr);
     state.setProperty("showGridlines", DEFAULT_SHOW_GRIDLINES, nullptr);
     state.setProperty("showTrack", DEFAULT_SHOW_TRACK, nullptr);
     state.setProperty("showLaneSeparators", DEFAULT_SHOW_LANE_SEPARATORS, nullptr);
@@ -162,16 +174,23 @@ void ChartchoticAudioProcessor::createInstrumentSession()
         return;
 
     auto noteProvider = std::make_unique<ReaperTrackNoteProvider>(reaperMidiProvider);
-    auto discovery = std::make_unique<ReaperGlobalDiscovery>(reaperMidiProvider.getReaperGetFunc());
+    auto discovery = std::make_unique<ReaperGlobalDiscovery>(reaperMidiProvider.getReaperGetFunc(),
+                                                             &partMap);
 
     instrumentSession = std::make_unique<InstrumentSession>(std::move(discovery), std::move(noteProvider));
     instrumentSession->discover();
+}
+
+void ChartchoticAudioProcessor::rediscoverParts()
+{
+    if (instrumentSession) instrumentSession->discover();
 }
 
 // MANUAL OVERRIDES
 void ChartchoticAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     setLatencyInSeconds(latencyInSeconds);
+    monitor.prepare(sampleRate);
 }
 
 void ChartchoticAudioProcessor::releaseResources()
@@ -259,6 +278,24 @@ void ChartchoticAudioProcessor::processBlock(juce::AudioBuffer<float> &buffer, j
                                            getSampleRate());
         }
     }
+
+    // Tempo is taken as constant across the block; the monitor's fire window covers a tempo
+    // change inside it. The rate is measured off how far the playhead really moved when it can
+    // be, because the reported tempo knows nothing of REAPER's playrate.
+    const double bpm = positionInfo->getBpm().orFallback(MONITOR_FALLBACK_BPM);
+    const double sampleRate = getSampleRate();
+    double ppqPerSample = sampleRate > 0.0 ? bpm / 60.0 / sampleRate : 0.0;
+    const double ppqNow = playheadPositionInPPQ.toDouble();
+    if (isPlaying && monitorWasPlaying && monitorLastSamples > 0)
+    {
+        const double measured = (ppqNow - monitorLastPPQ) / monitorLastSamples;
+        if (measured > ppqPerSample * MONITOR_RATE_FLOOR && measured < ppqPerSample * MONITOR_RATE_CEILING)
+            ppqPerSample = measured;
+    }
+    monitorLastPPQ = ppqNow;
+    monitorLastSamples = buffer.getNumSamples();
+    monitorWasPlaying = isPlaying;
+    monitor.render(buffer, ppqNow, ppqPerSample, isPlaying);
 }
 //==============================================
 // Stock JUCE
@@ -336,7 +373,7 @@ void ChartchoticAudioProcessor::changeProgramName (int index, const juce::String
 void ChartchoticAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
 #ifdef DEBUG
-    // Don't persist state in debug standalone — always start fresh for testing
+    // Don't persist state in debug standalone, always start fresh for testing
     if (wrapperType == wrapperType_Standalone) return;
 #endif
 
@@ -351,7 +388,7 @@ void ChartchoticAudioProcessor::getStateInformation (juce::MemoryBlock& destData
 void ChartchoticAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
 #ifdef DEBUG
-    // Don't restore state in debug standalone — always use defaults for testing
+    // Don't restore state in debug standalone, always use defaults for testing
     if (wrapperType == wrapperType_Standalone) return;
 #endif
 
@@ -474,8 +511,11 @@ void ChartchoticAudioProcessor::requestTimelinePositionChange(PPQ newPosition)
         // Use REAPER's SetEditCurPos to move the edit cursor
         if (auto* reaper_SetEditCurPos = (void(*)(double, bool, bool))getReaperApi("SetEditCurPos"))
         {
+            // seekplay, the third argument, is what makes a click land while the transport
+            // is running: without it the edit cursor moves and playback carries on from
+            // wherever it already was.
             double timeInSeconds = reaperMidiProvider.ppqToTime(newPosition.toDouble());
-            reaper_SetEditCurPos(timeInSeconds, true, false);
+            reaper_SetEditCurPos(timeInSeconds, true, true);
         }
     }
     // For non-REAPER hosts, we can't directly control playback position

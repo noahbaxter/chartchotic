@@ -2,7 +2,7 @@
   ==============================================================================
 
     MidiTrack.h
-    Raw MIDI data for one track — notes + text events + lock.
+    Raw MIDI data for one track, notes + text events + lock.
 
   ==============================================================================
 */

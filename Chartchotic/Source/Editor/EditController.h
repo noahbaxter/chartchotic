@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include "AuthoringControllerBase.h"
+#include "SelectionMath.h"
 
 class EditController : public AuthoringControllerBase
 {
@@ -21,11 +22,15 @@ public:
     const std::vector<SelectedNote>& getSelection() const { return selection; }
     MidiWriter::NoteInfo lookupNote(int trackIdx, double qn, int pitch) { return findNote(trackIdx, qn, pitch); }
     uint32_t markerMaskAt(int trackIdx, double qn, int lane) { return captureMarkerMask(trackIdx, qn, lane); }
-    Gem capturedGem(int lane, int velocity, uint32_t mask) const { return resolveCapturedGem(lane, velocity, mask); }
 
     void applyDrumDynamicToSelection(DrumDynamic dynamic);
     void applyGuitarForceToSelection(GuitarForce force);
     void applyCymbalModeToSelection(bool cymbal);
+    void applyFlamModeToSelection(bool flam);
+
+    // Read off the parsed notes rather than through the writer, which would scan the take once
+    // per selected note.
+    SelectionKinds selectionKinds() const;
 
 private:
     enum class DragMode { Idle, Marquee, Moving };
@@ -38,6 +43,8 @@ private:
     void handleSelectAt       (const AuthoringPoint& p);
     void handleContinueMarquee(const AuthoringPoint& p);
     void handleCommitMarquee  (const AuthoringPoint& p);
+    void commitToggleSelection(const AuthoringPoint& p);
+    std::vector<SelectedNote> notesInMarquee(int trackIdx);
     void handleContinueMove   (const AuthoringPoint& p);
     void handleCommitMove     (const AuthoringPoint& p);
     void handleDoubleClick    (const AuthoringPoint& p);
@@ -59,6 +66,13 @@ private:
     // Marquee state
     juce::Point<float> marqueeScreenStart;
     MarqueeRect marqueeRect;
+
+    // Shift-selection: the selection as it stood at the press, which the click or box flips
+    // against, and whether the press turned into a box.
+    bool toggleSelecting = false;
+    bool marqueeDragged = false;
+    std::vector<SelectedNote> toggleBase;
+    AuthoringPoint toggleDownPoint;
 
     // Move state
     juce::Point<float> moveScreenStart;

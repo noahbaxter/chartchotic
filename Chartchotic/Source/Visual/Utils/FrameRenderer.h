@@ -24,10 +24,10 @@ namespace Render
 
         Both `offsetY` and `height` scale by the same `scale.y`, so within a
         frame the offset-to-size ratio between any two sprites is invariant
-        with depth — composite members can't drift apart by construction.
+        with depth, composite members can't drift apart by construction.
 
         anchor: projected screen position of the frame's logical origin
-        scale:  (scaleX, scaleY) — per-axis perspective scale factors */
+        scale:  (scaleX, scaleY), per-axis perspective scale factors */
     void drawFrame(const Frame& frame,
                    juce::Point<float> anchor,
                    juce::Point<float> scale,

@@ -2,6 +2,8 @@
 
 #include <JuceHeader.h>
 #include "AuthoringTypes.h"
+#include "AuthoringConfig.h"
+#include "../Midi/Utils/GridMath.h"
 #include "AuthoringUtils.h"
 #include "CommandMapper.h"
 #include "NoteEditor.h"
@@ -11,6 +13,12 @@
 #include "../Midi/Utils/MidiConstants.h"
 #include "../Midi/Utils/GemCalculator.h"
 
+// Drum dynamics ride on velocity rather than a marker: 1 is a ghost, 127 an accent, and anything
+// between is a normal hit. Guitar has no dynamics and writes the normal value throughout.
+constexpr int GHOST_VELOCITY  = 1;
+constexpr int ACCENT_VELOCITY = 127;
+constexpr int NORMAL_VELOCITY = 100;
+
 class AuthoringControllerBase
 {
 public:
@@ -18,6 +26,10 @@ public:
     void setInstrumentSession(InstrumentSession* s){ instrumentSession = s; noteEditor.setInstrumentSession(s); }
     void setPlayingStatePtr(const bool* p)         { playingStatePtr = p; }
     void setPatchBuffer(OptimisticPatchBuffer* b)   { patchBuffer = b; }
+    void setGridSectionSource(std::function<GridSection(double)> f) { gridSectionSource = std::move(f); }
+    // Zoomed out to an overview level: notes are ticks too small to aim at, so nothing that
+    // places a single note runs. Selecting, stamping, moving and deleting still do.
+    void setOverview(bool on)                      { overviewFlag = on; }
     void setActivePart(Part p)                     { currentActivePart = p; }
     void setActiveSkill(SkillLevel s)              { currentActiveSkill = s; }
     void setStepDivision(int d)                    { currentStepDivision = d; }
@@ -28,6 +40,7 @@ public:
     void setDrumDynamic(DrumDynamic d)             { currentDrumDynamic = d; }
     void setGuitarForce(GuitarForce f)             { currentGuitarForce = f; }
     void setCymbalMode(bool c)                     { cymbalModeFlag = c; }
+    void setFlamMode(bool f)                       { flamModeFlag = f; }
 
     Part        activePart()    const { return currentActivePart; }
     SkillLevel  activeSkill()   const { return currentActiveSkill; }
@@ -37,6 +50,7 @@ public:
     DrumDynamic drumDynamic()   const { return currentDrumDynamic; }
     GuitarForce guitarForce()   const { return currentGuitarForce; }
     bool        cymbalMode()    const { return cymbalModeFlag; }
+    bool        flamMode()      const { return flamModeFlag; }
 
     const OverlayState& getOverlayState() const { return overlayState; }
 
@@ -45,7 +59,19 @@ public:
 protected:
     bool isPlaying() const { return playingStatePtr && *playingStatePtr; }
     bool isDrums()   const { return isDrumLike(currentActivePart); }
-    int  maxLane()   const { return isDrums() ? (kick2xEnabled ? 6 : 4) : 5; }
+    bool isElite()   const { return getRenderType(currentActivePart) == RenderType::ELITE_DRUMS; }
+
+    // Null for a part that isn't authorable. Write mode is only offered for parts that are,
+    // so the controllers deref it directly and a null would be a loud bug rather than a
+    // silently wrong instrument.
+    const AuthoringConfig* authoring() const { return getAuthoringConfig(currentActivePart); }
+
+    int maxLane() const
+    {
+        const auto* cfg = authoring();
+        if (cfg == nullptr) return 0;
+        return kick2xEnabled ? cfg->highestLaneKick2x : cfg->highestLane;
+    }
 
     // Gem for a note whose properties we already hold, as opposed to
     // resolveGhostGem which reads the current toolbar state. Routed through
@@ -55,9 +81,9 @@ protected:
     {
         if (isDrums())
         {
-            // Cymbal is the absence of the tom marker, which is slot 0.
-            bool canBeCymbal = (lane >= 2 && lane <= 4);
-            bool cymbal = canBeCymbal && (markerMask & 1u) == 0;
+            // Cymbal is the absence of the tom marker, which is slot 0. Elite has no tom
+            // marker at all (lane decides), so authorsCymbal ignores the mask there.
+            bool cymbal = authorsCymbal((uint)lane, currentActivePart, (markerMask & 1u) == 0);
             return GemCalculator::resolveDrumGem(cymbal, true, (Dynamic)velocity);
         }
         // Guitar slots follow modifierMarkerPitches order: hopo, strum, tap.
@@ -69,17 +95,13 @@ protected:
 
     Gem resolveGhostGem(int lane) const
     {
+        // Same GemCalculator call resolveCapturedGem and the parse pipeline use, fed the same
+        // velocity this click will write. The switch that used to live here duplicated
+        // resolveDrumGem exactly, which is how the preview drifted from what landed.
         if (isDrums())
-        {
-            bool canBeCymbal = (lane >= 2 && lane <= 4);
-            bool cymbal = canBeCymbal && cymbalModeFlag;
-            switch (currentDrumDynamic)
-            {
-                case DrumDynamic::Ghost:  return cymbal ? Gem::CYM_GHOST  : Gem::HOPO_GHOST;
-                case DrumDynamic::Accent: return cymbal ? Gem::CYM_ACCENT : Gem::TAP_ACCENT;
-                default:                  return cymbal ? Gem::CYM        : Gem::NOTE;
-            }
-        }
+            return GemCalculator::resolveDrumGem(
+                authorsCymbal((uint)lane, currentActivePart, cymbalModeFlag),
+                true, (Dynamic)resolveVelocity());
         switch (currentGuitarForce)
         {
             case GuitarForce::Hopo: return Gem::HOPO_GHOST;
@@ -88,30 +110,33 @@ protected:
         }
     }
 
+    // Only elite kicks carry dynamics. Everywhere else a stock kit sends no kick
+    // velocity, so bar notes land normal whatever ghost/accent is armed.
     int resolveVelocity() const
     {
-        if (!isDrums()) return 100;
+        if (!isDrums() || (barModeFlag && !isElite())) return NORMAL_VELOCITY;
         switch (currentDrumDynamic)
         {
-            case DrumDynamic::Ghost:  return 1;
-            case DrumDynamic::Accent: return 127;
-            default:                  return 100;
+            case DrumDynamic::Ghost:  return GHOST_VELOCITY;
+            case DrumDynamic::Accent: return ACCENT_VELOCITY;
+            default:                  return NORMAL_VELOCITY;
         }
     }
 
-    int resolvePitch(int laneIndex, bool drums) const
+    int resolvePitch(int laneIndex) const
     {
-        if (drums && InstrumentMapper::isKickLane(laneIndex))
-            return InstrumentMapper::resolveKickPitch(currentActiveSkill, laneIndex, kick2xEnabled);
-        return drums
-            ? InstrumentMapper::columnToDrumPitch(currentActiveSkill, laneIndex, false)
-            : InstrumentMapper::columnToGuitarPitch(currentActiveSkill, laneIndex);
+        const auto* cfg = authoring();
+        return cfg ? cfg->laneToPitch(currentActiveSkill, laneIndex, kick2xEnabled) : -1;
     }
 
     int resolveActivePitch(int laneIndex) const
     {
-        return barModeFlag ? resolveBarPitch(laneIndex) : resolvePitch(laneIndex, isDrums());
+        return barModeFlag ? resolveBarPitch(laneIndex) : resolvePitch(laneIndex);
     }
+
+    // Backend track id, for anything going out to the MIDI provider (findNote, writes).
+    // For writes that do not go through a note at all, like phrases.
+    MidiWriter* midiWriter() const { return noteEditor.getMidiWriter(); }
 
     int resolveTrackIdx() const
     {
@@ -122,21 +147,56 @@ protected:
         return -1;
     }
 
-    double snapQN(double rawQN) const
+    // Position in the session's track vector, what getNotes / getStarPowerState index by. NOT
+    // interchangeable with resolveTrackIdx: both are ints, and mixing them fails silently.
+    int resolveSessionTrackIdx() const
     {
-        return ::snapQN(rawQN, currentStepDivision, currentTuplet, snapEnabledFlag);
+        if (instrumentSession == nullptr) return -1;
+        const auto& tracks = instrumentSession->getTracks();
+        for (int i = 0; i < (int)tracks.size(); ++i)
+            if (tracks[i].part == currentActivePart)
+                return i;
+        return -1;
     }
 
-    // Patch-aware note operations — patching is automatic, sub-controllers
+    double snapQN(double rawQN) const
+    {
+        return ::snapQN(rawQN, currentStepDivision, currentTuplet, snapEnabledFlag,
+                        gridSectionAt(rawQN));
+    }
+
+    // Snap regardless of the snap toggle, for walking the grid itself.
+    double snapToGrid(double qn) const
+    {
+        return snapToStep(qn, currentStepDivision, currentTuplet, gridSectionAt(qn));
+    }
+
+    // The first grid point after qn, crossing into the next time signature's grid at its anchor.
+    double nextGridStep(double qn) const
+    {
+        const double spacing = stepSpacingQN(currentStepDivision, currentTuplet);
+        const auto section = gridSectionAt(qn);
+        const double next = snapToGrid(qn) + spacing;
+        return GridMath::before(next, section.endQN) ? snapToGrid(next) : section.endQN;
+    }
+
+    GridSection gridSectionAt(double qn) const
+    {
+        return gridSectionSource ? gridSectionSource(qn) : GridSection{};
+    }
+
+    // Patch-aware note operations, patching is automatic, sub-controllers
     // never touch OptimisticPatchBuffer directly.
     void eraseConflictingKick(int trackIdx, double qn, int pitch)
     {
-        if (!isDrums() || !kick2xEnabled || !InstrumentMapper::isDrumKick((uint)pitch)) return;
-        auto other = InstrumentMapper::getConflictingKick(pitch);
+        const auto* cfg = authoring();
+        if (cfg == nullptr || !kick2xEnabled || placingKickFlam) return;
+        if (!cfg->isKickPitch((uint)pitch, currentActiveSkill)) return;
+        auto other = cfg->conflictingKick(pitch, currentActiveSkill);
         auto conflict = findNote(trackIdx, qn, other.pitch);
-        if (conflict.noteIndex >= 0 && std::abs(conflict.startQN - qn) < kQNEpsilon)
+        if (conflict.noteIndex >= 0 && GridMath::same(conflict.startQN, qn))
         {
-            noteEditor.eraseNoteAt(trackIdx, qn, other.pitch, true, other.lane, currentActiveSkill);
+            noteEditor.eraseNoteAt(trackIdx, qn, other.pitch, currentActivePart, other.lane, currentActiveSkill);
             patchRemove(other.lane, qn);
         }
     }
@@ -144,15 +204,15 @@ protected:
     bool createNote(int trackIdx, double qn, int pitch, int lane, int velocity = 100, double duration = 0.0)
     {
         auto existing = findNote(trackIdx, qn, pitch);
-        if (existing.noteIndex >= 0 && std::abs(existing.startQN - qn) < kQNEpsilon)
-            eraseNote(trackIdx, qn, pitch, isDrums(), lane, currentActiveSkill);
+        if (existing.noteIndex >= 0 && GridMath::same(existing.startQN, qn))
+            eraseNote(trackIdx, qn, pitch, lane, currentActiveSkill);
         eraseConflictingKick(trackIdx, qn, pitch);
         if (!noteEditor.createNote(trackIdx, qn, pitch, velocity, duration))
         {
             DBG("createNote: noteEditor rejected QN=" + juce::String(qn, 4) + " pitch=" + juce::String(pitch));
             return false;
         }
-        patchAdd(lane, qn);
+        patchNote(lane, qn, duration);
         ensureChartDynamics(trackIdx, velocity);
         ensureEnhancedOpens(trackIdx, lane);
         return true;
@@ -218,7 +278,24 @@ protected:
                    double duration = 0.0)
     {
         BatchScope batch(*this, kPlaceNoteUndo);
-        if (!createNote(trackIdx, qn, pitch, lane, velocity, duration)) return false;
+
+        // A kick flam is the pair sounding together, not a marker, so either kick places both
+        // and exclusivity stands down. Needs the 2x enabled to have a lane.
+        const auto* cfg = authoring();
+        bool kickFlam = flamModeFlag && kick2xEnabled && cfg != nullptr
+                     && cfg->isKickPitch((uint)pitch, currentActiveSkill);
+        placingKickFlam = kickFlam;
+
+        bool placed = createNote(trackIdx, qn, pitch, lane, velocity, duration);
+        if (placed && kickFlam)
+        {
+            auto other = cfg->conflictingKick(pitch, currentActiveSkill);
+            if (other.pitch >= 0 && findNote(trackIdx, qn, other.pitch).noteIndex < 0)
+                createNote(trackIdx, qn, other.pitch, other.lane, velocity, duration);
+        }
+
+        placingKickFlam = false;
+        if (!placed) return false;
         writeMarkers(trackIdx, qn, lane);
         return true;
     }
@@ -234,32 +311,57 @@ protected:
         return true;
     }
 
-    bool eraseNote(int trackIdx, double qn, int pitch, bool drums, int lane, SkillLevel skill)
+    // The part comes from currentActivePart rather than a caller-passed flag: every caller
+    // was forwarding its own isDrums(), and threading instrument facts by hand is what put
+    // elite's 2x kick on the 4-lane column in the first place.
+    bool eraseNote(int trackIdx, double qn, int pitch, int lane, SkillLevel skill)
     {
-        if (!noteEditor.eraseNoteAt(trackIdx, qn, pitch, drums, lane, skill)) return false;
+        if (!noteEditor.eraseNoteAt(trackIdx, qn, pitch, currentActivePart, lane, skill)) return false;
         patchRemove(lane, qn);
         if (!barModeFlag)
             eraseConflictingKick(trackIdx, qn, pitch);
+        // A marker with nothing left to qualify is junk in the file, and worse, the next note
+        // written there silently inherits it.
+        if (!markerStillClaimed(trackIdx, qn, lane))
+            writeMarkerMask(trackIdx, qn, lane, 0);
         return true;
     }
 
     bool moveNote(int trackIdx, double oldQN, int oldPitch, int oldLane,
                   double newQN, double newEndQN, int newPitch, int newLane)
     {
+        // What the note IS travels with it. Captured first: after the move the source tick no
+        // longer explains itself, and a tom left behind reads as a cymbal at the destination.
+        const uint32_t markers = captureMarkerMask(trackIdx, oldQN, oldLane);
         if (!noteEditor.moveNote(trackIdx, oldQN, oldPitch, newQN, newEndQN, newPitch)) return false;
         patchRemove(oldLane, oldQN);
-        patchAdd(newLane, newQN);
+        if (!markerStillClaimed(trackIdx, oldQN, oldLane))
+            writeMarkerMask(trackIdx, oldQN, oldLane, 0);
+        // Merged rather than replaced, so arriving next to an already-qualified note keeps both.
+        if (markers != 0)
+            writeMarkerMask(trackIdx, newQN, newLane,
+                            markers | captureMarkerMask(trackIdx, newQN, newLane));
+        // SelectedNote carries no gem, so the moved note's own dynamic isn't available here.
+        // The lane still decides cymbal-ness, which is what sets the Z offset, so the preview
+        // lands at the right height; only a moved ghost/accent previews as the toolbar's.
+        patchNote(newLane, newQN, newEndQN - newQN);
         return true;
     }
 
-    bool truncateNote(int trackIdx, double qn, int pitch)
+    bool truncateNote(int trackIdx, double qn, int pitch, int lane)
     {
-        return noteEditor.truncateNote(trackIdx, qn, pitch);
+        if (!noteEditor.truncateNote(trackIdx, qn, pitch)) return false;
+        // Patched as a bare gem so the old body stops drawing straight away.
+        patchRemove(lane, qn);
+        patchNote(lane, qn, 0.0);
+        return true;
     }
 
-    bool chainExtendNotes(int trackIdx, double startQN, double endQN, int pitch)
+    bool chainExtendNotes(int trackIdx, double startQN, double endQN, int pitch, int lane)
     {
-        return noteEditor.chainExtendNotes(trackIdx, startQN, endQN, pitch);
+        if (!noteEditor.chainExtendNotes(trackIdx, startQN, endQN, pitch)) return false;
+        patchNote(lane, startQN, endQN - startQN);
+        return true;
     }
 
     MidiWriter::NoteInfo findNote(int trackIdx, double qn, int pitch)
@@ -294,12 +396,13 @@ protected:
                                           rect.qnHi, pitch);
             for (const auto& n : notes)
             {
-                bool headIn = n.startQN >= rect.qnLo - kQNEpsilon
-                           && n.startQN <= rect.qnHi + kQNEpsilon;
-                bool hasSustain = (n.endQN - n.startQN) >= double(MIDI_MIN_SUSTAIN_LENGTH);
+                bool headIn = !GridMath::before(n.startQN, rect.qnLo)
+                           && !GridMath::after(n.startQN, rect.qnHi);
+                bool hasSustain = GridMath::atLeast(n.endQN - n.startQN,
+                                                    double(MIDI_MIN_SUSTAIN_LENGTH));
                 bool bodyOverlaps = hasSustain
-                                 && n.endQN > rect.qnLo + kQNEpsilon
-                                 && n.startQN < rect.qnLo - kQNEpsilon;
+                                 && GridMath::after(n.endQN, rect.qnLo)
+                                 && GridMath::before(n.startQN, rect.qnLo);
                 if (headIn)
                     result.push_back({ n, lane, false });
                 else if (bodyOverlaps)
@@ -321,7 +424,7 @@ protected:
 
     int resolveBarPitch(int barLane = 0) const
     {
-        return isDrums() ? resolvePitch(barLane, true)
+        return isDrums() ? resolvePitch(barLane)
                          : InstrumentMapper::columnToGuitarPitch(currentActiveSkill, 0);
     }
 
@@ -329,14 +432,18 @@ protected:
     {
         int pitch = resolveBarPitch(barLane);
         if (pitch < 0) return false;
-        return createNote(trackIdx, qn, pitch, barLane, resolveVelocity());
+        // Only elite kicks carry dynamics. Everywhere else a stock kit sends no kick velocity, so
+        // an armed ghost or accent would write one the format has no reading for.
+        const bool kickDynamics = isElite() || !isDrums();
+        return createNote(trackIdx, qn, pitch, barLane,
+                          kickDynamics ? resolveVelocity() : NORMAL_VELOCITY);
     }
 
     bool eraseBarNote(int trackIdx, double qn, int barLane = 0)
     {
         int pitch = resolveBarPitch(barLane);
         if (pitch < 0) return false;
-        if (!noteEditor.eraseNoteAt(trackIdx, qn, pitch, isDrums(), barLane, currentActiveSkill)) return false;
+        if (!noteEditor.eraseNoteAt(trackIdx, qn, pitch, currentActivePart, barLane, currentActiveSkill)) return false;
         patchRemove(barLane, qn);
         return true;
     }
@@ -352,14 +459,64 @@ protected:
         return noteEditor.createNote(trackIdx, qn, pitch);
     }
 
-    bool setNoteVelocity(int trackIdx, double qn, int pitch, int velocity)
+    // Phrases carry no gem and no lane, so they skip both the marker write and the patch.
+    bool createPhraseNote(int trackIdx, double qn, double duration, int pitch)
     {
-        return noteEditor.setNoteVelocity(trackIdx, qn, pitch, velocity);
+        eraseMarkerNoteStartingAt(trackIdx, qn, pitch);
+        return noteEditor.createNote(trackIdx, qn, pitch, phraseVelocity(pitch), duration);
+    }
+
+    // Roll lanes apply to Expert unless they are written inside the 41-50 window, which extends
+    // them to Hard as well (drums.md:144). Drawing one while Hard is selected and writing the
+    // plain velocity gave a lane that applied to a difficulty you were not looking at. Only the
+    // lane pitches read this window, so everything else keeps the normal velocity.
+    int phraseVelocity(int pitch) const
+    {
+        const bool laneMarker = pitch == (int)MidiPitchDefinitions::Guitar::LANE_1
+                             || pitch == (int)MidiPitchDefinitions::Guitar::LANE_2;
+        if (!laneMarker || currentActiveSkill != SkillLevel::HARD) return NORMAL_VELOCITY;
+        return (MIDI_LANE_HARD_VELOCITY_MIN + MIDI_LANE_HARD_VELOCITY_MAX) / 2;
+    }
+
+    // No lane of its own, so the gem-erase path would blank the note the marker types.
+    bool eraseMarkerNote(int trackIdx, double qn, int pitch, int lane)
+    {
+        return noteEditor.eraseNoteAt(trackIdx, qn, pitch, currentActivePart, lane,
+                                      currentActiveSkill);
+    }
+
+    // Only the marker starting exactly at qn, never one whose body merely covers it.
+    void eraseMarkerNoteStartingAt(int trackIdx, double qn, int pitch)
+    {
+        auto note = findNote(trackIdx, qn, pitch);
+        if (note.noteIndex >= 0 && GridMath::same(note.startQN, qn))
+            eraseMarkerNote(trackIdx, qn, pitch, -1);
+    }
+
+    // Velocity is the drum dynamic, so this retypes the gem and has to patch like a placement.
+    bool setNoteVelocity(int trackIdx, double qn, int pitch, int velocity, int lane)
+    {
+        if (!noteEditor.setNoteVelocity(trackIdx, qn, pitch, velocity)) return false;
+
+        auto existing = findNote(trackIdx, qn, pitch);
+        double duration = (existing.noteIndex >= 0) ? existing.endQN - existing.startQN : 0.0;
+
+        GemWrapper gem(GemCalculator::resolveDrumGem(
+            authorsCymbal((uint)lane, currentActivePart, cymbalModeFlag), true, (Dynamic)velocity));
+        gem.starPower = isStarPowerAt(qn);
+
+        patchRemove(lane, qn);
+        patchNote(lane, qn, duration, gem);
+        return true;
     }
 
     int resolveTomMarkerPitch(int lane) const
     {
         if (!isDrums()) return -1;
+        // Elite has no tom markers: cymbal-ness is fixed by lane. Its lanes 2/3/4 are real
+        // hand lanes, and 110/111/112 are its ROLL LANES, so answering here would have
+        // every placement on those lanes write a stray roll.
+        if (isElite()) return -1;
         using Drums = MidiPitchDefinitions::Drums;
         switch (lane)
         {
@@ -368,6 +525,50 @@ protected:
             case 4: return (int)Drums::TOM_GREEN;
             default: return -1;
         }
+    }
+
+    // Cheap enough to ask per note per frame.
+    bool isStarPowerAt(double qn) const
+    {
+        if (instrumentSession == nullptr) return false;
+        int idx = resolveSessionTrackIdx();
+        if (idx < 0) return false;
+        return instrumentSession->getStarPowerState(idx).isActiveAt(PPQ(qn));
+    }
+
+    // Moved or pasted note: gem and flam from the captured note, star power from where it is
+    // LANDING. Elite's marker list holds only the flam, so bit 0 is it.
+    GemWrapper resolveCapturedWrapper(int lane, int velocity, uint32_t markerMask, double qn) const
+    {
+        GemWrapper g(resolveCapturedGem(lane, velocity, markerMask));
+        g.starPower = isStarPowerAt(qn);
+        g.flam = eliteFlamMarkerPitch(lane) >= 0 && (markerMask & 1u) != 0;
+        return g;
+    }
+
+    // Everything the hover previews, so the ghost and the placement can't disagree.
+    GemWrapper resolveGhostWrapper(int lane, double qn) const
+    {
+        GemWrapper g(resolveGhostGem(lane));
+        g.starPower = isStarPowerAt(qn);
+        g.flam = flamModeFlag && canFlamLane(lane);
+        return g;
+    }
+
+    // Marker on a hand lane, stacked 1x + 2x on a kick. The kick form needs the 2x enabled.
+    bool canFlamLane(int lane) const
+    {
+        if (eliteFlamMarkerPitch(lane) >= 0) return true;
+        const auto* cfg = authoring();
+        return isElite() && kick2xEnabled && cfg != nullptr && isDrumKick((uint)lane, currentActivePart);
+    }
+
+    // Flam marker for this lane, or -1 where a flam cannot go. Elite only, and never on a
+    // kick: a kick flam is a stacked 1x + 2x pair, which placeNote handles itself.
+    int eliteFlamMarkerPitch(int lane) const
+    {
+        if (!isElite() || isDrumKick((uint)lane, currentActivePart)) return -1;
+        return InstrumentMapper::eliteFlamPitch(currentActiveSkill);
     }
 
     // Every marker pitch that can qualify a note in this lane, in a stable
@@ -384,6 +585,14 @@ protected:
         std::vector<int> out;
         if (isDrums())
         {
+            // Elite's one marker is the flam, and it is per TICK, not per lane: same pitch
+            // whatever lane you clicked, resolver hands it to the leftmost hand gem.
+            if (isElite())
+            {
+                int p = eliteFlamMarkerPitch(lane);
+                if (p >= 0) out.push_back(p);
+                return out;
+            }
             int p = resolveTomMarkerPitch(lane);
             if (p >= 0) out.push_back(p);
             return out;
@@ -394,6 +603,29 @@ protected:
             if (p >= 0) out.push_back(p);
         }
         return out;
+    }
+
+    // Whether anything a marker at this tick would still be qualifying is left there. The scope
+    // is the marker's own: a drum tom marker names one lane, while a guitar force marker and
+    // elite's flam sit on the tick and speak for every note on it. Moving one note out of a
+    // chord must not strip the force off the notes that stayed.
+    bool markerStillClaimed(int trackIdx, double qn, int lane)
+    {
+        const auto* cfg = authoring();
+        if (cfg == nullptr) return false;
+
+        if (isDrums() && !isElite())
+        {
+            int pitch = resolvePitch(lane);
+            return pitch >= 0 && findNote(trackIdx, qn, pitch).noteIndex >= 0;
+        }
+
+        for (int l = 0; l <= cfg->highestLaneKick2x; ++l)
+        {
+            int pitch = cfg->laneToPitch(currentActiveSkill, l, kick2xEnabled);
+            if (pitch >= 0 && findNote(trackIdx, qn, pitch).noteIndex >= 0) return true;
+        }
+        return false;
     }
 
     // Bit i is set when modifierMarkerPitches(lane)[i] is present at qn.
@@ -420,7 +652,7 @@ protected:
             if (want && existing.noteIndex < 0)
                 createMarkerNote(trackIdx, qn, candidates[i]);
             else if (!want && existing.noteIndex >= 0)
-                eraseNote(trackIdx, qn, candidates[i], isDrums(), lane, currentActiveSkill);
+                eraseMarkerNote(trackIdx, qn, candidates[i], lane);
         }
     }
 
@@ -428,6 +660,9 @@ protected:
     // absence; guitar force is one-of.
     uint32_t currentMarkerMask(int lane) const
     {
+        if (isElite())
+            return (eliteFlamMarkerPitch(lane) >= 0 && flamModeFlag) ? 1u : 0u;
+
         if (isDrums())
             return (resolveTomMarkerPitch(lane) >= 0 && !cymbalModeFlag) ? 1u : 0u;
 
@@ -486,6 +721,8 @@ protected:
 
     InstrumentSession*      instrumentSession    = nullptr;
     const bool*             playingStatePtr      = nullptr;
+    std::function<GridSection(double)> gridSectionSource;
+    bool                    overviewFlag         = false;
     Part                    currentActivePart    = Part::GUITAR;
     SkillLevel              currentActiveSkill   = SkillLevel::EXPERT;
     int                     currentStepDivision  = 8;
@@ -498,11 +735,26 @@ protected:
     DrumDynamic             currentDrumDynamic   = DrumDynamic::Normal;
     GuitarForce             currentGuitarForce   = GuitarForce::None;
     bool                    cymbalModeFlag       = false;
+    bool                    flamModeFlag         = false;
+    bool                    placingKickFlam      = false;   // set only inside placeNote
     CommandMapper           commandMapper;
     OverlayState            overlayState;
 
 private:
-    void patchAdd(int lane, double qn)    { if (patchBuffer) patchBuffer->addAdd(lane, qn); }
+    // Every gem mutation patches through these, including length and velocity changes.
+    // Sustains only get a body when they are long enough to draw one.
+    void patchNote(int lane, double qn, double duration, const GemWrapper& gem)
+    {
+        if (patchBuffer)
+            patchBuffer->addAdd(lane, qn, gem,
+                                duration > kShortNoteDurationQN ? qn + duration : 0.0);
+    }
+
+    void patchNote(int lane, double qn, double duration)
+    {
+        patchNote(lane, qn, duration, resolveGhostWrapper(lane, qn));
+    }
+
     void patchRemove(int lane, double qn) { if (patchBuffer) patchBuffer->addRemove(lane, qn); }
 
     NoteEditor              noteEditor;

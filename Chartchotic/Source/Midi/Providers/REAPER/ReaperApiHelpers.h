@@ -22,11 +22,19 @@
  */
 struct ReaperAPIs
 {
-    // Project/timeline functions
-    void* (*GetCurrentProject)() = nullptr;
+    // No project getter: a null project means the current one to every call that takes one.
 
     // Track/item enumeration functions
     void* (*GetTrack)(void*, int) = nullptr;
+
+    // Track enumeration and creation, for finding or making the EVENTS track.
+    int  (*CountTracks)(void* proj) = nullptr;
+    void (*InsertTrackAtIndex)(int idx, bool wantDefaults) = nullptr;
+    bool (*GetSetMediaTrackInfo_String)(void* tr, const char* parmname,
+                                        char* stringNeedBig, bool setNewValue) = nullptr;
+    bool (*GetSetMediaItemTakeInfo_String)(void* tk, const char* parmname,
+                                           char* stringNeedBig, bool setNewValue) = nullptr;
+    void (*TrackList_AdjustWindows)(bool isMinor) = nullptr;
     int (*CountMediaItems)(void* proj) = nullptr;
     void* (*GetMediaItem)(void* proj, int itemidx) = nullptr;
     void* (*GetActiveTake)(void* item) = nullptr;
@@ -40,6 +48,39 @@ struct ReaperAPIs
     bool (*IsMediaItemSelected)(void* item) = nullptr;
     int (*CountSelectedMediaItems)(void* proj) = nullptr;
     void* (*GetSelectedMediaItem)(void* proj, int selitem) = nullptr;
+
+    // Master playrate, for the speed control. Preserve pitch has no API call of its own, only
+    // a native action, which is found by name through the action list.
+    double (*Master_GetPlayRate)(void* project) = nullptr;
+    void   (*CSurf_OnPlayRateChange)(double playrate) = nullptr;
+    int    (*GetToggleCommandState)(int command_id) = nullptr;
+    void*  (*SectionFromUniqueID)(int uniqueID) = nullptr;
+    int    (*kbd_enumerateActions)(void* section, int idx, const char** nameOut) = nullptr;
+
+    // Audio accessors, for reading a track's samples to draw the waveform.
+    //
+    // A track accessor reads that track's own media items, not the audio routed through it, so
+    // there is no master accessor: the master would read as silence.
+    //
+    // Accessors are MAIN THREAD ONLY: create, sample and destroy all have to happen on the
+    // message thread, which is why the peak cache is built there and only the finished peaks
+    // cross to anything else.
+    void* (*CreateTrackAudioAccessor)(void* track) = nullptr;
+    void (*DestroyAudioAccessor)(void* accessor) = nullptr;
+    // Samples come back interleaved and pre-FX. Returns 0 for no audio, 1 for audio, -1 on error.
+    int (*GetAudioAccessorSamples)(void* accessor, int samplerate, int numchannels,
+                                   double starttime_sec, int numsamplesperchannel,
+                                   double* samplebuffer) = nullptr;
+    double (*GetAudioAccessorStartTime)(void* accessor) = nullptr;
+    double (*GetAudioAccessorEndTime)(void* accessor) = nullptr;
+    // How long the project runs. The master holds no media items of its own, so its accessor
+    // reports an empty extent even though it carries the whole mix; this is what says how far
+    // there actually is to read.
+    double (*GetProjectLength)(void* proj) = nullptr;
+    // Says the underlying audio moved without updating the accessor, so the cache can decide
+    // whether a rebuild is worth it. ValidateState is what actually reloads it.
+    bool (*AudioAccessorStateChanged)(void* accessor) = nullptr;
+    bool (*AudioAccessorValidateState)(void* accessor) = nullptr;
 
     // Playback state functions
     double (*GetPlayPosition2Ex)(void* proj) = nullptr;
@@ -55,7 +96,7 @@ struct ReaperAPIs
     double (*MIDI_GetProjQNFromPPQPos)(void* take, double ppqpos) = nullptr;
     bool (*MIDI_GetTrackHash)(void* track, bool notesonly, char* hashOut, int hashOut_sz) = nullptr;
 
-    // MIDI write functions (optional — not required for read-only mode)
+    // MIDI write functions (optional, not required for read-only mode)
     bool (*MIDI_InsertNote)(void* take, bool selected, bool muted,
                             double startppqpos, double endppqpos,
                             int chan, int pitch, int vel,
@@ -71,7 +112,7 @@ struct ReaperAPIs
     void (*MIDI_DisableSort)(void* take) = nullptr;
     double (*MIDI_GetPPQPosFromProjQN)(void* take, double projqn) = nullptr;
 
-    // MIDI item extents — the correct way to resize MIDI items (handles PPQ
+    // MIDI item extents, the correct way to resize MIDI items (handles PPQ
     // mapping internally, unlike SetMediaItemInfo_Value("D_POSITION") which corrupts it).
     bool (*MIDI_SetItemExtents)(void* item, double startQN, double endQN) = nullptr;
 
@@ -79,18 +120,58 @@ struct ReaperAPIs
     double (*GetMediaItemInfo_Value)(void* item, const char* parmname) = nullptr;
     bool   (*SetMediaItemInfo_Value)(void* item, const char* parmname, double newvalue) = nullptr;
 
-    // Create a new (empty) MIDI item on a track — used when writing to a track
+    // Create a new (empty) MIDI item on a track, used when writing to a track
     // that has no MIDI items at all.
     void* (*CreateNewMIDIItemInProj)(void* track, double starttime, double endtime,
                                      const bool* qnInOptional) = nullptr;
 
-    // Text event write functions — chart-level switches are FF 01 text events,
+    // Text event write functions, chart-level switches are FF 01 text events,
     // not notes.
     bool (*MIDI_InsertTextSysexEvt)(void* take, bool selected, bool muted, double ppqpos,
                                     int type, const char* bytestr, int bytestr_sz) = nullptr;
     bool (*MIDI_DeleteTextSysexEvt)(void* take, int textsyxevtidx) = nullptr;
 
-    // Undo — only OnStateChange works reliably from plugin GUI threads.
+    // Render/export. REAPER has no direct "render now" call, so exporting means
+    // writing the project's render settings, firing the render action, and
+    // putting the user's settings back.
+    double (*GetSetProjectInfo)(void* proj, const char* desc, double value, bool is_set) = nullptr;
+    bool (*GetSetProjectInfo_String)(void* proj, const char* desc,
+                                     char* valuestrNeedBig, bool is_set) = nullptr;
+
+    // Sink enumeration: the fourcc a format wants for RENDER_FORMAT is
+    // discovered here rather than hardcoded, since which sinks exist depends on
+    // the install.
+    unsigned int (*PCM_Sink_Enum)(int idx, const char** descstrOut) = nullptr;
+
+    // Source file behind a take. The audio item under the export range names
+    // the chart, so nothing has to be typed in.
+    void* (*GetMediaItemTake_Source)(void* take) = nullptr;
+    void  (*GetMediaSourceFileName)(void* source, char* buf, int buf_sz) = nullptr;
+    int   (*GetMediaFileMetadata)(void* source, const char* identifier,
+                                  char* bufOut, int bufOut_sz) = nullptr;
+
+    // Export bounds come from either the time selection or a region.
+    void (*GetSet_LoopTimeRange2)(void* proj, bool isSet, bool isLoop,
+                                  double* startOut, double* endOut, bool allowautoseek) = nullptr;
+    int  (*CountProjectMarkers)(void* proj, int* num_markersOut, int* num_regionsOut) = nullptr;
+    // Regions are created on export so a bare time selection becomes
+    // something re-exportable. Optional: export still works without it.
+    int  (*AddProjectMarker2)(void* proj, bool isrgn, double pos, double rgnend,
+                              const char* name, int wantidx, int color) = nullptr;
+    // Region identity that survives renaming and dragging. Newer than the
+    // marker functions above, so it is allowed to be missing.
+    //
+    // Both take an opaque ProjectMarker*, not an index. Keep identical to
+    // reaper_plugin_functions.h: a mismatch here is dereferenced by REAPER.
+    void* (*GetRegionOrMarker)(void* proj, int index, const char* guidStr) = nullptr;
+    bool (*GetSetRegionOrMarkerInfo_String)(void* proj, void* regionOrMarker,
+                                            const char* parameterName,
+                                            char* stringNeedBig, bool setNewValue) = nullptr;
+    int  (*EnumProjectMarkers3)(void* proj, int idx, bool* isrgnOut, double* posOut,
+                                double* rgnendOut, const char** nameOut,
+                                int* markrgnindexnumberOut, int* colorOut) = nullptr;
+
+    // Undo, only OnStateChange works reliably from plugin GUI threads.
     // BeginBlock2/EndBlock2 open a block that never closes from plugin context.
     void (*Undo_OnStateChange)(const char* descchange) = nullptr;
 
@@ -121,7 +202,7 @@ struct ReaperAPIs
                TimeMap2_timeToBeats != nullptr;
     }
 
-    // Check if write APIs loaded (optional — don't gate basic operation on these)
+    // Check if write APIs loaded (optional, don't gate basic operation on these)
     bool writeApisLoaded() const
     {
         return MIDI_InsertNote != nullptr && MIDI_DeleteNote != nullptr &&
@@ -136,7 +217,7 @@ class ReaperApiHelpers
 public:
     // Get current REAPER project
     // Returns nullptr if EnumProjects is unavailable or fails
-    static void* getProject(std::function<void*(const char*)> apiFunc)
+    static void* getProject(const std::function<void*(const char*)>& apiFunc)
     {
         if (!apiFunc)
             return nullptr;
@@ -182,11 +263,15 @@ public:
         if (!apiFunc)
             return false;
 
-        // Project/timeline
-        outAPIs.GetCurrentProject = (void*(*)())apiFunc("EnumProjects");
-
         // Track/item enumeration
         outAPIs.GetTrack = (void*(*)(void*, int))apiFunc("GetTrack");
+        outAPIs.CountTracks = (int(*)(void*))apiFunc("CountTracks");
+        outAPIs.InsertTrackAtIndex = (void(*)(int, bool))apiFunc("InsertTrackAtIndex");
+        outAPIs.GetSetMediaTrackInfo_String = (bool(*)(void*, const char*, char*, bool))
+            apiFunc("GetSetMediaTrackInfo_String");
+        outAPIs.GetSetMediaItemTakeInfo_String = (bool(*)(void*, const char*, char*, bool))
+            apiFunc("GetSetMediaItemTakeInfo_String");
+        outAPIs.TrackList_AdjustWindows = (void(*)(bool))apiFunc("TrackList_AdjustWindows");
         outAPIs.CountMediaItems = (int(*)(void*))apiFunc("CountMediaItems");
         outAPIs.GetMediaItem = (void*(*)(void*, int))apiFunc("GetMediaItem");
         outAPIs.GetActiveTake = (void*(*)(void*))apiFunc("GetActiveTake");
@@ -200,6 +285,24 @@ public:
         outAPIs.IsMediaItemSelected = (bool(*)(void*))apiFunc("IsMediaItemSelected");
         outAPIs.CountSelectedMediaItems = (int(*)(void*))apiFunc("CountSelectedMediaItems");
         outAPIs.GetSelectedMediaItem = (void*(*)(void*, int))apiFunc("GetSelectedMediaItem");
+
+        // Master playrate (speed control)
+        outAPIs.Master_GetPlayRate = (double(*)(void*))apiFunc("Master_GetPlayRate");
+        outAPIs.CSurf_OnPlayRateChange = (void(*)(double))apiFunc("CSurf_OnPlayRateChange");
+        outAPIs.GetToggleCommandState = (int(*)(int))apiFunc("GetToggleCommandState");
+        outAPIs.SectionFromUniqueID = (void*(*)(int))apiFunc("SectionFromUniqueID");
+        outAPIs.kbd_enumerateActions = (int(*)(void*, int, const char**))apiFunc("kbd_enumerateActions");
+
+        // Audio accessors (waveform)
+        outAPIs.CreateTrackAudioAccessor = (void*(*)(void*))apiFunc("CreateTrackAudioAccessor");
+        outAPIs.DestroyAudioAccessor = (void(*)(void*))apiFunc("DestroyAudioAccessor");
+        outAPIs.GetAudioAccessorSamples =
+            (int(*)(void*, int, int, double, int, double*))apiFunc("GetAudioAccessorSamples");
+        outAPIs.GetAudioAccessorStartTime = (double(*)(void*))apiFunc("GetAudioAccessorStartTime");
+        outAPIs.GetAudioAccessorEndTime = (double(*)(void*))apiFunc("GetAudioAccessorEndTime");
+        outAPIs.GetProjectLength = (double(*)(void*))apiFunc("GetProjectLength");
+        outAPIs.AudioAccessorStateChanged = (bool(*)(void*))apiFunc("AudioAccessorStateChanged");
+        outAPIs.AudioAccessorValidateState = (bool(*)(void*))apiFunc("AudioAccessorValidateState");
 
         // Playback state
         outAPIs.GetPlayPosition2Ex = (double(*)(void*))apiFunc("GetPlayPosition2Ex");
@@ -247,6 +350,30 @@ public:
             apiFunc("MIDI_InsertTextSysexEvt");
         outAPIs.MIDI_DeleteTextSysexEvt = (bool(*)(void*, int))apiFunc("MIDI_DeleteTextSysexEvt");
 
+        outAPIs.GetSetProjectInfo = (double(*)(void*, const char*, double, bool))
+            apiFunc("GetSetProjectInfo");
+        outAPIs.GetSetProjectInfo_String = (bool(*)(void*, const char*, char*, bool))
+            apiFunc("GetSetProjectInfo_String");
+        outAPIs.GetMediaItemTake_Source = (void*(*)(void*))apiFunc("GetMediaItemTake_Source");
+        outAPIs.GetMediaSourceFileName = (void(*)(void*, char*, int))
+            apiFunc("GetMediaSourceFileName");
+        outAPIs.GetMediaFileMetadata = (int(*)(void*, const char*, char*, int))
+            apiFunc("GetMediaFileMetadata");
+        outAPIs.PCM_Sink_Enum = (unsigned int(*)(int, const char**))apiFunc("PCM_Sink_Enum");
+        outAPIs.GetSet_LoopTimeRange2 = (void(*)(void*, bool, bool, double*, double*, bool))
+            apiFunc("GetSet_LoopTimeRange2");
+        outAPIs.CountProjectMarkers = (int(*)(void*, int*, int*))apiFunc("CountProjectMarkers");
+        outAPIs.AddProjectMarker2 = (int(*)(void*, bool, double, double, const char*, int, int))
+            apiFunc("AddProjectMarker2");
+        outAPIs.GetRegionOrMarker = (void*(*)(void*, int, const char*))
+            apiFunc("GetRegionOrMarker");
+        outAPIs.GetSetRegionOrMarkerInfo_String =
+            (bool(*)(void*, void*, const char*, char*, bool))
+            apiFunc("GetSetRegionOrMarkerInfo_String");
+        outAPIs.EnumProjectMarkers3 = (int(*)(void*, int, bool*, double*, double*,
+                                              const char**, int*, int*))
+            apiFunc("EnumProjectMarkers3");
+
         outAPIs.Undo_OnStateChange = (void(*)(const char*))apiFunc("Undo_OnStateChange");
 
         // Project state
@@ -260,9 +387,11 @@ public:
     // Template parameters:
     //   Callable: any callable that takes void* project and returns Result
     //   Result: the return type of the query callable
+    // apiFunc is by const reference: ppqToTime routes through here once per note and three times
+    // per sustain, every frame, per highway, so a std::function copy per call is not free.
     template<typename Callable, typename Result>
     static Result performQuery(
-        std::function<void*(const char*)> apiFunc,
+        const std::function<void*(const char*)>& apiFunc,
         bool isInitialized,
         juce::CriticalSection& lock,
         Callable&& query,

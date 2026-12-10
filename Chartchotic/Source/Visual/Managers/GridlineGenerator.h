@@ -20,14 +20,17 @@
 #include "../../Midi/Utils/TimeConverter.h"
 #include "../../Midi/Utils/TempoTimeSignatureEventHelper.h"
 
-// Write-mode gridline overlay config — drives optional STEP lines that mark
+// Write-mode gridline overlay config, drives optional STEP lines that mark
 // the active snap division while authoring. When `active` is false the
 // generator behaves exactly as before (MEASURE / BEAT / HALF_BEAT only).
 struct WriteGridConfig
 {
     bool active = false;       // writeModeActive AND snapEnabled
     int  stepDivision = 8;     // 1..64, e.g. 8 -> 1/8 notes
-    int  tuplet = 0;           // 0 = off, else 3/5/7
+    int  tuplet = 0;           // 0 = off, else one of kTuplets
+    // View mode only: half-beats, then beats, drop once they would sit closer than this.
+    // Measures always stay. 0 keeps every line (write mode, the click).
+    double minSpacingSeconds = 0.0;
 };
 
 class GridlineGenerator
@@ -56,7 +59,7 @@ public:
         double cursorTime = ppqToTime(cursorPPQ.toDouble());
 
         // If no tempo/timesig events, use default 120 BPM, 4/4. The empty
-        // map still works for measure numbering — pPqToMeasureNumber falls
+        // map still works for measure numbering, pPqToMeasureNumber falls
         // through to the default 4/4 segment math.
         if (tempoTimeSigMap.empty())
         {
@@ -150,6 +153,12 @@ private:
         double nextHalfBeat = std::ceil(relativeToAnchor / halfBeatSpacing) * halfBeatSpacing;
         currentPPQ = measureAnchor + nextHalfBeat;
 
+        // Spacings are in quarter notes and bpm counts quarter notes, so this is seconds.
+        const double secondsPerQN = bpm > 0.0 ? 60.0 / bpm : 0.0;
+        const double minSpacing = writeGridConfig.minSpacingSeconds;
+        const bool dropHalfBeats = minSpacing > 0.0 && halfBeatSpacing * secondsPerQN < minSpacing;
+        const bool dropBeats     = minSpacing > 0.0 && beatSpacing * secondsPerQN < minSpacing;
+
         double stepSpacingForFilter = 0.0;
         if (writeGridConfig.active && writeGridConfig.stepDivision > 0)
             stepSpacingForFilter = stepSpacingQN(writeGridConfig.stepDivision, writeGridConfig.tuplet);
@@ -186,7 +195,8 @@ private:
             // A beat or half-beat that falls between step positions is
             // misleading (looks snappable but isn't). MEASURE always renders
             // (it's the structural anchor regardless of the user's grid).
-            bool emit = true;
+            bool emit = !(lineType == Gridline::HALF_BEAT && dropHalfBeats)
+                     && !(lineType == Gridline::BEAT && dropBeats);
             if (writeGridConfig.active
                 && (lineType == Gridline::BEAT || lineType == Gridline::HALF_BEAT)
                 && stepSpacingForFilter > 0.0)
@@ -222,7 +232,9 @@ private:
                         beatInMeasure = std::fmod(beatsFromAnchor, (double)timeSigNum) + 1.0;
                     }
                 }
-                result.push_back({time, lineType, measureNumber, beatInMeasure});
+                const double qnInBar = lineType == Gridline::MEASURE
+                                     ? 0.0 : std::fmod(relativePos, measureLength);
+                result.push_back({time, lineType, measureNumber, beatInMeasure, qnInBar});
             }
 
             // Move to next half-beat
@@ -262,8 +274,8 @@ private:
         {
             double stepRelPos = stepCurrent - measureAnchor;
 
-            // Distance to nearest half-beat (covers MEASURE / BEAT / HALF_BEAT
-            // — they're all on the half-beat lattice).
+            // Distance to nearest half-beat (covers MEASURE / BEAT / HALF_BEAT, which all sit on
+            // the half-beat lattice).
             double hbMod = std::fmod(stepRelPos, halfBeatSpacing);
             if (hbMod < 0.0) hbMod += halfBeatSpacing;
             double distToHalfBeat = std::min(hbMod, halfBeatSpacing - hbMod);
@@ -280,7 +292,8 @@ private:
                     double beatsFromAnchor = stepRelPos / beatSpacing;
                     beatInMeasure = std::fmod(beatsFromAnchor, (double)timeSigNum) + 1.0;
                 }
-                result.push_back({time, Gridline::STEP, measureNumber, beatInMeasure});
+                result.push_back({time, Gridline::STEP, measureNumber, beatInMeasure,
+                                  std::fmod(stepRelPos, measureLength)});
             }
 
             stepCurrent += stepSpacing;

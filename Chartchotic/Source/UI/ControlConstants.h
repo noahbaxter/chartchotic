@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+#include <iterator>
 #include <vector>
 #include "../Visual/Utils/DrawingConstants.h"
 
@@ -18,13 +20,54 @@ constexpr int NOTE_SPEED_BEMANI_DEFAULT = 12;
 // Conversion factor: bemani flat viewport shows ~1.7x more readable area than perspective
 constexpr float NOTE_SPEED_BEMANI_RATIO = 12.0f / 7.0f;
 
+// Below NOTE_SPEED_MIN the stepper carries on into overview levels: a fixed stretch of chart,
+// with gems drawn as plain ticks and sections banded, for getting around rather than reading.
+// Speed 1 is the first level, 0 the next, and so on down to NOTE_SPEED_LOWEST.
+constexpr double NOTE_SPEED_OVERVIEW_SECONDS[] = { 8.0, 15.0, 30.0, 60.0 };
+constexpr int    NOTE_SPEED_OVERVIEW_LEVELS    = (int)std::size(NOTE_SPEED_OVERVIEW_SECONDS);
+constexpr int    NOTE_SPEED_LOWEST             = NOTE_SPEED_MIN - NOTE_SPEED_OVERVIEW_LEVELS;
+
+inline bool isOverviewSpeed(int speed) { return speed < NOTE_SPEED_MIN; }
+
+// The default highway length in world units, so at speed N notes take this / N seconds to
+// reach the strikeline.
+constexpr double NOTE_SPEED_BASE_SECONDS = 7.87;
+
+// Seconds of chart on screen at this speed, before the bemani ratio.
+inline double noteSpeedWindowSeconds(int speed)
+{
+    if (!isOverviewSpeed(speed)) return NOTE_SPEED_BASE_SECONDS / (double)speed;
+    const int level = std::clamp(NOTE_SPEED_MIN - 1 - speed, 0, NOTE_SPEED_OVERVIEW_LEVELS - 1);
+    return NOTE_SPEED_OVERVIEW_SECONDS[level];
+}
+
+// The most chart time any speed puts on screen, bemani included, before highway length. The
+// waveform cache is sized from this, so a longer overview level resizes it automatically.
+constexpr double longestNoteSpeedWindowSeconds()
+{
+    double longest = NOTE_SPEED_BASE_SECONDS / NOTE_SPEED_MIN * NOTE_SPEED_BEMANI_RATIO;
+    for (double seconds : NOTE_SPEED_OVERVIEW_SECONDS)
+        longest = std::max(longest, seconds);
+    return longest;
+}
+
+// The stepper shows a speed as its number and an overview level as the span it shows.
+inline juce::String noteSpeedLabel(int speed)
+{
+    if (!isOverviewSpeed(speed)) return juce::String(speed);
+    return juce::String((int)noteSpeedWindowSeconds(speed)) + "s";
+}
+
 // Gem Scale (continuous %)
 constexpr int GEM_SCALE_MIN_PCT     = 20;
 constexpr int GEM_SCALE_MAX_PCT     = 200;
 constexpr int GEM_SCALE_STEP_PCT    = 5;
 constexpr int GEM_SCALE_DEFAULT_PCT = 100;
+// Elite's nine lanes make its gems small next to every other part's, so it starts this much
+// bigger and the Gem Size setting scales from there.
+constexpr float ELITE_GEM_BASE_SCALE = 1.7f;
 
-// Bar Scale (continuous %) — kicks, opens, etc.
+// Bar Scale (continuous %), kicks, opens, etc.
 constexpr int BAR_SCALE_MIN_PCT     = 20;
 constexpr int BAR_SCALE_MAX_PCT     = 200;
 constexpr int BAR_SCALE_STEP_PCT    = 5;
@@ -88,7 +131,7 @@ constexpr bool DEFAULT_SHOW_FPS         = false;
 //  │  [Draw|Edit][BAR]   [Snap][◂1/8▸][◂Off▸]     [None|HOPO|Strum|Tap]    │
 //  ├────────────────────────────────────────────────────────────────────────-┤
 //  │                         highway                                        │
-//  ├──── footer (footerRatio * editorW) ───────────────────────────────────-┤
+//  ├──── footer (the header's height) ─────────────────────────────────────-┤
 //  │  Click place | Shift+drag paint           1: song    v1.2.3-dev        │
 //  └───────────────────────────────────────────────────────────────────────-─┘
 
@@ -96,26 +139,20 @@ constexpr bool DEFAULT_SHOW_FPS         = false;
 constexpr float TOOLBAR_RATIO          = 0.06f;  // fraction of editor width
 constexpr int   TOOLBAR_MAX_HEIGHT     = 100;    // cap (px)
 
-// Sub-toolbar (write mode row below main strip)
-constexpr bool  SUBTOOLBAR_SHOW_LABELS = true;   // tiny group headers above controls
-constexpr float SUBTOOLBAR_HEIGHT_RATIO = SUBTOOLBAR_SHOW_LABELS ? 1.1f : 0.85f;
+// Sub-toolbar (the write row under the header in Write and Mark): the mock's 62px row under its
+// 72px header.
+constexpr float SUBTOOLBAR_HEIGHT_RATIO = 62.0f / 72.0f;
 
-// Sub-toolbar control scaling
-constexpr float SUBTOOLBAR_WIDTH_SCALE  = 0.85f; // shrink/grow all control widths
-constexpr float SUBTOOLBAR_HEIGHT_SCALE = 0.80f; // shrink/grow control height (rest becomes padding)
-constexpr float SUBTOOLBAR_PAD_TOP      = 0.0f;  // extra space above controls (fraction of control area)
-constexpr float SUBTOOLBAR_PAD_BOTTOM   = 0.1f; // extra space below controls (fraction of control area)
-constexpr float SUBTOOLBAR_MODE_W    = 5.0f;
-constexpr float SUBTOOLBAR_BAR_W     = 2.5f;
-constexpr float SUBTOOLBAR_SNAP_W    = 1.5f;
-constexpr float SUBTOOLBAR_STEP_W    = 3.0f;
-constexpr float SUBTOOLBAR_MOD_W     = 10.0f;
-constexpr float SUBTOOLBAR_CYM_W     = 1.5f;
-constexpr float SUBTOOLBAR_COL_GAP   = 2.0f;
+// How long a control has to be hovered before its tooltip shows. Long enough not to fire while
+// the cursor crosses the bar on its way somewhere else.
+constexpr int   TOOLTIP_DELAY_MS = 600;
+
+// A header button's side, of the header's height. The footer is the header's height and its
+// buttons share this size.
+constexpr float HEADER_BUTTON_RATIO = 28.0f / 36.0f;
 
 // Footer
-constexpr float FOOTER_RATIO       = 0.055f;
-constexpr int   FOOTER_MAX_HEIGHT  = 48;
+constexpr float FOOTER_HELP_FONT_RATIO = 0.32f;   // of the footer's height
 constexpr float HELP_KEY_PAD_X     = 1.2f;  // horizontal padding around key badges (× space width)
 constexpr float HELP_KEY_PAD_Y     = 1.0f; // vertical padding inside key badges (× line height)
 constexpr bool DEFAULT_AUTO_HOPO        = true;
@@ -127,7 +164,7 @@ constexpr bool DEFAULT_DISCO_FLIP       = true;
 //==============================================================================
 // Menu Enums (1-based, matching state storage)
 
-// Instrument types — organized by input family.
+// Instrument types, organized by input family.
 // Values are 1-based to match state storage.
 enum class Part
 {
@@ -143,10 +180,10 @@ enum class Part
     GHL_BASS,           // PART BASS GHL
 
     // Drums
-    DRUMS,              // PART DRUMS (4-lane, 5-lane, Pro — variant via DrumType)
+    DRUMS,              // PART DRUMS (4-lane, 5-lane, Pro, variant via DrumType)
     ELITE_DRUMS,        // PART ELITE_DRUMS (separate track, 8-lane, 2 octaves/difficulty)
 
-    // Vocals (pitch-based, not fret-based — completely different rendering)
+    // Vocals (pitch-based, not fret-based, completely different rendering)
     VOCALS,             // PART VOCALS
     HARMONIES,          // PART HARM1, PART HARM2, PART HARM3
 
@@ -154,9 +191,17 @@ enum class Part
     PRO_GUITAR,         // PART REAL_GUITAR, PART REAL_GUITAR_22
     PRO_BASS,           // PART REAL_BASS, PART REAL_BASS_22
     PRO_KEYS,           // PART REAL_KEYS_X/H/M/E (separate track per difficulty)
+
+    // Not an instrument: the song-scoped EVENTS track (sections, [coda]). Carries a Part so it
+    // flows through discovery, the parts menu and the write path, which are keyed on Part
+    // throughout. isHighwayRenderable() is a whitelist, so it never gets a slot or a highway.
+    EVENTS,             // EVENTS
 };
 
-// How a Part renders on the highway — determines interpreter, lane count, gem style
+// The non-instrument tracks, grouped apart from the parts in the menu.
+inline bool isUtilityPart(Part p) { return p == Part::EVENTS; }
+
+// How a Part renders on the highway, determines interpreter, lane count, gem style
 enum class RenderType
 {
     FIVE_FRET,          // 5-fret guitar/bass/keys (6 lanes: open + 5 frets)
@@ -167,6 +212,7 @@ enum class RenderType
     VOCALS,             // Pitch-based vocal track
     PRO_GUITAR,         // 17/22-fret pro guitar/bass
     PRO_KEYS,           // 25-key two-octave keyboard
+    EVENTS,             // No highway; song-scoped text events only
 };
 
 inline RenderType getRenderType(Part p)
@@ -186,11 +232,12 @@ inline RenderType getRenderType(Part p)
         case Part::PRO_GUITAR:
         case Part::PRO_BASS:     return RenderType::PRO_GUITAR;
         case Part::PRO_KEYS:     return RenderType::PRO_KEYS;
+        case Part::EVENTS:       return RenderType::EVENTS;
         default:                 return RenderType::FIVE_FRET;
     }
 }
 
-// Convenience — most code just needs "guitar-like or drum-like"
+// Convenience, most code just needs "guitar-like or drum-like"
 inline bool isGuitarLike(Part p) { return getRenderType(p) == RenderType::FIVE_FRET; }
 inline bool isDrumLike(Part p)   { auto r = getRenderType(p); return r == RenderType::FOUR_LANE_DRUMS || r == RenderType::FIVE_LANE_DRUMS || r == RenderType::ELITE_DRUMS; }
 
@@ -210,8 +257,21 @@ inline const std::vector<TrackNameEntry>& getImplementedTrackNames()
         { "PART BASS",        Part::BASS },
         { "PART KEYS",        Part::KEYS },
         { "PART DRUMS",       Part::DRUMS },
+        { "PART ELITE_DRUMS", Part::ELITE_DRUMS },
+        { "EVENTS",           Part::EVENTS },
     };
     return names;
+}
+
+// The canonical name of the track a part lives on, empty for a part with none. REAPER names
+// a new item after the track it lands on, so this is also what an untitled item reports as
+// its own name, which is the one case where a name has to be read as a default.
+inline juce::String trackNameFor(Part part)
+{
+    for (const auto& entry : getImplementedTrackNames())
+        if (entry.part == part) return entry.name;
+
+    return {};
 }
 
 inline const std::vector<TrackNameEntry>& getUnimplementedTrackNames()
@@ -245,6 +305,9 @@ inline int getPartSortOrder(Part p)
         case Part::ELITE_DRUMS: return 11;
         case Part::VOCALS:      return 12;
         case Part::HARMONIES:   return 13;
+        // After every instrument. Its column group already puts it last; this keeps the sort
+        // agreeing with that rather than relying on the grouping alone.
+        case Part::EVENTS:      return 20;
         default:                return 99;
     }
 }
@@ -267,7 +330,27 @@ inline juce::String getPartDisplayName(Part p)
         case Part::PRO_GUITAR:  return "Pro Gtr";
         case Part::PRO_BASS:    return "Pro Bass";
         case Part::PRO_KEYS:    return "Pro Keys";
+        case Part::EVENTS:      return "Events";
         default:                return "Unknown";
+    }
+}
+
+// Five icons cover fourteen parts, so the variants are told apart by a letter in the corner
+// rather than by art of their own. Empty for the part an icon already means on its own.
+inline juce::String getPartBadge(Part p)
+{
+    switch (p) {
+        case Part::RHYTHM:      return "R";
+        case Part::GUITAR_COOP: return "C";
+        case Part::ELITE_DRUMS: return "E";
+        // 6-fret, which is what GHL is; the pick glyph it wants is not in a system font.
+        case Part::GHL_GUITAR:
+        case Part::GHL_BASS:    return "6";
+        case Part::PRO_GUITAR:
+        case Part::PRO_BASS:
+        case Part::PRO_KEYS:    return "P";
+        case Part::HARMONIES:   return "H";
+        default:                return {};
     }
 }
 
@@ -288,7 +371,17 @@ inline PartIconData getPartIcon(Part p)
         case Part::PRO_BASS:    return { BinaryData::icon_bass_png,   BinaryData::icon_bass_pngSize };
         case Part::KEYS:
         case Part::PRO_KEYS:    return { BinaryData::icon_keys_png,   BinaryData::icon_keys_pngSize };
-        default:                return { BinaryData::icon_guitar_png, BinaryData::icon_guitar_pngSize };
+        case Part::VOCALS:
+        case Part::HARMONIES:   return { BinaryData::icon_vocals_png, BinaryData::icon_vocals_pngSize };
+        case Part::GUITAR:
+        case Part::GUITAR_COOP:
+        case Part::RHYTHM:
+        case Part::GHL_GUITAR:
+        case Part::PRO_GUITAR:  return { BinaryData::icon_guitar_png, BinaryData::icon_guitar_pngSize };
+        // The guitar-likes are listed rather than defaulted so a part with no icon of its own
+        // says so instead of wearing a guitar. EVENTS is not an instrument and there is no art
+        // that means it; callers draw its name instead.
+        default:                return { nullptr, 0 };
     }
 #else
     juce::ignoreUnused(p);
@@ -296,6 +389,17 @@ inline PartIconData getPartIcon(Part p)
 #endif
 }
 
-// Drum track type — variants within PART DRUMS, distinguished by heuristics / song.ini
+// Drum track type, variants within PART DRUMS, distinguished by heuristics / song.ini
 enum class DrumType { NORMAL = 1, PRO, FIVE_LANE };
 enum class SkillLevel { EASY = 1, MEDIUM, HARD, EXPERT };
+
+// Difficulties as the UI lays them out: column 0 is Expert, the last column Easy.
+constexpr int difficultyCount = (int)SkillLevel::EXPERT;
+constexpr int difficultyColumn(SkillLevel s) { return (int)SkillLevel::EXPERT - (int)s; }
+constexpr SkillLevel skillAtColumn(int column) { return (SkillLevel)((int)SkillLevel::EXPERT - column); }
+
+inline const char* difficultyLetter(int column)
+{
+    static constexpr const char* letters[difficultyCount] = { "X", "H", "M", "E" };
+    return letters[std::clamp(column, 0, difficultyCount - 1)];
+}

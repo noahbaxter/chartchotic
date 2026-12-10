@@ -28,6 +28,7 @@ BUILD_VST3=true
 BUILD_AU=true
 BUILD_STANDALONE=false
 BUILD_BENCHMARK=false
+BUILD_RENDER_HARNESS=false
 BUILD_STD=false
 SKIN_DIR=""
 NEXT_IS_SKIN_DIR=false
@@ -78,10 +79,11 @@ for arg in "$@"; do
         --au-only)      BUILD_VST3=false; BUILD_STANDALONE=false ;;
         --standalone)   BUILD_STANDALONE=true; BUILD_VST3=false; BUILD_AU=false ;;
         --benchmark)    BUILD_BENCHMARK=true; BUILD_VST3=false; BUILD_AU=false ;;
+        --render-harness) BUILD_RENDER_HARNESS=true; BUILD_VST3=false; BUILD_AU=false ;;
         --std)          BUILD_STD=true ;;
         --skin-dir)     NEXT_IS_SKIN_DIR=true ;;
         -h|--help)
-            echo "Usage: ./build.sh [release|clean|uninstall] [--reaper] [--vst3-only] [--au-only] [--standalone] [--benchmark] [--std] [--skin-dir <path>]"
+            echo "Usage: ./build.sh [release|clean|uninstall] [--reaper] [--vst3-only] [--au-only] [--standalone] [--benchmark] [--render-harness] [--std] [--skin-dir <path>]"
             exit 0
             ;;
         *)
@@ -104,7 +106,7 @@ else
 fi
 
 echo "========================================"
-echo "Chartchotic — $BUILD_CONFIG Build (update channel: $BUILD_CHANNEL)"
+echo "Chartchotic, $BUILD_CONFIG Build (update channel: $BUILD_CHANNEL)"
 echo "========================================"
 
 # Setup REAPER SDK header if missing
@@ -125,11 +127,31 @@ fi
 # gets its own build directory. Reconfigure only when the cache is missing or
 # the build type changed.
 NINJA_BUILD_DIR="$BUILD_DIR/$BUILD_CONFIG"
+
+# The minimum macOS the binaries claim. Below 11.0 the current Xcode SDK's libc++ warns
+# once per translation unit per architecture. Declared here so the value the cache is
+# checked against and the value passed to cmake cannot drift apart.
+DEPLOYMENT_TARGET=11.0
+OSX_ARCHITECTURES="arm64;x86_64"
+
 NEEDS_CONFIGURE=false
 if [ ! -f "$NINJA_BUILD_DIR/CMakeCache.txt" ]; then
     NEEDS_CONFIGURE=true
 elif ! grep -q "CMAKE_BUILD_TYPE:STRING=$BUILD_CONFIG" "$NINJA_BUILD_DIR/CMakeCache.txt" 2>/dev/null; then
     NEEDS_CONFIGURE=true
+fi
+
+# Reconfigure if the deployment target or the architectures changed. Without this the cache
+# keeps whatever it was first configured with, and editing the value above does nothing at
+# all: that is how a build kept warning about 10.15 for a whole session after the switch to
+# 11.0. Any cmake setting this script hardcodes needs a check like this one to take effect.
+if [ "$NEEDS_CONFIGURE" = false ] && [ -f "$NINJA_BUILD_DIR/CMakeCache.txt" ]; then
+    CACHED_TARGET=$(grep "^CMAKE_OSX_DEPLOYMENT_TARGET:" "$NINJA_BUILD_DIR/CMakeCache.txt" 2>/dev/null | cut -d= -f2-)
+    CACHED_ARCHS=$(grep "^CMAKE_OSX_ARCHITECTURES:" "$NINJA_BUILD_DIR/CMakeCache.txt" 2>/dev/null | cut -d= -f2-)
+    if [ "$CACHED_TARGET" != "$DEPLOYMENT_TARGET" ] || [ "$CACHED_ARCHS" != "$OSX_ARCHITECTURES" ]; then
+        echo "Build settings changed (deployment target / architectures), reconfiguring"
+        NEEDS_CONFIGURE=true
+    fi
 fi
 
 # Reconfigure if SKIN_DIR changed
@@ -161,11 +183,23 @@ if [ "$NEEDS_CONFIGURE" = true ]; then
     fi
     cmake -B "$NINJA_BUILD_DIR" -G Ninja \
         -DCMAKE_BUILD_TYPE="$BUILD_CONFIG" \
-        -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
-        -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15 \
+        -DCMAKE_OSX_ARCHITECTURES="$OSX_ARCHITECTURES" \
+        -DCMAKE_OSX_DEPLOYMENT_TARGET="$DEPLOYMENT_TARGET" \
         -DBUILD_CHANNEL="$BUILD_CHANNEL" \
         $CMAKE_EXTRA_ARGS \
         -S "$SCRIPT_DIR"
+fi
+
+# Drop any object ninja holds no header dependencies for. Ninja takes a missing depfile to
+# mean "depends on nothing", so such an object is never recompiled when a header changes and
+# links against a class layout it no longer matches. That shipped a HighwayComponent.o two
+# days older than its own header, which crashed the editor constructor on open. Every real
+# object here includes something, so zero deps always means the record was lost.
+if [ -f "$NINJA_BUILD_DIR/build.ninja" ]; then
+    (cd "$NINJA_BUILD_DIR" && ninja -t deps 2>/dev/null | sed -n 's/: #deps 0,.*//p') | while IFS= read -r obj; do
+        echo "Rebuilding $obj (no recorded dependencies)"
+        rm -f "$NINJA_BUILD_DIR/$obj"
+    done
 fi
 
 # Ensure user data directories exist
@@ -186,7 +220,7 @@ if [ -d "$SYSTEM_VST3" ] || [ -d "$SYSTEM_AU" ]; then
         [ -d "$SYSTEM_VST3" ] && sudo rm -rf "$SYSTEM_VST3" && echo "    Removed $SYSTEM_VST3"
         [ -d "$SYSTEM_AU" ]   && sudo rm -rf "$SYSTEM_AU"   && echo "    Removed $SYSTEM_AU"
     else
-        echo "  Skipped — REAPER may load the old system copy instead of your build."
+        echo "  Skipped, REAPER may load the old system copy instead of your build."
     fi
 fi
 
@@ -296,6 +330,30 @@ if [ "$BUILD_BENCHMARK" = true ]; then
     fi
 fi
 
+if [ "$BUILD_RENDER_HARNESS" = true ]; then
+    echo ""
+    echo "Building Render Harness..."
+    RH_BUILD_DIR="$SCRIPT_DIR/build-render-harness"
+    cmake -B "$RH_BUILD_DIR" \
+        -DCMAKE_BUILD_TYPE=Release \
+        -S "$SCRIPT_DIR/tests/render_harness"
+    cmake --build "$RH_BUILD_DIR" --config Release
+
+    RH_BIN="$RH_BUILD_DIR/render_harness_artefacts/Release/render_harness"
+    if [ ! -f "$RH_BIN" ]; then
+        # Try without Release subdirectory (Makefile generator)
+        RH_BIN="$RH_BUILD_DIR/render_harness_artefacts/render_harness"
+    fi
+    if [ -f "$RH_BIN" ]; then
+        echo "  Render harness built: $RH_BIN"
+    else
+        echo "  Render harness build output not found"
+        echo "  Searched: $RH_BUILD_DIR/render_harness_artefacts/"
+        ls -R "$RH_BUILD_DIR/render_harness_artefacts/" 2>/dev/null || true
+        exit 1
+    fi
+fi
+
 # Summary
 echo ""
 echo "========================================"
@@ -305,6 +363,7 @@ echo "========================================"
 [ "$BUILD_AU" = true ]         && echo "  AU:         ~/Library/Audio/Plug-Ins/Components/Chartchotic.component"
 [ "$BUILD_STANDALONE" = true ] && echo "  Standalone: $APP_PATH"
 [ "$BUILD_BENCHMARK" = true ]  && echo "  Benchmark:  $BENCH_BIN"
+[ "$BUILD_RENDER_HARNESS" = true ] && echo "  Render harness: $RH_BIN"
 echo ""
 
 # Restart REAPER if requested. It is killed here rather than before the build

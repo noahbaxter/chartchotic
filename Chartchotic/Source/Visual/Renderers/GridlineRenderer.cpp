@@ -10,11 +10,12 @@
 */
 
 #include "GridlineRenderer.h"
-#include "../Utils/RenderTypeConfig.h"
+#include "../Geometry/RenderTypeConfig.h"
 #include "../Utils/Frame.h"
 #include "../Utils/FrameRenderer.h"
 #include "../../UI/Theme.h"
 #include "../../Midi/Utils/TempoTimeSignatureEventHelper.h"
+#include <limits>
 
 using namespace PositionConstants;
 using namespace Render;
@@ -49,21 +50,23 @@ void GridlineRenderer::populate(DrawCallMap& drawCallMap, const TimeBasedGridlin
                                 float gridlinePosOffset, float gridZOffset,
                                 float farFadeEnd, float farFadeLen, float farFadeCurve)
 {
-    this->width = width;
-    this->height = height;
-    this->posEnd = posEnd;
+    setFrame(activePart, width, height, posEnd);
 
     bool isDrums = isDrumLike(activePart);
-    const auto* config = getRenderTypeConfig(getRenderType(activePart));
+    const auto* config = currentConfig;   // resolved by setFrame() from the active part
     const auto& fbCoords = *config->fretboardCoords;
     auto perspParams = config->getPerspectiveParams();
 
-    // Strike-reference geometry — same for every gridline at this resolution.
+    // Strike-reference geometry, same for every gridline at this resolution.
     auto strikeEdge = getColumnEdge(0.0f, fbCoords, PositionConstants::GRIDLINE_WIDTH_SCALE);
     float strikeWidth = strikeEdge.rightX - strikeEdge.leftX;
     float strikeHeight = (perspParams.barNoteHeightRatio > 0.0f)
                        ? (strikeWidth / perspParams.barNoteHeightRatio)
                        : strikeWidth;
+    // Elite renders into a wider canvas (boardWidthScale), which would make the full-width
+    // gridline proportionally thicker too. Gridlines should stretch WIDER, not thicker, so
+    // divide the thickness back down (1.0 for non-widened guitar / 4-lane types).
+    strikeHeight /= config->boardWidthScale;
 
     double windowTimeSpan = windowEndTime - windowStartTime;
 
@@ -108,14 +111,9 @@ void GridlineRenderer::populate(DrawCallMap& drawCallMap, const TimeBasedGridlin
     }
 
     // ------------------------------------------------------------------
-    // Pre-pass: build the label set with priority-based density filtering.
-    // MEASUREs always pass; BEATs pass only if far enough from any kept
-    // MEASURE; HALF_BEATs pass only if far enough from any kept MEASURE-or-
-    // BEAT. Threshold compares NORMALIZED HIGHWAY POSITION (linear in
-    // time / scroll speed) — NOT screen Y — so perspective compression at
-    // the back of the highway doesn't aggressively cull labels. The rule
-    // is "labels are at least N measures of music apart" regardless of
-    // where each gridline currently sits on the perspective curve.
+    // Pre-pass: build the label set. Spacing compares NORMALIZED HIGHWAY
+    // POSITION (linear in time / scroll speed), not screen Y, so perspective
+    // compression at the back of the highway doesn't cull labels.
     //
     // Labels are emitted in a separate post-pass below; the main loop
     // below renders gridlines + protrusions only.
@@ -130,7 +128,7 @@ void GridlineRenderer::populate(DrawCallMap& drawCallMap, const TimeBasedGridlin
     std::vector<LabelCandidate> labelCandidates;
     std::map<size_t, juce::String> labelToRender;  // gridlineIdx -> label text
 
-    if (writeMode && !PositionMath::bemaniMode)
+    if (showMeasureNumbers && !view.bemani)
     {
         for (size_t i = 0; i < gridlines.size(); ++i)
         {
@@ -147,9 +145,7 @@ void GridlineRenderer::populate(DrawCallMap& drawCallMap, const TimeBasedGridlin
             }
             else if (gl.beatInMeasure > 0.0)
             {
-                // Priority order: BEAT > HALF_BEAT > STEP. Tighter divisions
-                // sit lower in priority so the density filter prefers
-                // structural beats first.
+                // Priority order: BEAT > HALF_BEAT > STEP, coarsest first.
                 if      (gl.type == Gridline::BEAT)      prio = 1;
                 else if (gl.type == Gridline::HALF_BEAT) prio = 2;
                 else if (gl.type == Gridline::STEP)      prio = 3;
@@ -172,40 +168,130 @@ void GridlineRenderer::populate(DrawCallMap& drawCallMap, const TimeBasedGridlin
             labelCandidates.push_back({i, prio, wr, normPos, text});
         }
 
-        // Sort by priority asc (MEASURE=0 first), then by index (time order)
-        // for stable, predictable filtering within a priority class.
-        std::sort(labelCandidates.begin(), labelCandidates.end(),
-                  [](const LabelCandidate& a, const LabelCandidate& b) {
-                      if (a.priority != b.priority) return a.priority < b.priority;
-                      return a.gridlineIdx < b.gridlineIdx;
-                  });
-
-        // Greedy: accept a candidate if its normalizedPosition is at least
-        // `threshold` away from every already-accepted normalizedPosition.
-        // Threshold derives from the single visibility knob — see comment
-        // on WRITE_LABEL_TARGET_COUNT in DrawingConstants.h.
+        // Which labels show is one choice for the whole highway, made from the music, never from
+        // what else is on screen or from each line's own gap. A greedy pass anchored on the
+        // lowest label re-picked as that label scrolled under the strikeline; deciding per line
+        // let a tempo-mapped song, a hair different every bar, label one bar's beats and not
+        // the next. The choice is a rung on a ladder that halves and doubles in quarter notes: a
+        // 32nd, 16th, 8th, quarter, half... while shorter than the bar, then every bar, 2nd bar,
+        // 4th... Quarter notes rather than the time signature's beats, so 8/8, 4/4 and 2/2 label
+        // alike. It is the finest rung whose typical spacing in view clears the threshold, and it
+        // only moves once past a margin, so a spacing sitting on the threshold does not flip it
+        // frame to frame. Labels only ever sit on lines that are drawn, so a rung finer than the
+        // grid labels every line there is.
         const float threshold = 1.0f / std::max(1.0f, WRITE_LABEL_TARGET_COUNT);
-        std::vector<float> keptNorm;
-        keptNorm.reserve(labelCandidates.size());
+
+        auto placed = [](const TimeBasedGridline& gl) {
+            return gl.measureNumber >= 0 && gl.qnInBar >= 0.0;
+        };
+        auto median = [](std::vector<double> v) {
+            if (v.empty()) return 0.0;
+            std::nth_element(v.begin(), v.begin() + (long)v.size() / 2, v.end());
+            return v[v.size() / 2];
+        };
+
+        // Typical bar and quarter note lengths in view, in highway units. A quarter is read off
+        // any two neighbouring lines in one bar, their time apart over their quarters apart, so
+        // it holds whether the grid is beats, half beats or snap steps.
+        std::vector<const TimeBasedGridline*> byTime;
+        for (const auto& gl : gridlines)
+            if (placed(gl)) byTime.push_back(&gl);
+        std::sort(byTime.begin(), byTime.end(),
+                  [](const TimeBasedGridline* a, const TimeBasedGridline* b) { return a->time < b->time; });
+        std::vector<double> barLengths, qnLengths;
+        const TimeBasedGridline* lastBar = nullptr;
+        for (size_t i = 0; i < byTime.size(); ++i)
+        {
+            const auto& gl = *byTime[i];
+            if (gl.type == Gridline::MEASURE)
+            {
+                if (lastBar != nullptr && gl.time - lastBar->time > LABEL_SAME_LINE_SECONDS)
+                    barLengths.push_back(gl.time - lastBar->time);
+                lastBar = &gl;
+            }
+            if (i == 0) continue;
+            const auto& prev = *byTime[i - 1];
+            const double qn = gl.qnInBar - prev.qnInBar;
+            if (prev.measureNumber == gl.measureNumber && qn > 1.0e-6)
+                qnLengths.push_back((gl.time - prev.time) / qn);
+        }
+        const double barGap = median(barLengths) / windowTimeSpan;
+        const double qnGap = median(qnLengths) / windowTimeSpan;
+
+        // A rung of `qn` labels the lines a whole number of them into the bar; a rung of `bars`
+        // labels every that-many-th bar line.
+        struct LabelStep { double qn; int bars; double spacing; };
+        std::vector<LabelStep> ladder;
+        // Note rungs double for as long as they stay shorter than a bar, so a long bar (8/4)
+        // still steps through every whole note on its way to bar lines alone.
+        const double qnPerBar = qnGap <= 0.0 ? 0.0
+                              : barGap > 0.0 ? barGap / qnGap
+                                             : LABEL_QN_WITHOUT_BAR;
+        for (double qn = LABEL_FINEST_QN; qn < qnPerBar - LABEL_ON_RUNG_TOLERANCE; qn *= 2.0)
+            ladder.push_back({ qn, 0, qn * qnGap });
+        for (int bars = 1; bars <= LABEL_MAX_MEASURE_STRIDE; bars *= 2)
+            ladder.push_back({ 0.0, bars, barGap > 0.0 ? bars * barGap : std::numeric_limits<double>::max() });
+
+        auto finestClearing = [&](double t) {
+            for (int i = 0; i < (int)ladder.size(); ++i)
+                if (ladder[(size_t)i].spacing >= t) return i;
+            return (int)ladder.size() - 1;
+        };
+        // The rung last used, found by what it is: the ladder's length follows the meter.
+        int current = -1;
+        for (int i = 0; i < (int)ladder.size(); ++i)
+            if (ladder[(size_t)i].bars == labelBars
+                && std::abs(ladder[(size_t)i].qn - labelQn) < LABEL_ON_RUNG_TOLERANCE)
+                current = i;
+        if (current < 0 || ladder[(size_t)current].spacing < threshold * (1.0 - LABEL_STEP_MARGIN))
+            current = finestClearing(threshold);
+        else
+            current = std::min(current, finestClearing(threshold * (1.0 + LABEL_STEP_MARGIN)));
+        const auto step = ladder[(size_t)current];
+        labelQn = step.qn;
+        labelBars = step.bars;
+
+        // The gap from a line to the nearest bar line, in highway units.
+        std::vector<double> barTimes;
+        for (const auto& gl : gridlines)
+            if (gl.type == Gridline::MEASURE) barTimes.push_back(gl.time);
+        std::sort(barTimes.begin(), barTimes.end());
+        auto gapToBar = [&](size_t idx) {
+            const double at = gridlines[idx].time;
+            double gap = std::numeric_limits<double>::max();
+            const auto next = std::lower_bound(barTimes.begin(), barTimes.end(), at);
+            if (next != barTimes.end())   gap = std::min(gap, *next - at);
+            if (next != barTimes.begin()) gap = std::min(gap, at - *std::prev(next));
+            return gap / windowTimeSpan;
+        };
+
         bool anySubMeasureKept = false;
         for (const auto& c : labelCandidates)
         {
-            bool farEnough = true;
-            for (float kn : keptNorm)
+            const auto& gl = gridlines[c.gridlineIdx];
+            bool keep;
+            if (c.priority == 0)
+                keep = step.bars == 0 || gl.measureNumber % step.bars == 0;
+            else if (step.bars > 0)
+                keep = false;
+            // A label in an odd bar can land right against the next bar line; it gives way.
+            else if (gapToBar(c.gridlineIdx) < step.spacing * LABEL_BAR_CLEARANCE)
+                keep = false;
+            else
             {
-                if (std::abs(c.normalizedPosition - kn) < threshold) { farEnough = false; break; }
+                // Counted from the bar line, so a half-note rung in 4/4 is x.1 and x.3, and in
+                // 8/8 x.1 and x.5: the same place in the bar either way.
+                const double multiples = gl.qnInBar / step.qn;
+                keep = std::abs(multiples - std::round(multiples)) < LABEL_ON_RUNG_TOLERANCE;
             }
-            if (farEnough)
-            {
-                keptNorm.push_back(c.normalizedPosition);
-                labelToRender[c.gridlineIdx] = c.text;
-                if (c.priority > 0) anySubMeasureKept = true;
-            }
+            if (!keep) continue;
+            labelToRender[c.gridlineIdx] = c.text;
+            if (c.priority > 0) anySubMeasureKept = true;
         }
 
         // Precision parity: if any sub-measure label (BEAT/HALF_BEAT/STEP)
         // survived, MEASURE labels gain a ".1" suffix so the right-side
-        // column reads consistently — "474.1" next to "474.2" / "474.3"
+        // column reads consistently, "474.1" next to "474.2" / "474.3"
         // beats more naturally than a bare "474" that looks like it lost
         // its sub-beat number.
         if (anySubMeasureKept)
@@ -255,7 +341,7 @@ void GridlineRenderer::populate(DrawCallMap& drawCallMap, const TimeBasedGridlin
                 case Gridline::STEP:       baseOpacity = HALF_BEAT_OPACITY; break;
             }
         }
-        float fadeOpacity = PositionMath::bemaniMode
+        float fadeOpacity = view.bemani
                           ? 1.0f
                           : calculateFarFade(normalizedPosition, farFadeEnd, farFadeLen, farFadeCurve);
 
@@ -264,7 +350,7 @@ void GridlineRenderer::populate(DrawCallMap& drawCallMap, const TimeBasedGridlin
 
         float opacity = baseOpacity * fadeOpacity;
 
-        if (PositionMath::bemaniMode)
+        if (view.bemani)
         {
             // Bemani gridline = horizontal gradient line, no marker image. Push
             // the draw call directly; doesn't fit the Frame model.
@@ -273,10 +359,10 @@ void GridlineRenderer::populate(DrawCallMap& drawCallMap, const TimeBasedGridlin
             uint h = height;
             float pe = posEnd;
             Part part = activePart;
+            ViewGeometry vg = view;
             float pos = normalizedPosition;
-            drawCallMap[(int)DrawOrder::GRID][0].push_back([w, h, pe, part, pos, bemaniOpacity](juce::Graphics& g) {
-                bool drums = isDrumLike(part);
-                auto edge = PositionMath::getFretboardEdge(drums, pos, w, h,
+            drawCallMap[(int)DrawOrder::GRID][0].push_back([w, h, pe, part, vg, pos, bemaniOpacity](juce::Graphics& g) {
+                auto edge = PositionMath::getFretboardEdge(vg, getRenderType(part), pos, w, h,
                                 PositionConstants::HIGHWAY_POS_START, pe);
                 float lineH = std::max(1.0f, (float)w * 0.003f);
                 float lineY = edge.centerY - lineH * 0.5f + bemaniConfig.gridlineZ;
@@ -320,7 +406,7 @@ void GridlineRenderer::populate(DrawCallMap& drawCallMap, const TimeBasedGridlin
         s.offsetY   = gridZOffset;
         s.width     = strikeWidth;
         s.height    = strikeHeight;
-        // All gridlines render at GRID — above the highway texture, BEHIND
+        // All gridlines render at GRID, above the highway texture, BEHIND
         // the track sidebars / lane lines / strikeline so the rails clip
         // the marker's 12% overhang. View-mode parity for the on-highway
         // line; MEASURE/BEAT distinguish themselves via the side
@@ -334,14 +420,15 @@ void GridlineRenderer::populate(DrawCallMap& drawCallMap, const TimeBasedGridlin
 
         // Side-of-highway protrusions: flat white tabs sticking outward from
         // the highway edges at every write-mode MEASURE/BEAT. Drawn as direct
-        // fillRect — they're NOT on the highway plane (they protrude past the
+        // fillRect, they're NOT on the highway plane (they protrude past the
         // edges), so the perspective sprite path doesn't apply. Same GRID
         // draw order as the on-highway line: track frame contains the tabs
-        // visually where they meet the rim. STEP gets no protrusion — the
+        // visually where they meet the rim. STEP gets no protrusion, the
         // step grid is the placement grid, kept visually quiet.
         if (writeAnchor)
         {
-            bool drums = isDrumLike(activePart);
+            RenderType rt = getRenderType(activePart);
+            ViewGeometry vg = view;
             float pos = normalizedPosition;
             float zoff = gridZOffset;
             uint w = width, h = height;
@@ -355,8 +442,8 @@ void GridlineRenderer::populate(DrawCallMap& drawCallMap, const TimeBasedGridlin
             float thickFrac  = (gridlineType == Gridline::MEASURE)
                              ? WRITE_PROTRUSION_MEASURE_THICKNESS_FRAC
                              : WRITE_PROTRUSION_BEAT_THICKNESS_FRAC;
-            drawCallMap[(int)DrawOrder::GRID][0].push_back([drums, pos, zoff, w, h, pe, wr, sw, op, lengthFrac, thickFrac](juce::Graphics& g) {
-                auto fbEdge = PositionMath::getFretboardEdge(drums, pos, w, h,
+            drawCallMap[(int)DrawOrder::GRID][0].push_back([rt, vg, pos, zoff, w, h, pe, wr, sw, op, lengthFrac, thickFrac](juce::Graphics& g) {
+                auto fbEdge = PositionMath::getFretboardEdge(vg, rt, pos, w, h,
                                 PositionConstants::HIGHWAY_POS_START, pe);
                 float thickness = std::max(1.5f, sw * thickFrac * wr);
                 float length    = std::max(4.0f, sw * lengthFrac * wr);
@@ -381,7 +468,8 @@ void GridlineRenderer::populate(DrawCallMap& drawCallMap, const TimeBasedGridlin
         auto it = labelToRender.find(c.gridlineIdx);
         if (it == labelToRender.end()) continue;
 
-        bool drums = isDrumLike(activePart);
+        RenderType rt = getRenderType(activePart);
+        ViewGeometry vg = view;
         float pos  = c.normalizedPosition;
         float zoff = gridZOffset;
         uint  w    = width, h_ = height;
@@ -390,12 +478,12 @@ void GridlineRenderer::populate(DrawCallMap& drawCallMap, const TimeBasedGridlin
         float sw   = strikeWidth;
         juce::String labelText = it->second;
 
-        drawCallMap[(int)DrawOrder::GRID][0].push_back([drums, pos, zoff, w, h_, pe, wr, sw, labelText](juce::Graphics& g) {
+        drawCallMap[(int)DrawOrder::GRID][0].push_back([rt, vg, pos, zoff, w, h_, pe, wr, sw, labelText](juce::Graphics& g) {
             float fontPx = sw * WRITE_MEASURE_LABEL_FONT_FRAC * wr;
             if (fontPx < WRITE_MEASURE_LABEL_MIN_FONT_PX) return;
-            auto fbEdge = PositionMath::getFretboardEdge(drums, pos, w, h_,
+            auto fbEdge = PositionMath::getFretboardEdge(vg, rt, pos, w, h_,
                             PositionConstants::HIGHWAY_POS_START, pe);
-            // Anchor past the MEASURE protrusion tip — keeps the label
+            // Anchor past the MEASURE protrusion tip, keeps the label
             // column horizontally aligned across MEASURE/BEAT/HALF_BEAT.
             float protLen = sw * WRITE_PROTRUSION_MEASURE_LENGTH_FRAC * wr;
             float gap     = sw * WRITE_MEASURE_LABEL_GAP_FRAC * wr;

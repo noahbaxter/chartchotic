@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include "Theme.h"
+#include "HelpText.h"
 
 class UpdateBannerComponent : public juce::Component,
                               private juce::Timer
@@ -24,7 +25,7 @@ public:
         channelLabel = channelLbl;
         displayMessage = displayMsg;
         badge.setVisible(true);
-        badge.setTooltip("Update " + version + " available");
+        badge.setTooltip(Help::updateAvailable(version));
         startTimerHz(30);
         if (autoPrompt)
             showPrompt();
@@ -118,7 +119,7 @@ private:
             }
             g.fillEllipse(bounds);
 
-            // Hand-drawn "!" — beam + dot with more separation than font glyphs
+            // Hand-drawn "!", beam + dot with more separation than font glyphs
             g.setColour(juce::Colour(Theme::textWhite));
             float cx = bounds.getCentreX();
             float cy = bounds.getCentreY();
@@ -169,12 +170,13 @@ private:
             g.fillAll(juce::Colours::black.withAlpha(Theme::overlayDimAlpha));
 
             auto card = getCardBounds();
+            const float cardRadius = Theme::metrics(*this).cardRadius;
 
             g.setColour(juce::Colour(Theme::darkBg));
-            g.fillRoundedRectangle(card, Theme::cardRadius);
+            g.fillRoundedRectangle(card, cardRadius);
 
-            g.setColour(juce::Colours::white.withAlpha(Theme::borderAlpha));
-            g.drawRoundedRectangle(card, Theme::cardRadius, 1.0f);
+            g.setColour(Theme::border());
+            g.drawRoundedRectangle(card, cardRadius, 1.0f);
 
             auto inner = card;
             float pad = 28.0f * s;

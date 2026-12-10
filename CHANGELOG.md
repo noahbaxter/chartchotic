@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.5.0
+
+### New Features
+- **Elite Drums** - View and *mostly* chart 9 lane elite drums. **WIP**
+- **Read / Write / Mark** - Three modes to read the chart, write notes, or mark phrases and sections.
+- **Phrases & Sections** - Draw star power, solos, fills, BREs and sections straight onto the highway.
+- **Utility Strip** - A configurable map of your whole project on the left. Shift scroll to move between sections.
+- **Waveform** - Any track's audio on the highway, per part, with a focus mode for isolating kicks and snares.
+- **Samples & Playback Speed** - Hear your notes played back with clicks or drum samples, plus a built in metronome and playback speed adjustment.
+- **Fully Redesigned Menus** - Hope you like text that actually tells you what something does.
+- **Custom Keybindings** - Remap any shortcut in `shortcuts.ini`, viewable from the new Keys page.
+- **Export** - Generate valid chart folders or .sng files for one or many charts in a project, with easy to set metadata, album art, and a background image generator.
+- **Part Mapper** - Set specific tracks for each part rather than relying on matching track names in REAPER (like PART DRUMS).
+- **Custom Colours** - Set unique colour profiles for each part independently.
+
+### Quality of Life
+- Tuplets now support every odd value from 3 to 19
+- Note speeds can now drop below 2 for an even broader view
+- `Shift`+click to add or remove items from the selection
+- Snap now follows time signature changes
+- Scrolling the plugin moves the playhead even while REAPER is in the background
+- Faster rendering, particularly with multiple parts at once
+- New lane tool in Write mode for drum rolls, cymbal swells, tremolos and trills
+- Paste stamp now recalls the last copied stamp
+- Shift drag paint now overwrites drum notes with a new dynamic
+- New key commands to step between charts
+- More help messages when you hover any control
+
+### Notes
+- Because it now plays back sound, Chartchotic is now an AU audio effect instead of a MIDI effect
+
 ## 1.3.0
 Write mode!! - now you can create charts in the same window you're viewing them from
 
@@ -49,11 +80,11 @@ Home row sets note type by position, so the same finger means the same slot on e
 | Mouse | Draw | Edit |
 |---|---|---|
 | Left click | Place note, drag for sustain | Select |
-| Left drag | — | Marquee |
-| `Alt`+left drag | — | Move selection, axis locked |
-| `Shift`+left drag | Paint | — |
-| Right click / drag | Erase | — |
-| Double-click | — | Create or delete note |
+| Left drag |, | Marquee |
+| `Alt`+left drag |, | Move selection, axis locked |
+| `Shift`+left drag | Paint |, |
+| Right click / drag | Erase |, |
+| Double-click |, | Create or delete note |
 
 | Scroll | Action |
 |---|---|

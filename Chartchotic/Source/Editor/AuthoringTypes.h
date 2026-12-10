@@ -1,15 +1,19 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
+#include <optional>
+#include <string>
 #include <vector>
 #include <JuceHeader.h>
 #include "../Utils/ChartTypes.h"
+#include "../Midi/Utils/GridMath.h"
 
 //==============================================================================
 // Authoring types shared between HighwayComponent (event dispatcher),
 // WriteController (state owner), and GridlineGenerator (step grid).
 
-constexpr double kQNEpsilon   = 0.001;
 constexpr double kTimeEpsilon = 0.002;
 
 // Length given to a note that carries no sustain of its own. Placement, copy
@@ -24,8 +28,10 @@ constexpr double kSustainLookbackQN = 32.0;
 
 namespace AuthoringColours
 {
-    static const juce::Colour selectTint = juce::Colour(180, 220, 255).withAlpha((uint8)140);
-    static const juce::Colour eraseTint  = juce::Colour(255, 80, 80).withAlpha((uint8)160);
+    static const juce::Colour selectTint   = juce::Colour(180, 220, 255).withAlpha((uint8)140);
+    static const juce::Colour eraseTint    = juce::Colour(255, 80, 80).withAlpha((uint8)160);
+    static const juce::Colour marqueeErase  = juce::Colour(255, 80, 80);    // erase marquee outline/fill
+    static const juce::Colour marqueeSelect = juce::Colour(100, 180, 255);  // select marquee outline/fill
 }
 
 struct AuthoringPoint
@@ -57,6 +63,32 @@ struct SelectedNote
     bool   sustainOnly = false;
 };
 
+// Which note types are on the selected notes, so the write bar can show what a selection is.
+// A type is set when any selected note has it, so a mixed selection sets more than one.
+struct SelectionKinds
+{
+    bool ghost = false, normal = false, accent = false;
+    bool tom = false, cymbal = false;
+
+    int dynamicCount() const { return (int)ghost + (int)normal + (int)accent; }
+
+    bool operator==(const SelectionKinds& o) const
+    {
+        return ghost == o.ghost && normal == o.normal && accent == o.accent
+            && tom == o.tom && cymbal == o.cymbal;
+    }
+    bool operator!=(const SelectionKinds& o) const { return !(*this == o); }
+};
+
+// What a range drag writes. Plural because a fill needs all five markers at once.
+struct RangeTarget
+{
+    std::vector<int> pitches;
+    bool             lockedToLane = true;
+
+    int single() const { return pitches.empty() ? -1 : pitches.front(); }
+};
+
 struct MarqueeRect
 {
     double startQN = 0.0;
@@ -81,7 +113,7 @@ struct MarqueeRect
 
     bool contains(double qn, int lane) const
     {
-        return qn >= qnLo - 0.001 && qn <= qnHi + 0.001
+        return !GridMath::before(qn, qnLo) && !GridMath::after(qn, qnHi)
             && lane >= laneLo && lane <= laneHi;
     }
 };
@@ -97,7 +129,7 @@ struct OverlayState
         // What the note actually is. Faded previews have to show the real
         // gem, otherwise dragging a ghost or a cymbal makes it look like it
         // turned into a plain note for the duration of the drag.
-        Gem    gem = Gem::NOTE;
+        GemWrapper gem;
     };
 
     // Hover ghost
@@ -105,15 +137,53 @@ struct OverlayState
     int    ghostLane = -1;
     double ghostQN = 0.0;
     bool   ghostShowsErase = false;
-    Gem    ghostGem = Gem::NOTE;
+    GemWrapper ghostGem;   // whole wrapper: hover must show exactly what will be placed
     // Transient hint for a modifier-held mode, e.g. alternating kick paint.
     juce::String ghostModeLabel;
-    struct StampGhost { int lane; double qnOffset; double duration; Gem gem = Gem::NOTE; };
+    struct StampGhost { int lane; double qnOffset; double duration; GemWrapper gem; };
     std::vector<StampGhost> stampGhosts;
 
     // Draw stroke preview
     bool                     drawPreviewVisible = false;
     std::vector<PreviewNote> drawPreviewNotes;
+
+    // Phrase drag preview, in the SP and Phrase views: a range with no lane, drawn as the
+    // phrase it would write.
+    // A lane is written through the phrase path but is not a phrase kind, so it rides here as a
+    // value no Kind takes. Without it a lane preview drew in whichever phrase colour was last
+    // selected, which is how a lane ended up previewing as a solo.
+    static constexpr int PREVIEW_KIND_LANE = -1;
+
+    struct PhrasePreview
+    {
+        bool   visible = false;
+        double startQN = 0.0;
+        double endQN = 0.0;
+        int    kind = 0;      // PhraseMath::Kind, or PREVIEW_KIND_LANE
+        // Lanes only. A lane is drawn per column, and which columns it lands on is derived
+        // rather than picked, so the preview has to be told. Every other kind spans the
+        // whole board or fans out over the hand columns on its own.
+        std::vector<int> columns;
+    };
+    PhrasePreview phrasePreview;
+
+    // Hover preview: one grid step at the snapped cursor, so a phrase view shows what a click
+    // would start the way the note views show a ghost gem.
+    PhrasePreview phraseHover;
+
+    // Sections view: a click here would add a section at ghostQN, so the highway draws a gate
+    // there. False over an existing section, whose own gate is already on screen.
+    bool sectionHoverNew = false;
+    // A section being dragged: its old gate hides and the moving one keeps its name.
+    std::optional<double> sectionMovingFromQN;
+    std::string sectionMovingName;
+
+    // Lane tool: notes a lane would capture, drawn at full strength through the phrase dim. A
+    // lane snaps its edges to note starts rather than to the grid, so this is how the edges
+    // are shown: on hover the one note an edge would land on, during a drag every note the
+    // lane is going to cover.
+    struct LaneHighlight { int lane; double qn; };
+    std::vector<LaneHighlight> laneHighlights;
 
     // Erase sweep preview
     bool                     eraseSweepVisible = false;
@@ -133,9 +203,11 @@ struct OverlayState
     bool                     moveDragVisible = false;
     std::vector<PreviewNote> movePreviewNotes;
 
-    // Marquee (select or erase) — highway-space coordinates
+    // Marquee (select or erase), highway-space coordinates
     bool        marqueeVisible = false;
     bool        marqueeErase   = false;
+    // Off for a shift (toggle) box, which shows its result through the selection instead.
+    bool        marqueeTintsContents = true;
     MarqueeRect marqueeRect;
     double      eraseClickedNoteQN    = -1.0;
     int         eraseClickedLane     = -1;
@@ -150,14 +222,21 @@ struct OverlayState
 class OptimisticPatchBuffer
 {
 public:
+    // `gem` is what the add renders as for the few frames before the reparse lands, so it has
+    // to be everything the note will parse back as or the preview flashes and snaps.
     struct Patch {
         int    lane = -1;
         double startQN = 0.0;
         int    framesLeft = 0;
+        GemWrapper gem;
+        double endQN = 0.0;   // > startQN draws a sustain body
     };
 
     void addRemove(int lane, double qn) { removes.push_back({ lane, qn, kFrames }); }
-    void addAdd(int lane, double qn)    { adds.push_back({ lane, qn, kFrames }); }
+    void addAdd(int lane, double qn, const GemWrapper& gem, double endQN = 0.0)
+    {
+        adds.push_back({ lane, qn, kFrames, gem, endQN });
+    }
 
     void tick()
     {
@@ -224,9 +303,11 @@ enum class WriteCommand {
     // Key commands
     ToggleWriteMode,
     ToggleSubMode,
+    ToggleLaneTool,
     ToggleSnap,
     ToggleTuplet,
     CycleTuplet,
+    PreviousTuplet,
     StepDown,
     StepUp,
     // Home-row note-type slots; meaning is per-instrument, see ModifierSlots.h
@@ -238,15 +319,60 @@ enum class WriteCommand {
     DeleteSelection,
     DeselectAll,
     ToggleBarMode,
+    CaptureStamp,
+    RecallStamp,
+    // Editor-wide, handled by the editor rather than the authoring controllers
+    ToggleUtilityStrip,
+    ToggleWaveform,
+    ToggleStripZoom,
+    PreviousChart,
+    NextChart,
+    ToggleMonitorClick,
+    ToggleMonitorNotes,
+    ModeRead,
+    ModeWrite,
+    ModeMark,
 };
 
 enum class SubMode { Draw, Edit };
+
+// One for the whole editor, orthogonal to SubMode: Draw/Edit is how you interact, the view is
+// what every highway and the strip show and what a click writes.
+enum class EditorView { Notes, StarPower, Phrase, Sections, Tempo };
 enum class DrumDynamic { Normal, Ghost, Accent };
 enum class GuitarForce { None, Hopo, Strum, Tap };
 
 //==============================================================================
-// Step grid math — shared between WriteController (click snap) and
+// Step grid math, shared between WriteController (click snap) and
 // GridlineGenerator (visual grid). One definition, no drift.
+
+// The tuplets on offer. Odd only: an even tuplet is an odd one at a finer division (6 is 3 at
+// twice the division, 10 is 5), so it would only duplicate a grid already reachable.
+constexpr int kTuplets[] = { 3, 5, 7, 9, 11, 13, 15, 17, 19 };
+
+inline bool isTuplet(int t)
+{
+    for (int k : kTuplets) if (k == t) return true;
+    return false;
+}
+
+// The tuplet after `t`, stopping at the last, and the first one when `t` is off or unknown.
+inline int nextTuplet(int t)
+{
+    constexpr int count = (int)(sizeof(kTuplets) / sizeof(kTuplets[0]));
+    for (int i = 0; i < count; ++i)
+        if (kTuplets[i] == t) return kTuplets[std::min(i + 1, count - 1)];
+    return kTuplets[0];
+}
+
+// The tuplet before `t`, stopping at the first, and the first one when `t` is off or unknown.
+inline int previousTuplet(int t)
+{
+    constexpr int count = (int)(sizeof(kTuplets) / sizeof(kTuplets[0]));
+    for (int i = 0; i < count; ++i)
+        if (kTuplets[i] == t) return kTuplets[std::max(i - 1, 0)];
+    return kTuplets[0];
+}
 
 inline double stepSpacingQN(int stepDivision, int tuplet)
 {
@@ -255,13 +381,38 @@ inline double stepSpacingQN(int stepDivision, int tuplet)
     return 4.0 / double(stepDivision);
 }
 
-inline double snapToStep(double rawQN, int stepDivision, int tuplet)
+// The stretch of the map one time signature governs. Steps count from its anchor, the way
+// the gridlines do, so a bar that is short by a 16th moves the grid after it with it. The
+// next anchor is a grid point too, even when the last step before it falls short.
+struct GridSection
+{
+    double anchorQN = 0.0;
+    double endQN    = std::numeric_limits<double>::infinity();
+    // One bar of the section's time signature, 0 when unknown. Every bar line is a snap point
+    // whatever the step: a 1/1 step is four beats, which in 3/4 or 7/8 walks off the bar lines,
+    // and the 1 of a bar is the one place a coarse grid most needs to reach.
+    double barQN    = 0.0;
+};
+
+inline double snapToStep(double rawQN, int stepDivision, int tuplet, GridSection section = {})
 {
     const double spacing = stepSpacingQN(stepDivision, tuplet);
     if (spacing <= 0.0)
         return rawQN;
 
-    double snapped = std::round(rawQN / spacing) * spacing;
+    auto nearestOn = [&](double step)
+    {
+        const double lo = section.anchorQN + std::floor((rawQN - section.anchorQN) / step) * step;
+        const double hi = std::min(lo + step, section.endQN);
+        return (rawQN - lo < hi - rawQN) ? lo : hi;
+    };
+
+    double snapped = nearestOn(spacing);
+    if (section.barQN > 0.0)
+    {
+        const double bar = nearestOn(section.barQN);
+        if (std::abs(rawQN - bar) < std::abs(rawQN - snapped)) snapped = bar;
+    }
 
     const double oneOver128 = 1.0 / 128.0;
     const double quantized  = std::round(snapped / oneOver128) * oneOver128;

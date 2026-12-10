@@ -6,7 +6,7 @@ Everything about how Chartchotic connects to REAPER's API for direct timeline MI
 
 ## Why Custom JUCE Modifications?
 
-Stock JUCE cannot access REAPER's API. Every developer who wants full REAPER integration modifies JUCE — there's no official support planned:
+Stock JUCE cannot access REAPER's API. Every developer who wants full REAPER integration modifies JUCE, there's no official support planned:
 
 - **Xenakios** (2016-2018): Maintained JUCE fork with REAPER modifications
 - **GavinRay97** (2021): Created patches for VST3 REAPER UI embedding ([repo](https://github.com/GavinRay97/JUCE-reaper-embedded-fx-gui))
@@ -28,7 +28,7 @@ if (reaperGetFunc) {
 }
 ```
 
-These magic numbers are standardized REAPER extension protocol — not documented anywhere obvious, found by digging through REAPER SDK examples and reverse-engineering existing plugins.
+These magic numbers are standardized REAPER extension protocol, not documented anywhere obvious, found by digging through REAPER SDK examples and reverse-engineering existing plugins.
 
 ### JUCE Modifications for VST2
 
@@ -51,15 +51,15 @@ if (reaperGetFunc) {
 ### Plugin-Side Implementation
 
 ```
-Source/PluginProcessor.h:38-54    — ChartchoticVST2Extensions declaration
-Source/PluginProcessor.cpp:218-325 — VST2 extensions implementation
-Source/Midi/ReaperMidiProvider.h/cpp — REAPER API wrapper
+Source/PluginProcessor.h:38-54   , ChartchoticVST2Extensions declaration
+Source/PluginProcessor.cpp:218-325, VST2 extensions implementation
+Source/Midi/ReaperMidiProvider.h/cpp, REAPER API wrapper
 ```
 
 Integration points:
-- `PluginProcessor.cpp:264` — `handleVstHostCallbackAvailable()` receives callback
-- `PluginProcessor.cpp:273` — `tryGetReaperApi()` performs handshake
-- `PluginProcessor.cpp:302` — Initializes `ReaperMidiProvider`
+- `PluginProcessor.cpp:264`, `handleVstHostCallbackAvailable()` receives callback
+- `PluginProcessor.cpp:273`, `tryGetReaperApi()` performs handshake
+- `PluginProcessor.cpp:302`, Initializes `ReaperMidiProvider`
 
 ### REAPER Capabilities Advertised
 
@@ -103,7 +103,7 @@ class ChartchoticVST3Extensions : public juce::VST3ClientExtensions {
 };
 ```
 
-Both VST2 and VST3 produce the same `void* (*)(const char*)` function pointer — everything downstream is shared.
+Both VST2 and VST3 produce the same `void* (*)(const char*)` function pointer, everything downstream is shared.
 
 ### VST2 vs VST3 Comparison
 
@@ -119,12 +119,12 @@ Both VST2 and VST3 produce the same `void* (*)(const char*)` function pointer �
 ## Why VST2 Was Built First (Historical Context)
 
 VST3 was attempted first but hit blockers:
-1. JUCE's `FUnknown` is forward-declared only — can't call `queryInterface()` without full VST3 SDK
+1. JUCE's `FUnknown` is forward-declared only, can't call `queryInterface()` without full VST3 SDK
 2. Manual vtable calls crashed (wrong vtable layout)
 3. Using `FUID` class caused linker errors
 4. Linking full VST3 SDK conflicts with JUCE's wrapper
 
-VST2 uses simple function pointer exchange instead of COM interfaces — much simpler. VST3 was solved later using GavinRay97's approach with `FUnknownPtr<IReaperHostApplication>`.
+VST2 uses simple function pointer exchange instead of COM interfaces, much simpler. VST3 was solved later using GavinRay97's approach with `FUnknownPtr<IReaperHostApplication>`.
 
 **Trade-off**: VST2 is deprecated by Steinberg, but REAPER still supports it and it's the pragmatic choice for REAPER-specific features.
 
@@ -153,16 +153,16 @@ Other DAWs     → StandardMidiPipeline (VST buffer processing)
 ```
 
 ### REAPER Pipeline Advantages
-- **Unlimited lookahead** — reads any point in timeline, not limited to audio buffer
-- **Scrubbing** — instant visual feedback when dragging playhead while paused
-- **Multi-track** — can read MIDI from different tracks
-- **Caching** — smart cache with invalidation (track switch, project change, MIDI edit)
-- **Absolute positioning** — always knows exact PPQ from project start
+- **Unlimited lookahead**: reads any point in timeline, not limited to audio buffer
+- **Scrubbing**: instant visual feedback when dragging playhead while paused
+- **Multi-track**: can read MIDI from different tracks
+- **Caching**: smart cache with invalidation (track switch, project change, MIDI edit)
+- **Absolute positioning**: always knows exact PPQ from project start
 
 ### Standard Pipeline Advantages
-- **Universal** — works in any VST host
-- **Simpler** — fewer moving parts
-- **No special extensions** — standard VST APIs only
+- **Universal**: works in any VST host
+- **Simpler**: fewer moving parts
+- **No special extensions**: standard VST APIs only
 
 ### Shared Components (Both Pipelines)
 `MidiInterpreter`, `MidiProcessor`, `SceneRenderer`, `GridlineMap`, `MidiUtility`

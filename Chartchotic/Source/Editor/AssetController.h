@@ -22,9 +22,6 @@ public:
     const juce::StringArray& getBackgroundNames() const { return backgroundNames; }
     const juce::File& getBackgroundDirectory() const { return backgroundDirectory; }
 
-    // REAPER logo
-    juce::Drawable* getReaperLogo() const { return reaperLogo.get(); }
-
     // Highway textures
     void scanHighwayTextures();
     void loadHighwayTexture(const juce::String& filename);
@@ -39,7 +36,6 @@ private:
     bool showBackground = false;
     juce::Image backgroundImageDefault;
     juce::Image backgroundImageCurrent;
-    std::unique_ptr<juce::Drawable> reaperLogo;
     juce::StringArray backgroundNames;
     juce::File backgroundDirectory;
 

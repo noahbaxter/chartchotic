@@ -35,6 +35,7 @@ struct TimeBasedSustainEvent
     uint gemColumn;
     SustainType sustainType;
     GemWrapper gemType;
+    double fadeStartTime = 0.0;   // HIHAT only; == endTime means no tail
 };
 
 using TimeBasedSustainWindow = std::vector<TimeBasedSustainEvent>;
@@ -45,6 +46,7 @@ struct TimeBasedGridline
     Gridline type;
     int measureNumber = -1;     // 0-indexed bar number; filled for MEASURE/BEAT/HALF_BEAT (-1 for STEP)
     double beatInMeasure = -1;  // 1-indexed beat-in-measure: 1.0/2.0/... for BEAT, X.5 for HALF_BEAT (-1 elsewhere)
+    double qnInBar = -1;        // quarter notes from its bar line, whatever the time signature counts in
 };
 
 using TimeBasedGridlineMap = std::vector<TimeBasedGridline>;
@@ -96,6 +98,7 @@ public:
             timeSustain.gemColumn = sustain.gemColumn;
             timeSustain.sustainType = sustain.sustainType;
             timeSustain.gemType = sustain.gemType;
+            timeSustain.fadeStartTime = ppqToTime(sustain.fadeStartPPQ.toDouble()) - cursorTime;
             result.push_back(timeSustain);
         }
 

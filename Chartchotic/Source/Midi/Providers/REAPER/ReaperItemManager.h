@@ -17,7 +17,7 @@ public:
                           double startQN, double endQN);
 
     // Search ALL MIDI takes on the track for a note matching targetQN/pitch.
-    // Caches the found take — retrieve via getLastFoundTake().
+    // Caches the found take, retrieve via getLastFoundTake().
     MidiWriter::NoteInfo findNote(void* project, int trackIndex,
                                   double positionQN, int pitch);
 

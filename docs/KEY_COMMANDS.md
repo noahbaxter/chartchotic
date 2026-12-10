@@ -2,11 +2,54 @@
 
 All keyboard and mouse shortcuts in Chartchotic. Commands are grouped by when they're available.
 
-## Global
+## Keyboard
 
-| Key | Action |
-|-----|--------|
-| W | Toggle authoring mode |
+Every key below can be changed in `shortcuts.ini`, using the name in the last column. The menu's
+Keys page lists them too, and its Edit shortcuts button opens the file.
+
+<!-- keys:begin -->
+<!-- Generated from Shortcuts::commands() by the unit tests. Edit Editor/Shortcuts.cpp, then run
+     CHARTCHOTIC_WRITE_DOCS=1 tests/unit/build/unit_tests_artefacts/Release/unit_tests "[docs]" -->
+
+### Anywhere
+
+| Key | Action | shortcuts.ini |
+|-----|--------|---------------|
+| `W` | Write mode on/off | `toggle-write-mode` |
+| none | Go to Read | `mode-read` |
+| none | Go to Write | `mode-write` |
+| none | Go to Mark | `mode-mark` |
+| `U` | Utility strip | `toggle-utility-strip` |
+| `Shift`+`V` | Waveform | `toggle-waveform` |
+| `M` | Zoom strip | `toggle-strip-zoom` |
+| `,` | Previous song | `previous-chart` |
+| `.` | Next song | `next-chart` |
+| `K` | Metronome | `toggle-metronome` |
+| `N` | Note sounds | `toggle-note-sounds` |
+
+### Write mode
+
+| Key | Action | shortcuts.ini |
+|-----|--------|---------------|
+| `Q` | Draw or select | `toggle-edit-mode` |
+| `R` | Lane tool | `toggle-lane-tool` |
+| `E` | Snap | `toggle-snap` |
+| `T` | Tuplet | `toggle-tuplet` |
+| `Ctrl`+`T` | Next tuplet | `cycle-tuplet` |
+| `Ctrl`+`Shift`+`T` | Previous tuplet | `previous-tuplet` |
+| `A` | Note type 1 | `note-type-1` |
+| `S` | Note type 2 | `note-type-2` |
+| `D` | Note type 3 | `note-type-3` |
+| `F` | Note type 4 | `note-type-4` |
+| `G` | Note type 5 | `note-type-5` |
+| `B` | Kick or open only | `toggle-bar-mode` |
+| `C` | Copy stamp | `capture-stamp` |
+| `V` | Paste stamp | `recall-stamp` |
+| `[` | Coarser grid | `grid-coarser` |
+| `]` | Finer grid | `grid-finer` |
+| `Delete`, `Backspace` | Delete notes | `delete-selection` |
+| `Escape` | Deselect | `deselect` |
+<!-- keys:end -->
 
 ## Scroll Wheel
 
@@ -15,19 +58,6 @@ All keyboard and mouse shortcuts in Chartchotic. Commands are grouped by when th
 | None | Scroll timeline (2 beats per tick) |
 | Shift | Scroll timeline fine (0.5 beats per tick) |
 | Cmd | Adjust note speed |
-
-## Authoring Mode
-
-| Key | Action |
-|-----|--------|
-| Q | Toggle Draw / Edit sub-mode |
-| S | Toggle snap to grid |
-| T | Cycle tuplet (off → 3 → 5 → 7 → off) |
-| [ | Step division down |
-| ] | Step division up |
-| B | Toggle bar mode |
-| Delete / Backspace | Delete selected notes |
-| Escape | Deselect all (or clear stamp if active) |
 
 ## Draw Mode
 ### Mouse
@@ -66,7 +96,7 @@ All keyboard and mouse shortcuts in Chartchotic. Commands are grouped by when th
 | Double-click on note | Delete note |
 | Double-click on empty | Create note |
 
-### Keyboard
+### Arrow Keys
 
 | Key | Action |
 |-----|--------|
@@ -74,5 +104,3 @@ All keyboard and mouse shortcuts in Chartchotic. Commands are grouped by when th
 | Down arrow | Move selection backward in time (by current step) |
 | Left arrow | Move selection left one lane |
 | Right arrow | Move selection right one lane |
-| Delete / Backspace | Delete selection |
-| Escape | Deselect all |

@@ -1,7 +1,7 @@
 #include "SessionController.h"
 #include "../PluginProcessor.h"
 #include "../Midi/InstrumentSession.h"
-#include "../Visual/Utils/PositionMath.h"
+#include "../Visual/Geometry/PositionMath.h"
 
 void SessionController::init(juce::ValueTree& st,
                               ToolbarComponent& tb,
@@ -65,6 +65,9 @@ void SessionController::updateSessionData(InstrumentSession& session)
 
         const auto& discoFlip = session.getDiscoFlipState(i);
         data.discoFlipState = discoFlip.hasRegions() ? &discoFlip : nullptr;
+
+        const auto& strictHat = session.getStrictHatPedalState(i);
+        data.strictHatPedalState = strictHat.hasFlag() ? &strictHat : nullptr;
 
         if (std::find(discoveredParts.begin(), discoveredParts.end(), part) == discoveredParts.end())
             discoveredParts.push_back(part);
@@ -132,9 +135,6 @@ void SessionController::updateSessionData(InstrumentSession& session)
         }
     }
 
-    // Enable multi-select mode for difficulty in any session mode
-    toolbar->enableMultiDifficultyMode(true);
-
     toolbar->setDiscoveredParts(discoveredParts);
     toolbar->setEnabledParts(enabledParts);
     toolbar->setEnabledDifficulties(enabledDifficulties);
@@ -179,7 +179,7 @@ void SessionController::updateVisibleSlots()
     {
         if (processor->isReaperHost)
         {
-            // REAPER with no instrument tracks — show nothing, editor draws the hint
+            // REAPER with no instrument tracks, show nothing, editor draws the hint
             *activeSlotCount = 0;
             toolbar->setMultiInstrumentMode(false);
             cb.resized();
@@ -244,6 +244,9 @@ void SessionController::updateVisibleSlots()
             if (cached.discoFlipState)
                 slot.interpreter->setDiscoFlipState(cached.discoFlipState);
 
+            if (cached.strictHatPedalState)
+                slot.interpreter->setStrictHatPedalState(cached.strictHatPedalState);
+
             slot.highway->setActivePart(cached.part);
             slotIdx++;
         }
@@ -278,16 +281,8 @@ void SessionController::updateVisibleSlots()
 
 void SessionController::applyVisualState()
 {
-    // Propagate render toggle flags from state to active highways
-    bool gems = !state->hasProperty("showGems") || (bool)(*state)["showGems"];
-    bool bars = !state->hasProperty("showBars") || (bool)(*state)["showBars"];
-    bool sustains = !state->hasProperty("showSustains") || (bool)(*state)["showSustains"];
-    bool lanes = !state->hasProperty("showLanes") || (bool)(*state)["showLanes"];
-    bool gridlines = !state->hasProperty("showGridlines") || (bool)(*state)["showGridlines"];
-    bool track = !state->hasProperty("showTrack") || (bool)(*state)["showTrack"];
-    bool laneSeps = !state->hasProperty("showLaneSeparators") || (bool)(*state)["showLaneSeparators"];
-    bool strikeline = !state->hasProperty("showStrikeline") || (bool)(*state)["showStrikeline"];
-    bool hwy = !state->hasProperty("showHighway") || (bool)(*state)["showHighway"];
+    cb.applyView();
+
     bool stretch = state->hasProperty("stretchToFill") && (bool)(*state)["stretchToFill"];
 
     float userLength = state->hasProperty("highwayLength")
@@ -296,15 +291,6 @@ void SessionController::applyVisualState()
     float scaledLength = cb.computeFarFadeEnd(userLength);
 
     cb.forEachHighway([=](auto& hw) {
-        hw.getSceneRenderer().showGems = gems;
-        hw.getSceneRenderer().showBars = bars;
-        hw.getSceneRenderer().showSustains = sustains;
-        hw.getSceneRenderer().showLanes = lanes;
-        hw.getSceneRenderer().showGridlines = gridlines;
-        hw.getSceneRenderer().showTrack = track;
-        hw.getSceneRenderer().showLaneSeparators = laneSeps;
-        hw.getSceneRenderer().showStrikeline = strikeline;
-        hw.showHighway = hwy;
         hw.stretchToFill = stretch;
         hw.getSceneRenderer().farFadeEnd = scaledLength;
     });

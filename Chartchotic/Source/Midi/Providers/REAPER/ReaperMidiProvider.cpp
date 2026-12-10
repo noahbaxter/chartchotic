@@ -126,7 +126,7 @@ ReaperMidiProvider::MusicalPosition ReaperMidiProvider::queryMusicalPositionFrom
 
 std::vector<TempoTimeSignatureEvent> ReaperMidiProvider::getAllTempoTimeSignatureEvents()
 {
-    JUCE_ASSERT_MESSAGE_THREAD  // Iterates tempo markers via REAPER API — main-thread only.
+    JUCE_ASSERT_MESSAGE_THREAD  // Iterates tempo markers via REAPER API, main-thread only.
 
     std::vector<TempoTimeSignatureEvent> events;
 
@@ -162,6 +162,15 @@ TrackTextEvents ReaperMidiProvider::getAllTextEventsFromTrack(int trackIndex)
         return {};
 
     return noteFetcher->fetchAllTextEvents(trackIndex);
+}
+
+std::vector<ReaperMidiProvider::ReaperItemSpan>
+ReaperMidiProvider::getItemSpansFromTrack(int trackIndex)
+{
+    if (!noteFetcher)
+        return {};
+
+    return noteFetcher->fetchItemSpans(trackIndex);
 }
 
 double ReaperMidiProvider::getCurrentPlayPosition()
@@ -203,6 +212,23 @@ bool ReaperMidiProvider::isPlaying()
     {
         int playState = apis.GetPlayState();
         return (playState & 1) != 0; // Bit 0 = playing
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+
+bool ReaperMidiProvider::isPaused()
+{
+    if (!reaperApiInitialized || !apis.GetPlayState)
+        return false;
+
+    juce::ScopedLock lock(apiLock);
+
+    try
+    {
+        return (apis.GetPlayState() & PLAY_STATE_PAUSED) != 0;
     }
     catch (...)
     {
@@ -270,7 +296,7 @@ double ReaperMidiProvider::timeToPpq(double timeInSeconds)
 
 std::string ReaperMidiProvider::getTrackHash(int trackIndex, bool notesonly)
 {
-    JUCE_ASSERT_MESSAGE_THREAD  // MIDI_GetTrackHash touches project MIDI state — main-thread only.
+    JUCE_ASSERT_MESSAGE_THREAD  // MIDI_GetTrackHash touches project MIDI state, main-thread only.
 
     std::string emptyHash;
 

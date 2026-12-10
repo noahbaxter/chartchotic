@@ -57,7 +57,7 @@ public:
             if (!drumsToken.startsWith("drums"))
                 continue;
 
-            // Check for dnoflip — no visual flip
+            // Check for dnoflip, no visual flip
             if (drumsToken.endsWith("dnoflip"))
             {
                 if (inFlip[diff])

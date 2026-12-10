@@ -9,8 +9,10 @@
 */
 
 #include "SceneRenderer.h"
+#include "../../DebugTools/Perf.h"
 #include "../Utils/DrawingConstants.h"
-#include "../Utils/PositionConstants.h"
+#include "../Geometry/PositionConstants.h"
+#include "../Geometry/RenderTypeConfig.h"
 #include "../../UI/Theme.h"
 
 using namespace PositionConstants;
@@ -33,8 +35,17 @@ SceneRenderer::~SceneRenderer()
 void SceneRenderer::paint(juce::Graphics &g, int viewportWidth, int viewportHeight, const TimeBasedTrackWindow& trackWindow, const TimeBasedSustainWindow& sustainWindow, const TimeBasedGridlineMap& gridlines, const TimeBasedFlipRegions& flipRegions, const TimeBasedEventMarkers& eventMarkers, double windowStartTime, double windowEndTime, bool isPlaying)
 {
     ScopedPhaseMeasure totalMeasure(lastPhaseTiming.total_us, collectPhaseTiming);
+    { PERF_SCOPE("paint/highway/scene/populate");
+      populate(viewportWidth, viewportHeight, trackWindow, sustainWindow, gridlines,
+               flipRegions, eventMarkers, windowStartTime, windowEndTime, isPlaying); }
+    { PERF_SCOPE("paint/highway/scene/execute");
+      execute(g); }
+}
 
-    // Use the full viewport size, not clip bounds — partial repaints must not
+void SceneRenderer::populate(int viewportWidth, int viewportHeight, const TimeBasedTrackWindow& trackWindow, const TimeBasedSustainWindow& sustainWindow, const TimeBasedGridlineMap& gridlines, const TimeBasedFlipRegions& flipRegions, const TimeBasedEventMarkers& eventMarkers, double windowStartTime, double windowEndTime, bool isPlaying)
+{
+
+    // Use the full viewport size, not clip bounds, partial repaints must not
     // change the perspective math or the scene will render incorrectly.
     width = viewportWidth;
     height = viewportHeight;
@@ -46,6 +57,12 @@ void SceneRenderer::paint(juce::Graphics &g, int viewportWidth, int viewportHeig
     sustainRenderer.activePart = activePart;
     gridlineRenderer.activePart = activePart;
     animationRenderer.activePart = activePart;
+    noteRenderer.view = view;
+    sustainRenderer.view = view;
+    gridlineRenderer.view = view;
+    animationRenderer.view = view;
+    waveformRenderer.view = view;
+    textEventRenderer.view = view;
 
     // Update sustain states for active animations (force-trigger if playing into active sustain)
     animationRenderer.updateSustainStates(sustainWindow, isPlaying);
@@ -68,6 +85,9 @@ void SceneRenderer::paint(juce::Graphics &g, int viewportWidth, int viewportHeig
 
     noteRenderer.noteCurvatureGuitar = noteCurvatureGuitar;
     noteRenderer.noteCurvatureDrums = noteCurvatureDrums;
+    sustainRenderer.noteCurvatureGuitar = noteCurvatureGuitar;
+    sustainRenderer.noteCurvatureDrums = noteCurvatureDrums;
+    noteRenderer.setFlamShape(flamTypeWidths, flamSubLaneSpread, flamTilt, flamSingleOverlay);
     noteRenderer.gemScale = isDrums ? drumGemScale : guitarGemScale;
     noteRenderer.barScale = isDrums ? drumBarScale : guitarBarScale;
     float strikePosGem = offsets.strikePosGem;
@@ -82,11 +102,20 @@ void SceneRenderer::paint(juce::Graphics &g, int viewportWidth, int viewportHeig
     noteRenderer.strikePosBar = strikePosBar;
     noteRenderer.gemTypeScales = gemTypeScales;
     noteRenderer.overlayAdjusts = overlayAdjusts;       // pointer to scene-side array
+    bool isElite = (activePart == Part::ELITE_DRUMS);
     noteRenderer.guitarColAdjust = guitarColAdjust;
-    noteRenderer.drumColAdjust = drumColAdjust;
+    noteRenderer.drumColAdjust = isElite ? eliteDrumColAdjust : drumColAdjust;
     noteRenderer.resScale = resScale;                    // applied to ColumnAdjust::z reads
-    noteRenderer.laneCoordsGuitar = guitarLaneCoordsLocal;
-    noteRenderer.laneCoordsDrums = drumLaneCoordsLocal;
+
+    // ONE active lane-coord source for EVERY positioner (gems, roll lanes, hit animations)
+    // so a column resolves to the same place everywhere. Count comes from the render config,
+    // so any highway with any number of lanes works with no per-renderer baked-in counts.
+    const auto* rtConfig = getRenderTypeConfig(getRenderType(activePart));
+    const PositionConstants::NormalizedCoordinates* activeLaneCoords =
+        !isDrums ? guitarLaneCoordsLocal : (isElite ? eliteDrumLaneCoordsLocal : drumLaneCoordsLocal);
+    size_t activeLaneCount = rtConfig->laneCount;
+    noteRenderer.laneCoords = activeLaneCoords;
+    noteRenderer.laneCount  = activeLaneCount;
 
     {
         ScopedPhaseMeasure m(lastPhaseTiming.notes_us, collectPhaseTiming);
@@ -109,16 +138,17 @@ void SceneRenderer::paint(juce::Graphics &g, int viewportWidth, int viewportHeig
 
         if (ghostCursor.positionLabel.isNotEmpty())
         {
-            bool drums = isDrumLike(activePart);
+            RenderType rt = getRenderType(activePart);
+            ViewGeometry vg = view;
             float pos = ghostCursor.position;
             float pe = highwayPosEnd;
             uint w = width, h = height;
             juce::String label = ghostCursor.positionLabel;
-            auto strikeEdge = PositionMath::getFretboardEdge(drums, 0.0f, w, h, HIGHWAY_POS_START, pe);
+            auto strikeEdge = PositionMath::getFretboardEdge(vg, rt, 0.0f, w, h, HIGHWAY_POS_START, pe);
             float sw = strikeEdge.rightX - strikeEdge.leftX;
 
-            drawCallMap[(int)DrawOrder::OVERLAY][0].push_back([drums, pos, w, h, pe, sw, label](juce::Graphics& g) {
-                auto fbEdge = PositionMath::getFretboardEdge(drums, pos, w, h,
+            drawCallMap[(int)DrawOrder::OVERLAY][0].push_back([rt, vg, pos, w, h, pe, sw, label](juce::Graphics& g) {
+                auto fbEdge = PositionMath::getFretboardEdge(vg, rt, pos, w, h,
                                   PositionConstants::HIGHWAY_POS_START, pe);
                 float wr = (sw > 0.0f) ? ((fbEdge.rightX - fbEdge.leftX) / sw) : 1.0f;
                 float fontPx = sw * WRITE_MEASURE_LABEL_FONT_FRAC * wr;
@@ -145,7 +175,7 @@ void SceneRenderer::paint(juce::Graphics &g, int viewportWidth, int viewportHeig
         if (ghostCursor.modeLabel.isNotEmpty())
         {
             juce::String label = ghostCursor.modeLabel;
-            auto strikeEdge = PositionMath::getFretboardEdge(isDrums, 0.0f, width, height,
+            auto strikeEdge = PositionMath::getFretboardEdge(view, isDrums, 0.0f, width, height,
                                                              HIGHWAY_POS_START, highwayPosEnd);
             float sw = strikeEdge.rightX - strikeEdge.leftX;
             float cx = (strikeEdge.leftX + strikeEdge.rightX) * 0.5f;
@@ -174,15 +204,23 @@ void SceneRenderer::paint(juce::Graphics &g, int viewportWidth, int viewportHeig
     {
         ScopedPhaseMeasure m(lastPhaseTiming.sustains_us, collectPhaseTiming);
         sustainRenderer.laneShape = laneShape;
+        sustainRenderer.phraseGridZ = offsets.gridZ * resScale;
+        sustainRenderer.phrasePosOffset = gridlinePosOffset;
+        sustainRenderer.phraseViewActive = phraseViewActive;
+        sustainRenderer.showFills = showFills;
+        sustainRenderer.showBre = showBre;
+        sustainRenderer.showActivationLane = showActivationLane;
+        sustainRenderer.showSolos = showSolos;
         sustainRenderer.populate(drawCallMap, sustainWindow, windowStartTime, windowEndTime,
                                  width, height, showLanes, showSustains,
                                  highwayPosEnd,
                                  farFadeEnd, farFadeLen, farFadeCurve,
-                                 guitarLaneCoordsLocal, drumLaneCoordsLocal);
+                                 activeLaneCoords);
     }
 
     {
         ScopedPhaseMeasure m(lastPhaseTiming.gridlines_us, collectPhaseTiming);
+        gridlineRenderer.showMeasureNumbers = showMeasureNumbers;
         if (showGridlines)
             gridlineRenderer.populate(drawCallMap, gridlines, windowStartTime, windowEndTime,
                                       width, height, highwayPosEnd,
@@ -191,20 +229,46 @@ void SceneRenderer::paint(juce::Graphics &g, int viewportWidth, int viewportHeig
                                       farFadeEnd, farFadeLen, farFadeCurve);
     }
 
-    // Text event markers (disco flip start/end)
-    if (!flipRegions.empty())
+    // Null when the layer is off, which is the whole gate: nothing here runs, and the provider
+    // is not building a cache either.
+    if (waveformPeaks != nullptr)
     {
-        textEventRenderer.activePart = activePart;
-        textEventRenderer.populate(drawCallMap, flipRegions, windowStartTime, windowEndTime,
-                                   width, height, highwayPosEnd,
-                                   farFadeEnd, farFadeLen, farFadeCurve);
+        PERF_SCOPE("paint/highway/scene/waveform");
+        jassert(waveformTuning != nullptr);
+        waveformRenderer.activePart = activePart;
+        waveformRenderer.populate(drawCallMap, *waveformPeaks, *waveformTuning,
+                                  windowStartTime, windowEndTime,
+                                  waveformOriginTime, width, height, highwayPosEnd,
+                                  farFadeEnd, farFadeLen, farFadeCurve);
     }
 
-    // TODO: enable event marker rendering (tempo/timesig changes, sections, lyrics, etc.)
-    // textEventRenderer.activePart = activePart;
-    // textEventRenderer.populateEventMarkers(drawCallMap, eventMarkers, windowStartTime, windowEndTime,
-    //                                        width, height, highwayPosEnd,
-    //                                        farFadeEnd, farFadeLen, farFadeCurve);
+    // Gates: disco flips, sections, tempo and time signature changes. A kind takes a lane only
+    // if it is switched on and the song has any, counted over the whole marker list rather than
+    // what is on screen, so the lanes hold still instead of reshuffling as gates scroll past.
+    GateLanes gateLanes;
+    {
+        std::array<bool, GATE_KIND_COUNT> present {};
+        for (const auto& marker : eventMarkers)
+            present[(size_t)marker.kind] = true;
+        present[(size_t)GateKind::DiscoFlip] = !flipRegions.empty();
+
+        for (int k = 0; k < GATE_KIND_COUNT; ++k)
+            if (showGate[(size_t)k] && present[(size_t)k])
+                gateLanes.index[(size_t)k] = gateLanes.count++;
+    }
+
+    if (gateLanes.count > 0)
+    {
+        textEventRenderer.activePart = activePart;
+        textEventRenderer.populate(drawCallMap, flipRegions, gateLanes,
+                                   windowStartTime, windowEndTime,
+                                   width, height, highwayPosEnd,
+                                   farFadeEnd, farFadeLen, farFadeCurve);
+        textEventRenderer.populateEventMarkers(drawCallMap, eventMarkers, gateLanes,
+                                               windowStartTime, windowEndTime,
+                                               width, height, highwayPosEnd,
+                                               farFadeEnd, farFadeLen, farFadeCurve);
+    }
 
     // Detect and add animations to drawCallMap (if enabled)
     {
@@ -216,8 +280,8 @@ void SceneRenderer::paint(juce::Graphics &g, int viewportWidth, int viewportHeig
             double strikeTimeOffset = strikePosGem * windowTimeSpan;
             if (isPlaying) { animationRenderer.detectAndTriggerAnimations(trackWindow, strikeTimeOffset); }
 
-            animationRenderer.laneCoordsGuitar = guitarLaneCoordsLocal;
-            animationRenderer.laneCoordsDrums = drumLaneCoordsLocal;
+            animationRenderer.laneCoords = activeLaneCoords;
+            animationRenderer.laneCount  = activeLaneCount;
             animationRenderer.hitGemZOffset = offsets.hitGemZ * resScale;
             animationRenderer.hitBarZOffset = offsets.hitBarZ * resScale;
             animationRenderer.noteCurvature = isDrums ? noteCurvatureDrums : noteCurvatureGuitar;
@@ -270,11 +334,18 @@ void SceneRenderer::paint(juce::Graphics &g, int viewportWidth, int viewportHeig
         }
     }
 
+}
+
+void SceneRenderer::execute(juce::Graphics& g)
+{
     // Draw layer by layer, then column by column within each layer
     {
         ScopedPhaseMeasure m(lastPhaseTiming.execute_us, collectPhaseTiming);
         if (collectPhaseTiming)
+        {
             std::fill(std::begin(lastPhaseTiming.layer_us), std::end(lastPhaseTiming.layer_us), 0.0);
+            lastPhaseTiming.drawCalls = 0;
+        }
 
         for (int d = 0; d < DRAW_ORDER_COUNT; d++)
         {
@@ -282,6 +353,8 @@ void SceneRenderer::paint(juce::Graphics &g, int viewportWidth, int viewportHeig
             for (int c = 0; c < MAX_DRAW_COLUMNS; c++)
             {
                 auto& bucket = drawCallMap[d][c];
+                if (collectPhaseTiming)
+                    lastPhaseTiming.drawCalls += (int)bucket.size();
                 // Draw each layer from back to front
                 for (auto it = bucket.rbegin(); it != bucket.rend(); ++it)
                 {

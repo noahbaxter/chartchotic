@@ -10,6 +10,8 @@ build-benchmark/
 build-render*/
 tests/render_harness/*.png
 tests/render_harness/out/
+# render_harness writes here when run from the repo root with no output path given
+/highway.png
 tests/unit/build*/
 **/DerivedData/
 **/x64/
@@ -99,7 +101,7 @@ examples/
 # -----------------------------------------------------------------------------
 # Third-Party Dependencies
 # -----------------------------------------------------------------------------
-# JUCE is a git submodule — don't ignore it
+# JUCE is a git submodule, don't ignore it
 # REAPER SDK header is copied at build time from .ci/reaper-headers/
 /third_party/reaper-sdk/
 !/third_party/JUCE
@@ -117,6 +119,9 @@ examples/
 
 # Internal planning docs
 .planning/
+
+# Worktrees
+.worktrees/
 
 # -----------------------------------------------------------------------------
 # Python

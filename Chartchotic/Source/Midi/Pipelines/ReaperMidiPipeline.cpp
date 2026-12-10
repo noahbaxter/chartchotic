@@ -117,6 +117,7 @@ void ReaperMidiPipeline::fetchAllTempoTimeSignatureEvents()
     {
         midiProject.tempoTimeSignatures[event.ppqPosition] = event;
     }
+    ++midiProject.tempoRevision;
 }
 
 void ReaperMidiPipeline::fetchAllTextEvents()
@@ -124,6 +125,7 @@ void ReaperMidiPipeline::fetchAllTextEvents()
     int configuredTrackIndex = (int)state.getProperty("reaperTrack") - 1;
     textEvents = reaperProvider.getAllTextEventsFromTrack(configuredTrackIndex);
     discoFlipState.buildFromTextEvents(textEvents);
+    strictHatPedalState.buildFromTextEvents(textEvents);
 }
 
 void ReaperMidiPipeline::processCachedNotesIntoState(PPQ currentPos)

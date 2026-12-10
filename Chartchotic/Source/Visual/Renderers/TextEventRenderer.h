@@ -14,45 +14,42 @@
 
 #include <JuceHeader.h>
 #include "../../Utils/ChartTypes.h"
-#include "../Utils/PositionConstants.h"
-#include "../Utils/PositionMath.h"
+#include "../Geometry/PositionConstants.h"
+#include "../Geometry/PositionMath.h"
 #include "../Utils/DrawingConstants.h"
+#include "HighwayRenderer.h"
 
-class TextEventRenderer
+// Which lane each gate kind draws in this frame, left to right. -1 is a kind that is hidden
+// or has nothing to show, and takes no room.
+struct GateLanes
+{
+    std::array<int, GATE_KIND_COUNT> index;
+    int count = 0;
+
+    GateLanes() { index.fill(-1); }
+    int of(GateKind kind) const { return index[(size_t)kind]; }
+};
+
+class TextEventRenderer : public HighwayRenderer
 {
 public:
-    Part activePart = Part::GUITAR;
-
     void populate(DrawCallMap& drawCallMap,
-                  const std::vector<TimeBasedFlipRegion>& flipRegions,
+                  const std::vector<TimeBasedFlipRegion>& flipRegions, const GateLanes& lanes,
                   double windowStartTime, double windowEndTime,
                   uint width, uint height,
                   float posEnd,
                   float farFadeEnd, float farFadeLen, float farFadeCurve);
 
     void populateEventMarkers(DrawCallMap& drawCallMap,
-                              const TimeBasedEventMarkers& markers,
+                              const TimeBasedEventMarkers& markers, const GateLanes& lanes,
                               double windowStartTime, double windowEndTime,
                               uint width, uint height,
                               float posEnd,
                               float farFadeEnd, float farFadeLen, float farFadeCurve);
 
 private:
-    uint width = 0, height = 0;
-    float posEnd = 0;
-
-    using LaneCorners = PositionConstants::LaneCorners;
-    using NormalizedCoordinates = PositionConstants::NormalizedCoordinates;
-
-    LaneCorners getColumnEdge(float position, const NormalizedCoordinates& colCoords,
-                              float sizeScale, float fretboardScale = 1.0f)
-    {
-        bool isDrums = isDrumLike(activePart);
-        return PositionMath::getColumnPosition(isDrums, position, width, height,
-                                               PositionConstants::HIGHWAY_POS_START, posEnd,
-                                               colCoords, sizeScale, fretboardScale);
-    }
+    struct Gate { GateKind kind; int lane; int laneCount; };
 
     void drawMarker(juce::Graphics& g, float position, const juce::String& label,
-                    float fadeOpacity);
+                    Gate gate, float fadeOpacity);
 };

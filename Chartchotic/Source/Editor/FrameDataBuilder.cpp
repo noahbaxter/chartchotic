@@ -2,9 +2,12 @@
 #include "../PluginProcessor.h"
 #include "../Midi/Pipelines/ReaperMidiPipeline.h"
 #include "../Midi/Utils/MidiConstants.h"
+#include "../Midi/Processing/ResolverConfig.h"
 #include "../UI/ControlConstants.h"
 #include "../Midi/Utils/TempoTimeSignatureEventHelper.h"
-#include "../Visual/Utils/PositionMath.h"
+#include "../Visual/Geometry/PositionMath.h"
+#include "../Visual/PhraseMath.h"
+#include "../Midi/ChartCoda.h"
 
 // Apply latency offset to raw cursor position.
 // In REAPER mode, uses the tempo map for accurate time-to-PPQ conversion
@@ -36,6 +39,74 @@ static PPQ applyLatencyOffset(PPQ cursorPPQ, const FrameContext& ctx)
     return cursorPPQ;
 }
 
+// The song's sections as named gates on the highway, added to the tempo and time signature
+// ones. Song-scoped, so they come off the EVENTS track's own parse rather than any one part's
+// window.
+template <typename PPQToTime>
+static void appendSectionMarkers(TimeBasedEventMarkers& markers, const FrameContext& ctx,
+                                 PPQ cursorPPQ, PPQToTime ppqToTime)
+{
+    auto* session = ctx.processor.getInstrumentSession();
+    if (session == nullptr) return;
+
+    const double cursorTime = ppqToTime(cursorPPQ.toDouble());
+    for (const auto& section : session->getSongSections().getSections())
+        markers.push_back({ ppqToTime(section.position.toDouble()) - cursorTime, section.name,
+                            GateKind::Section });
+}
+
+// Phrases for one part, read off that part's own track in the session. Returned inactive when
+// there is no session, which leaves the interpreter's own parse alone.
+static MidiInterpreter::PhraseOverride sessionPhrases(const FrameContext& ctx, Part part)
+{
+    MidiInterpreter::PhraseOverride out;
+
+    auto* session = ctx.processor.getInstrumentSession();
+    if (session == nullptr) return out;
+
+    const auto& tracks = session->getTracks();
+    int idx = -1;
+    for (int i = 0; i < (int)tracks.size(); ++i)
+        if (tracks[i].part == part) idx = i;
+    if (idx < 0) return out;
+
+    const auto& notes = session->getNotes(idx);
+    auto ranges = [&notes](int pitch) {
+        std::vector<ModifierRange> out;
+        for (const auto& s : PhraseMath::rangesOf(notes, pitch))
+            out.push_back({ PPQ(s.startQN), PPQ(s.endQN) });
+        return out;
+    };
+
+    // A part with no phrase of this kind reports no pitches at all, and 6-fret has no BRE, so
+    // the list has to be checked rather than indexed.
+    auto rangesOfKind = [&ranges, part](PhraseMath::Kind kind) {
+        auto pitches = PhraseMath::pitches(kind, part);
+        return pitches.empty() ? std::vector<ModifierRange>{} : ranges(pitches.front());
+    };
+
+    using Kind = PhraseMath::Kind;
+    out.active = true;
+    out.starPower = rangesOfKind(Kind::StarPower);
+    out.solo      = rangesOfKind(Kind::Solo);
+
+    // Only drums can have a fill, so only drums need the coda to tell a fill from a BRE.
+    // Everywhere else 120-124 has no other meaning and is a BRE on sight. Making every part wait
+    // for the coda meant one missing text event hid the phrase completely, even though the strip
+    // could show it the whole time.
+    const bool couldBeFill = PhraseMath::hasKind(Kind::Fill, part);
+
+    for (const auto& r : rangesOfKind(Kind::Bre))
+    {
+        const double start = r.start.toDouble();
+        const auto coda = ChartCoda::codaAt(session->getSongSections(), session->getSongs(), start);
+        const bool bre = !couldBeFill || PhraseMath::isBre(start, coda);
+        (bre ? out.bre : out.fill).push_back(r);
+    }
+
+    return out;
+}
+
 void FrameDataBuilder::buildReaper(HighwayFrameData& out,
                                    const FrameContext& ctx,
                                    MidiInterpreter& interpreter)
@@ -45,13 +116,16 @@ void FrameDataBuilder::buildReaper(HighwayFrameData& out,
     PPQ latencyBufferEnd = trackWindowStartPPQ;
     PPQ extendedStart = trackWindowStartPPQ - ctx.displaySizeInPPQ;
 
-    // Wire disco flip state — prefer InstrumentSession (multi-track), fall back to pipeline (single-track)
+    // Wire disco flip state, prefer InstrumentSession (multi-track), fall back to pipeline (single-track)
     const DiscoFlipState* flipState = nullptr;
     auto* reaperPipeline = dynamic_cast<ReaperMidiPipeline*>(ctx.processor.getMidiPipeline());
     if (!ctx.processor.getInstrumentSession())
     {
         if (reaperPipeline)
+        {
             flipState = reaperPipeline->getDiscoFlipState();
+            interpreter.setStrictHatPedalState(reaperPipeline->getStrictHatPedalState());
+        }
         interpreter.setDiscoFlipState(flipState);
     }
     else
@@ -59,7 +133,8 @@ void FrameDataBuilder::buildReaper(HighwayFrameData& out,
         flipState = interpreter.getDiscoFlipState();
     }
 
-    // Resolve all 4 difficulties in one lock — extract the active one
+    // Resolve all 4 difficulties in one lock, extract the active one
+    interpreter.setPhraseOverride(sessionPhrases(ctx, interpreter.instrumentPart));
     PartWindow partWindow = interpreter.resolveAllDifficulties(extendedStart, trackWindowEndPPQ, latencyBufferEnd);
     SkillLevel activeSkill = (SkillLevel)((int)interpreter.getState().getProperty("skillLevel"));
     auto& diffWindow = partWindow.forSkill(activeSkill);
@@ -76,10 +151,16 @@ void FrameDataBuilder::buildReaper(HighwayFrameData& out,
     PPQ cursorPPQ = trackWindowStartPPQ;
     out.trackWindow = TimeConverter::convertTrackWindow(diffWindow.trackWindow, cursorPPQ, ppqToTime);
     out.sustainWindow = TimeConverter::convertSustainWindow(diffWindow.sustainWindow, cursorPPQ, ppqToTime);
+    out.phraseWindow = TimeConverter::convertSustainWindow(partWindow.phrasesWith(diffWindow), cursorPPQ, ppqToTime);
     out.gridlines = GridlineGenerator::generateGridlines(tempoTimeSigMap, extendedStart, trackWindowEndPPQ, cursorPPQ, ppqToTime, ctx.writeGridConfig);
     out.eventMarkers = TempoTimeSignatureEventHelper::buildTempoEventMarkers(tempoTimeSigMap, cursorPPQ, ppqToTime);
+    appendSectionMarkers(out.eventMarkers, ctx, cursorPPQ, ppqToTime);
     out.windowStartTime = 0.0;
     out.windowEndTime = ctx.displayWindowTimeSeconds;
+    // Where the window starts on the project's own clock. Everything above is relative to
+    // cursorPPQ, so this is the one value saying where the cursor actually is; the waveform
+    // needs it because audio is cached in project time, not playhead-relative time.
+    out.windowOriginTime = ppqToTime(cursorPPQ.toDouble());
     out.isPlaying = ctx.processor.isPlaying;
     out.scrollOffset = ctx.scrollOffset;
 
@@ -106,7 +187,7 @@ void FrameDataBuilder::buildReaper(HighwayFrameData& out,
     }
 }
 
-void FrameDataBuilder::buildReaperBatched(HighwayFrameData& primaryOut,
+void FrameDataBuilder::buildReaperBatched([[maybe_unused]] HighwayFrameData& primaryOut,
                                           const FrameContext& ctx)
 {
     PPQ trackWindowStartPPQ = applyLatencyOffset(ctx.cursorPPQ, ctx);
@@ -128,6 +209,8 @@ void FrameDataBuilder::buildReaperBatched(HighwayFrameData& primaryOut,
         tempoTimeSigMap, extendedStart, trackWindowEndPPQ, cursorPPQ, ppqToTime, ctx.writeGridConfig);
     TimeBasedEventMarkers sharedMarkers = TempoTimeSignatureEventHelper::buildTempoEventMarkers(
         tempoTimeSigMap, cursorPPQ, ppqToTime);
+    // Sections belong to the song, so every highway in the grid shows the same gates.
+    appendSectionMarkers(sharedMarkers, ctx, cursorPPQ, ppqToTime);
 
     bool isPlaying = ctx.processor.isPlaying;
 
@@ -140,36 +223,30 @@ void FrameDataBuilder::buildReaperBatched(HighwayFrameData& primaryOut,
     {
         auto& firstInterp = *ctx.slots[slotIndices[0]].interpreter;
 
-        TrackResolver::Config cfg;
-        cfg.part = firstInterp.instrumentPart;
-        cfg.autoHopo = (bool)firstInterp.getState().getProperty("autoHopo", false);
-        cfg.dynamics = (bool)firstInterp.getState().getProperty("dynamics");
-        cfg.proDrums = (DrumType)((int)firstInterp.getState().getProperty("drumType")) == DrumType::PRO;
-        cfg.kick2x = (bool)firstInterp.getState().getProperty("kick2x");
-        cfg.discoFlip = (bool)firstInterp.getState().getProperty("discoFlip");
-        cfg.starPower = (bool)firstInterp.getState().getProperty("starPower");
-        cfg.bemaniMode = PositionMath::bemaniMode;
-        cfg.discoFlipState = firstInterp.getDiscoFlipState();
-
-        int thresholdIndex = (int)firstInterp.getState().getProperty("hopoThresh", HOPO_THRESHOLD_DEFAULT);
-        if (cfg.autoHopo)
-        {
-            switch (thresholdIndex)
-            {
-                case 0: cfg.hopoThreshold = MIDI_HOPO_SIXTEENTH;   break;
-                case 1: cfg.hopoThreshold = MIDI_HOPO_CLASSIC_170;  break;
-                case 2: cfg.hopoThreshold = MIDI_HOPO_EIGHTH;       break;
-                default: cfg.hopoThreshold = MIDI_HOPO_CLASSIC_170; break;
-            }
-            cfg.hopoThreshold += MIDI_HOPO_THRESHOLD_BUFFER;
-        }
+        const auto cfg = resolverConfigFrom(firstInterp.getState(), firstInterp.instrumentPart,
+                                            firstInterp.getDiscoFlipState(), firstInterp.getStrictHatPedalState());
 
         SharedWindow shared;
         {
             const juce::ScopedLock lock(*lockPtr);
+            // Must pass isElite so elite pitches (72-118) parse via the elite mapping. The single-
+            // highway path (MidiInterpreter) does this; this multi-highway path omitted it, so it
+            // defaulted to false and every extra E-Drums highway parsed its notes as non-elite and
+            // silently dropped most gems (single elite was fine, multi was not).
+            bool isElite = getRenderType(cfg.part) == RenderType::ELITE_DRUMS;
             shared = TrackResolver::extract(firstInterp.noteStateMapArray,
                                             extendedStart, trackWindowEndPPQ, latencyBufferEnd,
-                                            cfg.bemaniMode);
+                                            cfg.bemaniMode, isElite);
+        }
+
+        // This path resolves without going through MidiInterpreter, so it has to apply the
+        // session's phrases itself. Before resolve, so star power reaches the gems too.
+        if (auto phrases = sessionPhrases(ctx, cfg.part); phrases.active)
+        {
+            shared.modifiers.starPower = phrases.starPower;
+            shared.modifiers.solo      = phrases.solo;
+            shared.modifiers.fill      = phrases.fill;
+            shared.modifiers.bre       = phrases.bre;
         }
 
         PartWindow partWindow = TrackResolver::resolve(shared, cfg);
@@ -185,10 +262,12 @@ void FrameDataBuilder::buildReaperBatched(HighwayFrameData& primaryOut,
             HighwayFrameData frameData;
             frameData.trackWindow = TimeConverter::convertTrackWindow(diffWindow.trackWindow, cursorPPQ, ppqToTime);
             frameData.sustainWindow = TimeConverter::convertSustainWindow(diffWindow.sustainWindow, cursorPPQ, ppqToTime);
+            frameData.phraseWindow = TimeConverter::convertSustainWindow(partWindow.phrasesWith(diffWindow), cursorPPQ, ppqToTime);
             frameData.gridlines = sharedGridlines;
             frameData.eventMarkers = sharedMarkers;
             frameData.windowStartTime = 0.0;
             frameData.windowEndTime = ctx.displayWindowTimeSeconds;
+            frameData.windowOriginTime = ppqToTime(cursorPPQ.toDouble());
             frameData.isPlaying = isPlaying;
             frameData.scrollOffset = ctx.scrollOffset;
 
@@ -216,9 +295,12 @@ void FrameDataBuilder::buildReaperBatched(HighwayFrameData& primaryOut,
             }
 
             frameData.builtForPart = interp.instrumentPart;
+#ifdef DEBUG
+            // Read back only by the frame profiler, so release skips the copy entirely.
             if (idx == 0)
                 primaryOut = frameData;
-            slot.highway->setFrameData(frameData);
+#endif
+            slot.highway->setFrameData(std::move(frameData));
             slot.highway->repaint();
         }
     }
@@ -256,6 +338,7 @@ void FrameDataBuilder::buildStandard(HighwayFrameData& out,
 
     PPQ extendedStart = trackWindowStartPPQ - ctx.displaySizeInPPQ;
 
+    interpreter.setPhraseOverride(sessionPhrases(ctx, interpreter.instrumentPart));
     PartWindow partWindow = interpreter.resolveAllDifficulties(extendedStart, trackWindowEndPPQ, latencyBufferEnd);
     SkillLevel activeSkill = (SkillLevel)((int)interpreter.getState().getProperty("skillLevel"));
     auto& diffWindow = partWindow.forSkill(activeSkill);
@@ -273,10 +356,12 @@ void FrameDataBuilder::buildStandard(HighwayFrameData& out,
     PPQ cursorPPQ = trackWindowStartPPQ;
     out.trackWindow = TimeConverter::convertTrackWindow(diffWindow.trackWindow, cursorPPQ, ppqToTime);
     out.sustainWindow = TimeConverter::convertSustainWindow(diffWindow.sustainWindow, cursorPPQ, ppqToTime);
+    out.phraseWindow = TimeConverter::convertSustainWindow(partWindow.phrasesWith(diffWindow), cursorPPQ, ppqToTime);
     out.gridlines = GridlineGenerator::generateGridlines(tempoTimeSigMap, extendedStart, trackWindowEndPPQ, cursorPPQ, ppqToTime, ctx.writeGridConfig);
     out.eventMarkers = TempoTimeSignatureEventHelper::buildTempoEventMarkers(tempoTimeSigMap, cursorPPQ, ppqToTime);
     out.windowStartTime = 0.0;
     out.windowEndTime = ctx.displayWindowTimeSeconds;
+    out.windowOriginTime = ppqToTime(cursorPPQ.toDouble());
     out.isPlaying = ctx.processor.isPlaying;
     out.scrollOffset = ctx.scrollOffset;
     out.builtForPart = interpreter.instrumentPart;

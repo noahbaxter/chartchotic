@@ -1,4 +1,5 @@
 #include "EditController.h"
+#include "../Midi/Utils/GridMath.h"
 
 bool EditController::canEdit(const AuthoringPoint& p) const
 {
@@ -12,7 +13,7 @@ bool EditController::canEdit(const AuthoringPoint& p) const
 bool EditController::isNoteSelected(double startQN, int pitch) const
 {
     for (const auto& n : selection)
-        if (std::abs(n.startQN - startQN) < 1e-6 && n.pitch == pitch)
+        if (GridMath::same(n.startQN, startQN) && n.pitch == pitch)
             return true;
     return false;
 }
@@ -83,6 +84,19 @@ void EditController::onPointerDown(const AuthoringPoint& p, const AuthoringConte
     int clickPitch = resolveActivePitch(p.laneIndex);
     int clickLane = p.laneIndex;
 
+    // Shift never moves anything: it starts a toggle, settled on release as a click or a box.
+    toggleSelecting = ctx.mods.isShiftDown();
+    if (toggleSelecting)
+    {
+        toggleBase = selection;
+        toggleDownPoint = p;
+        marqueeDragged = false;
+        dragMode = DragMode::Marquee;
+        marqueeScreenStart = p.screenPos;
+        marqueeRect.begin(snapQN(p.rawProjectQN), clickLane);
+        return;
+    }
+
     bool hitInteractableNote = p.overExistingNote && !p.hitSustainBody
         && findNote(resolveTrackIdx(), p.hitNoteStartQN, clickPitch).noteIndex >= 0;
 
@@ -98,7 +112,7 @@ void EditController::onPointerDown(const AuthoringPoint& p, const AuthoringConte
         if (isNoteSelected(p.hitNoteStartQN, clickPitch))
         {
             for (auto& n : selection)
-                if (std::abs(n.startQN - p.hitNoteStartQN) < 1e-6 && n.pitch == clickPitch)
+                if (GridMath::same(n.startQN, p.hitNoteStartQN) && n.pitch == clickPitch)
                     n.sustainOnly = false;
             recomputeOverlay();
             dragMode = DragMode::Moving;
@@ -132,7 +146,8 @@ void EditController::onPointerDown(const AuthoringPoint& p, const AuthoringConte
         handleSelectAt(p);
         dragMode = DragMode::Marquee;
         marqueeScreenStart = p.screenPos;
-        marqueeRect.begin(p.rawProjectQN, clickLane);
+        // Both edges snap, so starting a few pixels past a note still takes it in.
+        marqueeRect.begin(snapQN(p.rawProjectQN), clickLane);
     }
 }
 
@@ -195,7 +210,8 @@ void EditController::onPointerDoubleClick(const AuthoringPoint& p, const Authori
     doubleClickConsumed = true;
     pendingSelect = false;
     auto cmd = commandMapper.resolve(SubMode::Edit, EventType::DoubleClick, ctx);
-    if (cmd == WriteCommand::DoubleClick)
+    // A double-click toggles a single note, which an overview is too coarse to aim.
+    if (cmd == WriteCommand::DoubleClick && !overviewFlag)
         handleDoubleClick(p);
 }
 
@@ -257,7 +273,7 @@ void EditController::handleSelectAt(const AuthoringPoint& p)
         }
 
         bool sustainOnly = p.hitSustainBody
-            && (found.endQN - found.startQN) >= double(MIDI_MIN_SUSTAIN_LENGTH);
+            && GridMath::atLeast(found.endQN - found.startQN, double(MIDI_MIN_SUSTAIN_LENGTH));
 
         selection.clear();
         selection.push_back({ trackIdx, found.startQN, found.endQN, pitch, lane, sustainOnly });
@@ -269,21 +285,76 @@ void EditController::handleSelectAt(const AuthoringPoint& p)
     notifyChanged();
 }
 
+std::vector<SelectedNote> EditController::notesInMarquee(int trackIdx)
+{
+    std::vector<SelectedNote> out;
+    for (const auto& cn : classifyNotesInRect(trackIdx, marqueeRect))
+        out.push_back({ trackIdx, cn.note.startQN, cn.note.endQN, cn.note.pitch, cn.lane, cn.sustainOnly });
+    return out;
+}
+
 void EditController::handleContinueMarquee(const AuthoringPoint& p)
 {
-    marqueeRect.update(p.rawProjectQN, p.laneIndex, barModeFlag, isDrums());
+    marqueeRect.update(snapQN(p.rawProjectQN), p.laneIndex, barModeFlag, isDrums());
     overlayState.marqueeVisible = true;
     overlayState.marqueeErase   = false;
     overlayState.marqueeRect    = marqueeRect;
+
+    // A toggle box previews its result as the selection itself, since tinting what is under
+    // the box would show the notes it is about to drop as selected.
+    marqueeDragged = true;
+    overlayState.marqueeTintsContents = !toggleSelecting;
+    if (toggleSelecting)
+    {
+        const int trackIdx = resolveTrackIdx();
+        if (trackIdx >= 0) selection = SelectionMath::toggle(toggleBase, notesInMarquee(trackIdx));
+        recomputeOverlay();
+    }
     if (onStateChanged) onStateChanged();
+}
+
+void EditController::commitToggleSelection(const AuthoringPoint& p)
+{
+    toggleSelecting = false;
+    overlayState.marqueeTintsContents = true;
+
+    const int trackIdx = resolveTrackIdx();
+    if (trackIdx < 0) { selection = toggleBase; notifyChanged(); return; }
+
+    if (marqueeDragged)
+    {
+        marqueeRect.update(snapQN(p.rawProjectQN), p.laneIndex, barModeFlag, isDrums());
+        selection = SelectionMath::toggle(toggleBase, notesInMarquee(trackIdx));
+        notifyChanged();
+        return;
+    }
+
+    // A plain shift-click: the note under it flips, and empty space leaves the selection be.
+    const auto& at = toggleDownPoint;
+    selection = toggleBase;
+    if (at.overExistingNote)
+    {
+        const int pitch = resolveActivePitch(at.laneIndex);
+        auto found = findNote(trackIdx, at.hitNoteStartQN, pitch);
+        if (found.noteIndex >= 0)
+        {
+            const bool sustainOnly = at.hitSustainBody
+                && GridMath::atLeast(found.endQN - found.startQN, double(MIDI_MIN_SUSTAIN_LENGTH));
+            selection = SelectionMath::toggle(toggleBase,
+                { { trackIdx, found.startQN, found.endQN, pitch, at.laneIndex, sustainOnly } });
+        }
+    }
+    notifyChanged();
 }
 
 void EditController::handleCommitMarquee(const AuthoringPoint& p)
 {
+    if (toggleSelecting) { commitToggleSelection(p); return; }
+
     int trackIdx = resolveTrackIdx();
     if (trackIdx < 0) return;
 
-    marqueeRect.update(p.rawProjectQN, p.laneIndex, barModeFlag, isDrums());
+    marqueeRect.update(snapQN(p.rawProjectQN), p.laneIndex, barModeFlag, isDrums());
 
     selection.clear();
     for (const auto& cn : classifyNotesInRect(trackIdx, marqueeRect))
@@ -314,14 +385,14 @@ void EditController::handleContinueMove(const AuthoringPoint& p)
         int newLane = juce::jlimit(0, maxLane(), n.lane + deltaLane);
         double newQN = snapQN(n.startQN + deltaQN);
         if (newQN < 0.0) newQN = 0.0;
-        int newPitch = resolvePitch(newLane, isDrums());
+        int newPitch = resolvePitch(newLane);
         auto info = findNote(n.trackIdx, n.startQN, n.pitch);
         double duration = (info.noteIndex >= 0) ? (info.endQN - info.startQN) : kShortNoteDurationQN;
         // Velocity and markers come from the source note, resolved against the
         // lane it is moving to, so the drag preview looks like the real note.
         uint32_t mask = captureMarkerMask(n.trackIdx, n.startQN, n.lane);
         overlayState.movePreviewNotes.push_back({ newLane, newQN, newQN + duration, newPitch,
-                                                  resolveCapturedGem(newLane, info.velocity, mask) });
+                                                  resolveCapturedWrapper(newLane, info.velocity, mask, newQN) });
     }
 
     if (onStateChanged) onStateChanged();
@@ -356,7 +427,7 @@ void EditController::handleCommitMove(const AuthoringPoint& p)
 
         double duration = found.endQN - found.startQN;
         double newEndQN = newStartQN + duration;
-        int newPitch = resolvePitch(newLane, isDrums());
+        int newPitch = resolvePitch(newLane);
 
         moveNote(n.trackIdx, n.startQN, n.pitch, n.lane,
                  newStartQN, newEndQN, newPitch, newLane);
@@ -394,12 +465,12 @@ void EditController::handleDoubleClick(const AuthoringPoint& p)
     }
     else if (p.overExistingNote)
     {
-        int pitch = resolvePitch(p.laneIndex, drums);
-        eraseNote(trackIdx, p.hitNoteStartQN, pitch, drums, p.laneIndex, currentActiveSkill);
+        int pitch = resolvePitch(p.laneIndex);
+        eraseNote(trackIdx, p.hitNoteStartQN, pitch, p.laneIndex, currentActiveSkill);
         selection.erase(
             std::remove_if(selection.begin(), selection.end(),
                 [&](const SelectedNote& n) {
-                    return std::abs(n.startQN - p.hitNoteStartQN) < 1e-6
+                    return GridMath::same(n.startQN, p.hitNoteStartQN)
                         && n.pitch == pitch;
                 }),
             selection.end());
@@ -407,10 +478,10 @@ void EditController::handleDoubleClick(const AuthoringPoint& p)
     else
     {
         double qn = snapQN(p.rawProjectQN);
-        int pitch = resolvePitch(p.laneIndex, drums);
+        int pitch = resolvePitch(p.laneIndex);
         auto existing = findNote(trackIdx, qn, pitch);
         if (existing.noteIndex >= 0)
-            eraseNote(trackIdx, qn, pitch, drums, p.laneIndex, currentActiveSkill);
+            eraseNote(trackIdx, qn, pitch, p.laneIndex, currentActiveSkill);
         else
         {
             placeNote(trackIdx, qn, pitch, p.laneIndex, resolveVelocity());
@@ -434,9 +505,9 @@ void EditController::handleDeleteSelection()
     for (const auto& n : selection)
     {
         if (n.sustainOnly)
-            truncateNote(n.trackIdx, n.startQN, n.pitch);
+            truncateNote(n.trackIdx, n.startQN, n.pitch, n.lane);
         else
-            eraseNote(n.trackIdx, n.startQN, n.pitch, isDrums(), n.lane, currentActiveSkill);
+            eraseNote(n.trackIdx, n.startQN, n.pitch, n.lane, currentActiveSkill);
     }
     endBatch();
 
@@ -479,12 +550,12 @@ void EditController::updateArrowPreview()
         // forever. snapQN is a no-op while snap is disabled.
         double newQN = snapQN(n.startQN + arrowDeltaQN);
         if (newQN < 0.0) newQN = 0.0;
-        int newPitch = resolvePitch(newLane, isDrums());
+        int newPitch = resolvePitch(newLane);
         double duration = n.endQN - n.startQN;
         auto info = findNote(n.trackIdx, n.startQN, n.pitch);
         uint32_t mask = captureMarkerMask(n.trackIdx, n.startQN, n.lane);
         overlayState.movePreviewNotes.push_back({ newLane, newQN, newQN + duration, newPitch,
-                                                  resolveCapturedGem(newLane, info.velocity, mask) });
+                                                  resolveCapturedWrapper(newLane, info.velocity, mask, newQN) });
     }
     notifyChanged();
 }
@@ -508,7 +579,7 @@ void EditController::commitArrowMoves()
         if (newStartQN < 0.0) newStartQN = 0.0;
         double duration = found.endQN - found.startQN;
         double newEndQN = newStartQN + duration;
-        int newPitch = resolvePitch(newLane, isDrums());
+        int newPitch = resolvePitch(newLane);
 
         moveNote(n.trackIdx, n.startQN, n.pitch, n.lane,
                  newStartQN, newEndQN, newPitch, newLane);
@@ -548,11 +619,11 @@ void EditController::applyDrumDynamicToSelection(DrumDynamic dynamic)
     if (dynamic == DrumDynamic::Ghost) velocity = 1;
     else if (dynamic == DrumDynamic::Accent) velocity = 127;
 
-    beginBatch("Set drum dynamic");
+    beginBatch("Chartchotic: Set drum dynamic");
     for (const auto& sel : selection)
     {
         if (sel.sustainOnly) continue;
-        setNoteVelocity(trackIdx, sel.startQN, sel.pitch, velocity);
+        setNoteVelocity(trackIdx, sel.startQN, sel.pitch, velocity, sel.lane);
     }
     endBatch();
 }
@@ -563,7 +634,7 @@ void EditController::applyGuitarForceToSelection(GuitarForce force)
     int trackIdx = resolveTrackIdx();
     if (trackIdx < 0) return;
 
-    beginBatch("Set guitar force");
+    beginBatch("Chartchotic: Set guitar force");
     for (const auto& sel : selection)
     {
         if (sel.sustainOnly) continue;
@@ -582,7 +653,7 @@ void EditController::applyCymbalModeToSelection(bool cymbal)
     int trackIdx = resolveTrackIdx();
     if (trackIdx < 0) return;
 
-    beginBatch("Set cymbal/tom");
+    beginBatch("Chartchotic: Set cymbal/tom");
     for (const auto& sel : selection)
     {
         if (sel.sustainOnly) continue;
@@ -590,6 +661,81 @@ void EditController::applyCymbalModeToSelection(bool cymbal)
         cymbalModeFlag = cymbal;
         writeMarkers(trackIdx, sel.startQN, sel.lane);
         cymbalModeFlag = saved;
+    }
+    endBatch();
+}
+
+SelectionKinds EditController::selectionKinds() const
+{
+    SelectionKinds kinds;
+    const auto* cfg = authoring();
+    if (selection.empty() || instrumentSession == nullptr || cfg == nullptr || !isDrums())
+        return kinds;
+
+    const auto& notes = instrumentSession->getNotes(resolveSessionTrackIdx());
+
+    // Tom markers are spans, so a note is a tom when its colour's marker covers it, whether or
+    // not the marker starts on the note's own tick.
+    struct Span { double start, end; };
+    std::vector<Span> toms[DRUM_TOM_MARKER_COUNT];
+    const int firstTom = (int)MidiPitchDefinitions::Drums::TOM_YELLOW;
+    for (const auto& n : notes)
+    {
+        int colour = (int)n.pitch - firstTom;
+        if (!n.muted && colour >= 0 && colour < DRUM_TOM_MARKER_COUNT)
+            toms[colour].push_back({ n.startPPQ.toDouble(), n.endPPQ.toDouble() });
+    }
+
+    for (const auto& sel : selection)
+    {
+        if (sel.sustainOnly) continue;
+
+        // Notes are sorted by start, so the match is at or just after the first one in tolerance.
+        auto it = std::lower_bound(notes.begin(), notes.end(), sel.startQN,
+            [](const MidiCache::CachedNote& n, double qn) { return GridMath::before(n.startPPQ.toDouble(), qn); });
+        for (; it != notes.end() && GridMath::same(it->startPPQ.toDouble(), sel.startQN); ++it)
+        {
+            if ((int)it->pitch != sel.pitch) continue;
+
+            // Kicks only take dynamics on elite, matching the resolver.
+            if (isElite() || !cfg->isKickPitch(it->pitch, currentActiveSkill))
+            {
+                if (it->velocity == GHOST_VELOCITY)       kinds.ghost = true;
+                else if (it->velocity == ACCENT_VELOCITY) kinds.accent = true;
+                else                          kinds.normal = true;
+            }
+            break;
+        }
+
+        const int tomPitch = resolveTomMarkerPitch(sel.lane);
+        if (tomPitch < 0) continue;
+        bool covered = false;
+        for (const auto& s : toms[tomPitch - firstTom])
+            if (!GridMath::before(sel.startQN, s.start) && GridMath::before(sel.startQN, s.end))
+            {
+                covered = true;
+                break;
+            }
+        (covered ? kinds.tom : kinds.cymbal) = true;
+    }
+    return kinds;
+}
+
+// Kicks are skipped: their flam adds and removes notes rather than qualifying one.
+void EditController::applyFlamModeToSelection(bool flam)
+{
+    if (selection.empty() || !noteEditorAvailable()) return;
+    int trackIdx = resolveTrackIdx();
+    if (trackIdx < 0) return;
+
+    beginBatch("Chartchotic: Set flam");
+    for (const auto& sel : selection)
+    {
+        if (sel.sustainOnly || eliteFlamMarkerPitch(sel.lane) < 0) continue;
+        bool saved = flamModeFlag;
+        flamModeFlag = flam;
+        writeMarkers(trackIdx, sel.startQN, sel.lane);
+        flamModeFlag = saved;
     }
     endBatch();
 }
